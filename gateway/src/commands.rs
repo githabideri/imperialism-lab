@@ -32,7 +32,7 @@ impl CommandRequest {
 #[derive(Debug, Clone)]
 pub enum ActionKind {
     ConfirmCapitalSite { tile: u32 },
-    NamePendingTown { name: String },
+    NamePendingTown { name: Option<String>, use_suggestion: bool },
     SkipCapitalSelection,
     CloseNewspaper { music: bool },
     FinishPlayerOrders { turn_alerts: bool },
@@ -89,9 +89,16 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     .get("name")
                     .and_then(|v| v.as_str())
                     .filter(|n| !n.is_empty())
-                    .ok_or("args.name is required (non-empty string)")?
-                    .to_owned();
-                Ok(Self::NamePendingTown { name })
+                    .map(str::to_owned);
+                let use_suggestion = b("use_suggestion", false)?;
+                match (name, use_suggestion) {
+                    (Some(n), _) => Ok(Self::NamePendingTown { name: Some(n), use_suggestion }),
+                    (None, true) => Ok(Self::NamePendingTown { name: None, use_suggestion: true }),
+                    (None, false) => Err(
+                        "args.name (non-empty string) or args.use_suggestion (true) is required"
+                            .to_owned(),
+                    ),
+                }
             }
             "skip_capital_selection" => Ok(Self::SkipCapitalSelection),
             "close_newspaper" => Ok(Self::CloseNewspaper {

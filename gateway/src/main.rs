@@ -80,7 +80,7 @@ fn boot() -> GameSession {
         seed,
         phase_name(phase),
     );
-    GameSession::booted(state, info.preview_nation, seed)
+    GameSession::booted(state, info.preview_nation, seed, std::sync::Arc::new(assets))
 }
 
 /// Bearer-token gate. Health is public (liveness only); everything that reads

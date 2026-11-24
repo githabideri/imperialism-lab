@@ -109,11 +109,17 @@ function renderTurn(obs) {
       btn.onclick = () => sendCommand(a.action, { turn_alerts: false });
       box.appendChild(btn);
     } else if (a.action === "name_pending_town") {
-      btn.onclick = () => {
-        const name = prompt("Name for the new town:", "Labetown");
+      const suggested = document.createElement("button");
+      suggested.textContent = "name the new town (use suggested name)";
+      suggested.onclick = () => sendCommand(a.action, { use_suggestion: true });
+      box.appendChild(suggested);
+      const custom = document.createElement("button");
+      custom.textContent = "name the new town (custom name)";
+      custom.onclick = () => {
+        const name = prompt("Name for the new town:", "");
         if (name && name.trim()) sendCommand(a.action, { name: name.trim() });
       };
-      box.appendChild(btn);
+      box.appendChild(custom);
     } else if (a.action === "answer_trade_offer") {
       btn.onclick = () => sendCommand(a.action, { quantity: 0, stop_buying: true });
       box.appendChild(btn);

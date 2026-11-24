@@ -5,6 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
+use imperialism_formats::RetailAssets;
 use imperialism_core::{
     MajorNationId, PhaseCode, TurnStop,
     capital_site_report, confirm_capital_site, enter_strategic_map_without_capital_selection,
@@ -23,6 +24,8 @@ pub struct GameSession {
     human_nation: MajorNationId,
     seed: u32,
     token: Arc<Mutex<String>>,
+    /// Retail string tables (name pools, headlines). Shared, read-only.
+    assets: Arc<RetailAssets>,
     core: Arc<Mutex<Core>>,
 }
 
@@ -36,11 +39,17 @@ struct Core {
 }
 
 impl GameSession {
-    pub fn booted(state: GameState, human_nation: MajorNationId, seed: u32) -> Self {
+    pub fn booted(
+        state: GameState,
+        human_nation: MajorNationId,
+        seed: u32,
+        assets: Arc<RetailAssets>,
+    ) -> Self {
         Self {
             human_nation,
             seed,
             token: Arc::new(Mutex::new(String::new())),
+            assets,
             core: Arc::new(Mutex::new(Core {
                 state,
                 revision: 0,
@@ -107,9 +116,10 @@ impl GameSession {
         let req_id = req.request_id.clone();
         let human = self.human_nation;
         let core = self.core.clone();
+        let assets = self.assets.clone();
         let out = tokio::task::spawn_blocking(move || {
             let mut c = core.lock().unwrap();
-            let result = apply_locked(&mut c, human, &req);
+            let result = apply_locked(&mut c, human, &req, &assets);
             (c.revision, result)
         })
         .await;
@@ -137,6 +147,7 @@ fn apply_locked(
     c: &mut Core,
     human: MajorNationId,
     req: &CommandRequest,
+    assets: &RetailAssets,
 ) -> Result<Value, (StatusCode, Value)> {
     let action = ActionKind::try_from(req).map_err(|e| {
         (
@@ -227,15 +238,47 @@ fn apply_locked(
             record(c, req, &action, &body, &stop);
             stop
         }
-        ActionKind::NamePendingTown { name } => {
-            if c.state.pending_town_naming().is_none() {
-                return Err((
+        ActionKind::NamePendingTown { name, use_suggestion } => {
+            let (nation, tile) = c.state.pending_town_naming().ok_or_else(|| {
+                (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "validation", "detail": "no town awaiting a name"}),
-                ));
-            }
-            let name = name.clone();
-            let body = json!({"name": name});
+                )
+            })?;
+            // Retail timing: the naming dialog computes the town's yields and
+            // draws one name suggestion; we do the same, here, exactly once.
+            c.state.prepare_pending_town_naming();
+            let name = match (name.clone(), *use_suggestion) {
+                (Some(n), _) => n,
+                (None, true) => {
+                    // Retail-faithful order: the dialog's STR#7250 pool first
+                    // (absent from the English retail assets — verified), then
+                    // the game's own random-game name pool, then a plain
+                    // fallback. Deterministic: no extra RNG draws.
+                    let index = c.state.roll_pending_town_name_suggestion();
+                    let id = imperialism_formats::StringGroup::new(0x1c52).entry(u16::from(index));
+                    let mut name = assets.string(id).unwrap_or_default();
+                    if name.is_empty() {
+                        if let Ok(names) = assets.random_game_names() {
+                            let pool = &names.province_names_by_nation[nation.nation()];
+                            if !pool.is_empty() {
+                                name = pool[tile.get() as usize % pool.len()].clone();
+                            }
+                        }
+                    }
+                    if name.is_empty() {
+                        name = format!("New Town {}", tile.get());
+                    }
+                    name
+                }
+                (None, false) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": "provide name or use_suggestion"}),
+                    ))
+                }
+            };
+            let body = json!({"name": name, "nation": nation.get(), "tile": tile.get()});
             c.state.name_pending_town(name);
             let stop = c.state.advance_turn();
             record(c, req, &action, &body, &stop);

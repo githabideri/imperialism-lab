@@ -65,6 +65,17 @@ No panics, no process death across all commands.
   `name_pending_town → town_naming`), and the UI refreshes to the next
   pending town. The bearer token is persisted in localStorage.
 
+## Town-naming suggestion flow (verified, 2026-11-24 evening)
+
+- `name_pending_town` accepts `name` (custom) or `use_suggestion`. The
+  suggestion path first tries the retail dialog pool (STR group 0x1C52,
+  one RNG draw at naming time), which is **absent from the English retail
+  assets** *(measured: string ids 4104-4115 all StringNotFound — the
+  group*100 id arithmetic wraps 16-bit)*; it then falls back to the
+  game's own random-game name pool. *(measured in a real browser: first
+  suggestion on the live tutorial returned "Faliro"; custom names work
+  via a prompt; the event log records the chosen name, nation and tile.)*
+
 ## Known gaps (not claimed)
 
 - Deal book stops are currently walked through with `advance` (the core

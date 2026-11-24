@@ -1,0 +1,143 @@
+# Game mechanics — what the game actually is (verified against source + retail references)
+
+This document is the lab's game-knowledge base. Primary source: the pinned
+upstream decompilation (`a46830297`), which is a faithful port of the 1997
+retail executable with per-function source comments naming the original C++
+methods. Secondary sources: the Imperialism Game Wiki (Fandom) and the
+classic GameFAQs strategy guide. Anything measured on the lab instance is
+marked *(measured)*.
+
+## The world model
+
+- The strategic map is a 108×60 grid = 6480 tiles, each with a terrain
+  kind, an owner (a nation tag), an optional province, optional
+  secondary owner / gate flags. *(measured: all 6480 tiles serialize;
+  owner 82 ≈ the water/none sentinel.)*
+- **Provinces** are pre-populated regions; the world is not generated from
+  scratch in a scenario game. Each nation's territory is covered by
+  provinces.
+- **Towns** are the game's settlement markers. A great power has one
+  *city* (its capital) plus any number of towns; the first town is the
+  city's home marker. In the source, a newly *constructed* town
+  (`TownState::constructed`) is born with an **empty name string** — names
+  come from the naming dialog (player) or from name pools (random games /
+  AI). The pre-existing towns of a loaded scenario already carry names.
+- **Depots and ports** are transport infrastructure. From the GameFAQs
+  strategy guide (triplefox): *"The capital counts as both port and depot.
+  A port can be put down on both the ocean and rivers. A port or depot
+  connects what's adjacent (i.e. you connect a town when it's on top of or
+  adjacent to a port). A port can be blockaded but a depot can't."*
+  Building a depot or port on a tile without a town **constructs a new
+  town there** (upstream `queue_depot_construction` /
+  `queue_port_construction` → `push_new_town`).
+
+## Town naming (the "weird bare thing")
+
+- Only **human** nations go through the naming dialog: the construction
+  path sets `needs_naming = auto.is_none()` — i.e. exactly when the owner
+  is not AI. AI nations' towns are never asked for a name.
+- `needs_naming` is explicitly *view-lifecycle state, not a persisted
+  field* (source comment): it exists so the turn driver can stop the game
+  and present the dialog.
+- The turn driver checks "any human town needs naming?" **before** the
+  phase dispatch on every `advance_turn` — so a pending naming shadows
+  every other action, whatever the current phase. *(measured: the driver
+  parked on town_naming three times in a row at tutorial boot.)*
+- The retail dialog shows the town's raw resource yields (computed when
+  the dialog opens, upstream `prepare_pending_town_naming`) and a
+  **suggested name**. The decompiled dialog picks one of eight entries of
+  STR group 0x1C52 ("STR# 7250") via one RNG draw
+  (`roll_pending_town_name_suggestion` = `rng % 8 + 1`).
+- **The English retail assets do not contain that group** *(measured with
+  a probe against `/srv/imperialism/retail`: ids 4104–4115 all
+  `StringNotFound`; the 16-bit `group*100` arithmetic is why the ids land
+  there)*. So the lab's `use_suggestion` path falls back to the game's own
+  random-game name pool (`RandomGameNames.province_names_by_nation`), and
+  finally to `New Town <n>` *(measured: first suggestion on the live
+  tutorial returned "Faliro")*. The RNG draw for the dialog index still
+  happens (one draw, at naming time, matching retail timing) — the
+  determinism contract is unchanged.
+- **Why the tutorial hits you with this at start:** the tutorial scenario
+  scripts pre-build several of *your* towns as part of their setup; each
+  comes out of the construction path unnamed, so the driver parks on each
+  in turn. This is not worldgen — it is the same "your new town needs a
+  name" flow you'd hit mid-game after completing depot/port construction.
+
+## Scenarios vs tutorials (file numbering)
+
+- From the Imperialism Game Wiki (Fandom), Scenario (Imp1): *"Your
+  standard game opening screen links (from a book) to a screen containing
+  a few scenario options along with tutorials. The scenario and tutorial
+  files are in separately-numbered groups … s0, s1, s3 (the three that are
+  listed in the Manual), and s9-s15 (tutorials)."*
+- Concretely: **s0–s6 are content scenarios** (s0 = "Recovery of France
+  1820", s1 = "Naval Competition 1882", …) where you pick your great
+  power; **s9–s15 are tutorials** with a fixed nation (the preview
+  nation) and scripted setups. The retail assets ship seven single-player
+  scenarios in this tree, which are **the tutorials s9–s15** — the
+  gateway's `IMPERIALISM_SCENARIO_INDEX=0` therefore boots *tutorial one*
+  ("Tutorial One: Civilian Units", fixed nation Prussia), which is the
+  correct starting point for a lab.
+- Tutorials have **no nation choice** (wiki: *"except in the tutorials,
+  where there is no choice"*).
+
+## The turn machine
+
+- `GameState.turn.phase` is the retail `TSimMgr` phase code:
+  CapitalSelection (2) → PreMap (3) → HomePlacement (4) → StrategicMap /
+  PlayerOrders (5) → Diplomacy (6) → Trade (7) → CityAndTransport (8) →
+  Civilians (9) → Military (10) → … → Newspaper (0x0f) → SeasonAdvance
+  (0x10) → … per economic turn.
+- Every driver call returns a `TurnStop` — the point where the game wants
+  an external decision: PlayerOrders, **TownNaming**, DiplomacyOffer,
+  DiplomacyWarJoin, TradeOffer, LandBattle, NavalBattle, DealBook,
+  TechnologyAdvance, Newspaper, TurnAlerts, GreatPowerLoss,
+  PostCombatReports, DecadeCinematic, CouncilOfGovernors,
+  PlayerEliminated, Victory, GameScore, HighScores, SessionEnded.
+- **The phase code lags the stop.** `advance_turn` checks pending town
+  naming and active continuations *before* the phase dispatch, so while
+  parked on a stop the phase can still read the previous value (e.g.
+  CapitalSelection while a town awaits a name). Treat `stop_after` from
+  commands and `pending_decision`/`continuation_active` from observation
+  as the fine-grained truth; the phase is the coarse one. *(measured
+  throughout the 3-turn playthrough.)*
+- `advance` (the generic "run the driver" command) is safe in **every**
+  phase: the driver re-checks continuations first and returns the same
+  stop unchanged when a specific answer is required, so it degenerates to
+  a no-op while parked. The gateway's phase gate therefore exempts it;
+  all *other* actions are gated to their legal phases and a
+  wrong-phase call is a clean 409, never an upstream panic.
+
+## Determinism rules
+
+- A game is identified by (scenario index, human nation, `seed`); the
+  seed is a `u32` fed to the core's CRT-RNG shim.
+- **RNG draws are observable events.** The town-naming suggestion index,
+  name rolls, diplomacy outcomes etc. all consume draws. Anything that
+  would change *when* a draw happens (e.g. rolling a suggestion during a
+  read-only observation) breaks replay determinism — the gateway only
+  draws at the exact point retail would (the naming dialog).
+- Checkpoint/restore (M2) must therefore capture the RNG state together
+  with the rest of `GameState`.
+
+## What the lab does not model (yet)
+
+- Tactical battles (land/naval stops) are parked, not resolved.
+- The deal book is walked through with `advance`; per-deal inspection and
+  accept/reject are not exposed yet.
+- Production orders, city upgrades, military orders: the core supports
+  them; the gateway's action vocabulary (v0) does not yet.
+
+## Sources
+
+- Upstream source (primary): `/srv/imperialism-lab/upstream` @
+  `a46830297f984167c4e0bfb9633030b284476e19` — `civilian_work.rs`
+  (push_new_town / prepare/roll/name pending town), `turn_flow.rs`
+  (phase codes, advance_turn, TurnStop), `city/state.rs` (TownState),
+  `create_random_game/` (FrogCity, RandomGameNames), `app/ui/town_naming.rs`
+  (the retail dialog).
+- Imperialism Game Wiki (Fandom), "Scenario (Imp1)":
+  https://imperialism.fandom.com/wiki/Scenario_(Imp1)
+- GameFAQs strategy guide (triplefox):
+  https://gamefaqs.gamespot.com/pc/197614-imperialism/faqs/80226
+- Lab measurements: this repo's `docs/VERIFICATION.md`.
