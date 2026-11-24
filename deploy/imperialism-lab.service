@@ -1,0 +1,18 @@
+[Unit]
+Description=imperialism-lab gateway (headless Imperialism 1997 Rust core)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=imperialism
+Group=imperialism
+WorkingDirectory=/srv/imperialism-lab/gateway
+EnvironmentFile=/etc/imperialism-lab.env
+ExecStart=/srv/imperialism-lab/target/release/imperialism-lab-gateway
+# Deliberate: no auto-restart until M2 checkpoint/restore is proven.
+Restart=no
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

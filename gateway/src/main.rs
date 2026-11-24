@@ -1,0 +1,186 @@
+//! Headless gateway over the pinned Imperialism 1997 Rust core.
+//!
+//! Env:
+//!   IMPERIALISM_RETAIL_DIR    (default /srv/imperialism/retail)
+//!   IMPERIALISM_BIND          (default 127.0.0.1:8587 — loopback only)
+//!   IMPERIALISM_SCENARIO_INDEX (default 0)
+//!   IMPERIALISM_LAB_TOKEN     (required; bearer secret)
+//!   IMPERIALISM_SEED          (default 42)
+//!
+//! Security model (plan invariants): loopback bind, mandatory bearer token on
+//! every mutating or state-reading route, no anonymous mutations, no Funnel.
+//! Tailscale Serve fronts this port for tailnet clients; the token stays
+//! required behind Serve.
+
+mod commands;
+mod mapview;
+mod observation;
+mod session;
+
+use axum::{
+    extract::State,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use commands::CommandRequest;
+use observation::phase_name;
+use session::GameSession;
+
+/// Pinned upstream commit the path deps must resolve to (docs/UPSTREAM_FINDINGS.md).
+pub const UPSTREAM_COMMIT: &str = "a46830297f984167c4e0bfb9633030b284476e19";
+
+fn env_str(key: &str, default: &str) -> String {
+    std::env::var(key).unwrap_or_else(|_| default.to_owned())
+}
+
+fn boot() -> GameSession {
+    let retail_dir = env_str("IMPERIALISM_RETAIL_DIR", "/srv/imperialism/retail");
+    let index: usize = env_str("IMPERIALISM_SCENARIO_INDEX", "0").parse().unwrap_or(0);
+    let seed: u32 = env_str("IMPERIALISM_SEED", "42").parse().unwrap_or(42);
+
+    let assets = imperialism_formats::RetailAssets::open(&retail_dir)
+        .unwrap_or_else(|e| panic!("RetailAssets::open({retail_dir}) failed: {e:?}"));
+    let scenarios = assets
+        .single_player_scenarios()
+        .unwrap_or_else(|e| panic!("scenario metadata: {e:?}"));
+    let info = scenarios.get(index).unwrap_or_else(|| {
+        panic!(
+            "scenario index {index} out of range ({} scenarios)",
+            scenarios.len()
+        )
+    });
+
+    let map = assets
+        .scenario_map(info.scenario)
+        .unwrap_or_else(|e| panic!("scenario map s{}: {e:?}", index));
+    let instructions = assets
+        .scenario_script(info.scenario)
+        .unwrap_or_else(|e| panic!("scenario script s{}: {e:?}", index));
+    let difficulty = info.difficulty_by_nation[info.preview_nation].unwrap_or_else(|| {
+        imperialism_core::Difficulty::try_from(2).expect("constant difficulty")
+    });
+
+    let state = imperialism_core::create_scenario_game(
+        map,
+        info.scenario,
+        &instructions,
+        info.preview_nation,
+        difficulty,
+        seed,
+    );
+
+    let phase = observation::phase_of(&state);
+    eprintln!(
+        "imperialism-lab gateway: booted scenario s{} ({}), human nation {}, seed {}, phase {}",
+        index,
+        info.title,
+        info.preview_nation.get(),
+        seed,
+        phase_name(phase),
+    );
+    GameSession::booted(state, info.preview_nation, seed)
+}
+
+/// Bearer-token gate. Health is public (liveness only); everything that reads
+/// or mutates game state requires the token.
+fn authorize(headers: &axum::http::HeaderMap, session: &GameSession) -> Result<(), Response> {
+    let expected = session.token();
+    let supplied = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let ok = supplied.len() == expected.len()
+        && supplied
+            .bytes()
+            .zip(expected.bytes())
+            .all(|(a, b)| a == b);
+    if ok {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "unauthorized"})),
+        )
+            .into_response())
+    }
+}
+
+async fn health(State(session): State<GameSession>) -> impl IntoResponse {
+    let turn = session.turn_json();
+    let phase = turn["phase"].as_i64().unwrap_or(-1);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "upstream_commit": UPSTREAM_COMMIT,
+            "scenario_map": turn["scenario_map"],
+            "economic_turn": turn["economic_turn"],
+            "phase": phase_name(phase),
+            "revision": session.revision(),
+        })),
+    )
+}
+
+async fn observation(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    Ok((StatusCode::OK, Json(session.observation())))
+}
+
+async fn map_view(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    Ok((StatusCode::OK, Json(session.map_view())))
+}
+
+async fn events(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    Ok((StatusCode::OK, Json(session.events_json())))
+}
+
+async fn command(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<CommandRequest>,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    let (status, resp) = session.apply(body).await;
+    Ok((status, Json(resp)))
+}
+
+#[tokio::main]
+async fn main() {
+    let token = std::env::var("IMPERIALISM_LAB_TOKEN")
+        .expect("IMPERIALISM_LAB_TOKEN is required");
+    let bind = env_str("IMPERIALISM_BIND", "127.0.0.1:8587");
+
+    let mut session = boot();
+    session.set_token(token);
+
+    let app = Router::new()
+        .route("/", get(|| async { include_str!("../static/index.html") }))
+        .route("/app.js", get(|| async { include_str!("../static/app.js") }))
+        .route("/style.css", get(|| async { include_str!("../static/style.css") }))
+        .route("/v1/health", get(health))
+        .route("/v1/games/local/observation", get(observation))
+        .route("/v1/games/local/map", get(map_view))
+        .route("/v1/games/local/events", get(events))
+        .route("/v1/games/local/commands", axum::routing::post(command))
+        .with_state(session);
+
+    let listener = tokio::net::TcpListener::bind(&bind)
+        .await
+        .unwrap_or_else(|e| panic!("bind {bind}: {e}"));
+    eprintln!("imperialism-lab gateway listening on {bind} (loopback; front with `tailscale serve --bg 8587`)");
+    axum::serve(listener, app).await.expect("serve");
+}

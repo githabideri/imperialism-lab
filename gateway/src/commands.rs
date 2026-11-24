@@ -1,0 +1,128 @@
+//! Command parsing: JSON request -> typed `ActionKind`.
+//!
+//! The action vocabulary is intentionally small (v0): one entry per
+//! interactive stop the core exposes. Each action carries its argument
+//! values; validation against game state happens in the session (phase
+//! gate + core validation), never here.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CommandRequest {
+    /// Action name, e.g. "close_newspaper".
+    pub action: String,
+    /// Action arguments (schema per action, see docs/API_CONTRACT.md).
+    #[serde(default)]
+    pub args: Value,
+    /// Client-chosen unique id for idempotent replay (optional).
+    #[serde(default)]
+    pub request_id: String,
+    /// The revision the client last observed (optional staleness check).
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+impl CommandRequest {
+    pub fn parse_action(req: &Self) -> Result<ActionKind, String> {
+        ActionKind::try_from(req)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ActionKind {
+    ConfirmCapitalSite { tile: u32 },
+    NamePendingTown { name: String },
+    SkipCapitalSelection,
+    CloseNewspaper { music: bool },
+    FinishPlayerOrders { turn_alerts: bool },
+    AnswerDiplomacyOffer { accept: bool },
+    AnswerDiplomacyWarJoin { accept: bool },
+    AnswerTradeOffer { quantity: i16, stop_buying: bool },
+    CloseTurnDealBook,
+    AcknowledgeTechnologyReport,
+    CloseOpeningCinematic,
+    Advance,
+}
+
+impl ActionKind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::ConfirmCapitalSite { .. } => "confirm_capital_site",
+            Self::NamePendingTown { .. } => "name_pending_town",
+            Self::SkipCapitalSelection => "skip_capital_selection",
+            Self::CloseNewspaper { .. } => "close_newspaper",
+            Self::FinishPlayerOrders { .. } => "finish_player_orders",
+            Self::AnswerDiplomacyOffer { .. } => "answer_diplomacy_offer",
+            Self::AnswerDiplomacyWarJoin { .. } => "answer_diplomacy_war_join",
+            Self::AnswerTradeOffer { .. } => "answer_trade_offer",
+            Self::CloseTurnDealBook => "close_turn_deal_book",
+            Self::AcknowledgeTechnologyReport => "acknowledge_technology_report",
+            Self::CloseOpeningCinematic => "close_opening_cinematic",
+            Self::Advance => "advance",
+        }
+    }
+}
+
+impl TryFrom<&CommandRequest> for ActionKind {
+    type Error = String;
+
+    fn try_from(req: &CommandRequest) -> Result<Self, String> {
+        let a = &req.args;
+        let b = |k: &str, d: bool| {
+            a.get(k)
+                .map(|v| v.as_bool().ok_or_else(|| format!("arg {k} must be a bool")))
+                .unwrap_or(Ok(d))
+        };
+        match req.action.as_str() {
+            "confirm_capital_site" => {
+                let raw = a
+                    .get("tile")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.tile is required (tile index 0..6480)")?;
+                let tile =
+                    u32::try_from(raw).map_err(|_| "tile out of range (0..6480)".to_string())?;
+                Ok(Self::ConfirmCapitalSite { tile })
+            }
+            "name_pending_town" => {
+                let name = a
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|n| !n.is_empty())
+                    .ok_or("args.name is required (non-empty string)")?
+                    .to_owned();
+                Ok(Self::NamePendingTown { name })
+            }
+            "skip_capital_selection" => Ok(Self::SkipCapitalSelection),
+            "close_newspaper" => Ok(Self::CloseNewspaper {
+                music: b("music", true)?,
+            }),
+            "finish_player_orders" => Ok(Self::FinishPlayerOrders {
+                turn_alerts: b("turn_alerts", false)?,
+            }),
+            "answer_diplomacy_offer" => Ok(Self::AnswerDiplomacyOffer {
+                accept: b("accept", false)?,
+            }),
+            "answer_diplomacy_war_join" => Ok(Self::AnswerDiplomacyWarJoin {
+                accept: b("accept", false)?,
+            }),
+            "answer_trade_offer" => {
+                let raw = a
+                    .get("quantity")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.quantity is required")?;
+                let quantity =
+                    i16::try_from(raw).map_err(|_| "quantity out of range".to_string())?;
+                Ok(Self::AnswerTradeOffer {
+                    quantity,
+                    stop_buying: b("stop_buying", false)?,
+                })
+            }
+            "close_turn_deal_book" => Ok(Self::CloseTurnDealBook),
+            "acknowledge_technology_report" => Ok(Self::AcknowledgeTechnologyReport),
+            "close_opening_cinematic" => Ok(Self::CloseOpeningCinematic),
+            "advance" => Ok(Self::Advance),
+            other => Err(format!("unknown action '{other}'")),
+        }
+    }
+}

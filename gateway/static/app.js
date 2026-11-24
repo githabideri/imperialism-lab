@@ -1,0 +1,156 @@
+// Imperialism Lab — browser client (v0: polling; no game logic in JS).
+const BASE = location.origin + location.pathname.replace(/\/$/, "");
+const $ = (id) => document.getElementById(id);
+
+const TERRAIN_COLORS = {
+  water: "#123c5e", forest: "#1e4d2b", plain: "#3d5223",
+  hills: "#4d4433", mountain: "#5a5650", desert: "#6b5a2e",
+  tundra: "#5d6d6d", ice: "#7f93a3", swamp: "#2e4436",
+};
+const NATION_COLORS = [
+  "#4f7dd9", "#d94f4f", "#e8e8e8", "#c9a227",
+  "#7a5299", "#d97d4f", "#3fae8a",
+];
+
+const state = {
+  token: localStorage.getItem("imp-token") || "",
+  map: null,
+  phase: null,
+};
+if (state.token) $("token").value = state.token;
+$("token").addEventListener("change", () => {
+  state.token = $("token").value.trim();
+  localStorage.setItem("imp-token", state.token);
+});
+
+async function api(path, body) {
+  const res = await fetch(BASE + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      "content-type": "application/json",
+      ...(state.token ? { authorization: "Bearer " + state.token } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(j.error || res.status), { status: res.status, j });
+  return j;
+}
+
+function drawMap() {
+  const c = $("map"), ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!state.map) return;
+  const { width, height, tiles } = state.map;
+  const cw = c.width / width, ch = c.height / height;
+  for (const t of tiles) {
+    ctx.fillStyle =
+      t.owner !== null && t.owner >= 0 && t.owner < 7 ? NATION_COLORS[t.owner]
+      : (TERRAIN_COLORS[t.terrain] || "#333");
+    ctx.fillRect(t.x * cw, t.y * ch, cw, ch);
+    if (t.city) {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(t.x * cw + cw / 2 - 1, t.y * ch + ch / 2 - 1, 2, 2);
+    }
+  }
+}
+
+$("map").addEventListener("click", (e) => {
+  if (!state.map || state.phase !== "CapitalSelection") return;
+  const r = $("map").getBoundingClientRect();
+  const x = Math.floor(((e.clientX - r.left) / r.width) * state.map.width);
+  const y = Math.floor(((e.clientY - r.top) / r.height) * state.map.height);
+  if (x < 0 || y < 0 || x >= state.map.width || y >= state.map.height) return;
+  sendCommand("confirm_capital_site", { tile: y * state.map.width + x });
+});
+
+function sendCommand(action, args) {
+  const req = {
+    action,
+    args: args || {},
+    request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+  };
+  api("/v1/games/local/commands", req)
+    .then((r) => { $("status").textContent = "ok rev " + r.revision + " → " + r.stop_after; refresh(); })
+    .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message || e.status); });
+}
+
+function renderTurn(obs) {
+  const t = obs.turn;
+  $("turninfo").innerHTML = [
+    ["turn", t.economic_turn],
+    ["year", t.diplomacy_year_term_raw],
+    ["difficulty", t.difficulty],
+    ["nation", t.active_nation_name + " (" + t.active_nation + ")"],
+    ["revision", obs.revision],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v ?? "—"}</dd>`).join("");
+  $("meta").textContent = "s" + t.scenario_map + " · " + t.phase;
+  $("stopbox").textContent =
+    "phase " + t.phase + " (" + t.phase_code + ")" +
+    (obs.continuation_active ? " · continuation active" : "");
+  if (obs.pending_decision && obs.pending_decision !== null) {
+    $("stopbox").textContent += "\n" + JSON.stringify(obs.pending_decision);
+  }
+  const box = $("actions");
+  box.innerHTML = "";
+  for (const a of obs.legal_actions || []) {
+    const btn = document.createElement("button");
+    btn.textContent = a.action;
+    btn.title = a.effect || "";
+    if (a.action === "confirm_capital_site") {
+      btn.textContent = "click the map to place the capital";
+      btn.classList.add("hint");
+      box.appendChild(btn);
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = "click a tile owned by your nation to place the capital there";
+      box.appendChild(hint);
+    } else if (a.action === "finish_player_orders") {
+      btn.onclick = () => sendCommand(a.action, { turn_alerts: false });
+      box.appendChild(btn);
+    } else {
+      btn.onclick = () => sendCommand(a.action, {});
+      box.appendChild(btn);
+    }
+  }
+}
+
+function renderEvents(ev) {
+  const ol = $("events");
+  ol.innerHTML = (ev.events || [])
+    .slice(-30)
+    .map((e) => `<li>#${e.seq} ${e.action} → ${e.stop_after}</li>`)
+    .join("");
+}
+
+async function refresh() {
+  try {
+    const [obs, map, ev] = await Promise.all([
+      api("/v1/games/local/observation"),
+      api("/v1/games/local/map"),
+      api("/v1/games/local/events"),
+    ]);
+    state.phase = obs.turn.phase;
+    state.map = map;
+    renderTurn(obs);
+    drawMap();
+    renderEvents(ev);
+    $("status").textContent = "ok · rev " + obs.revision;
+  } catch (e) {
+    $("status").textContent = e.status === 401 ? "token required" : "error: " + e.message;
+  }
+}
+
+async function health() {
+  try {
+    const h = await api("/v1/health");
+    $("status").textContent = "up · " + h.phase + " · turn " + h.economic_turn;
+  } catch (e) {
+    $("status").textContent = "down";
+  }
+}
+
+refresh();
+health();
+setInterval(refresh, 3000);
+setInterval(health, 10000);

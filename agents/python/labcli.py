@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""labcli — minimal stdlib client for the imperialism-lab gateway.
+
+Usage:
+  labcli.py health
+  labcli.py observe
+  labcli.py map [--compact]
+  labcli.py events
+  labcli.py command <action> [--arg k=v ...] [--expect-rev N]
+  labcli.py play-turns N        # advance the game through N player turns
+
+Env: IMPERIALISM_LAB_BASE (default http://127.0.0.1:8587),
+     IMPERIALISM_LAB_TOKEN (required for state routes).
+"""
+import json, os, sys, uuid, urllib.request
+
+BASE = os.environ.get("IMPERIALISM_LAB_BASE", "http://127.0.0.1:8587")
+TOKEN = os.environ.get("IMPERIALISM_LAB_TOKEN", "")
+
+WALKABLE = ("Diplomacy", "Trade", "SeasonAdvance", "Civilians", "Military",
+            "PreMap", "HomePlacement", "GreatPowerPressure", "CombatMoves",
+            "MilitaryCleanup", "ReturnToMap", "CityAndTransport")
+
+
+def call(path, body=None):
+    req = urllib.request.Request(BASE + path, method="POST" if body else "GET")
+    req.add_header("content-type", "application/json")
+    if TOKEN:
+        req.add_header("authorization", "Bearer " + TOKEN)
+    data = json.dumps(body).encode() if body is not None else None
+    try:
+        with urllib.request.urlopen(req, data) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        print(f"HTTP {e.code} from {path}: {e.read().decode()}")
+        raise
+
+
+def observe():
+    return call("/v1/games/local/observation")
+
+
+def stop_after(resp):
+    body = resp.get("body")
+    return body.get("stop_after") if isinstance(body, dict) else None
+
+
+def next_action(obs, town_counter):
+    """Legal-action-driven decision: names the pending town first (the turn
+    driver checks it before anything else), then picks the phase's typed
+    action. Returns (action_body_or_None, new_counter)."""
+    pd = obs.get("pending_decision")
+    if isinstance(pd, dict) and pd.get("kind") == "town_naming":
+        town_counter += 1
+        return ({"action": "name_pending_town",
+                 "args": {"name": f"Labetown{town_counter}"}}, town_counter)
+    acts = {a["action"] for a in obs.get("legal_actions", [])}
+    for preferred in ("confirm_capital_site", "skip_capital_selection",
+                      "finish_player_orders", "close_newspaper",
+                      "acknowledge_technology_report", "close_turn_deal_book",
+                      "answer_trade_offer", "advance"):
+        if preferred in acts:
+            args = {}
+            if preferred == "confirm_capital_site":
+                me = obs["turn"]["active_nation"]
+                tiles = call("/v1/games/local/map")["tiles"]
+                args = {"tile": next(t["i"] for t in tiles if t["owner"] == me)}
+            elif preferred == "close_newspaper":
+                args = {"music": False}
+            elif preferred == "answer_trade_offer":
+                args = {"quantity": 0, "stop_buying": True}
+            return ({"action": preferred, "args": args}, town_counter)
+    return (None, town_counter)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        sys.exit(2)
+    cmd, rest = args[0], args[1:]
+    if cmd == "health":
+        print(json.dumps(call("/v1/health"), indent=2))
+    elif cmd == "observe":
+        print(json.dumps(observe(), indent=2))
+    elif cmd == "map":
+        m = call("/v1/games/local/map")
+        if "--compact" in rest:
+            from collections import Counter
+            print(json.dumps({"width": m["width"], "height": m["height"],
+                              "owner_counts": dict(Counter(t["owner"] for t in m["tiles"]))}))
+        else:
+            print(json.dumps(m))
+    elif cmd == "events":
+        print(json.dumps(call("/v1/games/local/events"), indent=2))
+    elif cmd == "command":
+        if not rest:
+            print("usage: command <action> [--arg k=v]")
+            sys.exit(2)
+        action = rest[0]
+        kv = {}
+        i = 1
+        while i < len(rest):
+            if rest[i] == "--arg":
+                k, v = rest[i + 1].split("=", 1)
+                kv[k] = int(v) if v.lstrip("-").isdigit() else v
+                i += 2
+            elif rest[i] == "--expect-rev":
+                kv["__rev__"] = int(rest[i + 1])
+                i += 2
+            else:
+                i += 1
+        body = {"action": action, "args": kv, "request_id": str(uuid.uuid4())}
+        if "__rev__" in kv:
+            body["expected_revision"] = kv.pop("__rev__")
+        print(json.dumps(call("/v1/games/local/commands", body), indent=2))
+    elif cmd == "play-turns":
+        n = int(rest[0]) if rest else 1
+        town_counter = 0
+        for turn in range(n):
+            # 1) answer pending stops until we sit on PlayerOrders (or park)
+            guard = 0
+            while guard < 60:
+                guard += 1
+                obs = observe()
+                phase = obs["turn"]["phase"]
+                if phase == "PlayerOrders":
+                    break
+                act, town_counter = next_action(obs, town_counter)
+                if act is None:
+                    print(f"[turn {turn}] stuck in phase {phase} with no legal action")
+                    return
+                act["request_id"] = str(uuid.uuid4())
+                r = call("/v1/games/local/commands", act)
+                if r.get("status") != "accepted":
+                    print(f"[turn {turn}] {act['action']} rejected: {r}")
+                    return
+                print(f"[turn {turn}] {phase} -> {act['action']} "
+                      f"-> stop_after={stop_after(r)} (rev {r.get('revision')})")
+                p2 = observe()["turn"]["phase"]
+                if (p2 not in WALKABLE and p2 != "PlayerOrders"
+                        and not isinstance(observe().get("pending_decision"), dict)):
+                    print(f"    parked at {p2}; awaiting a decision")
+                    return
+            # 2) finish the player turn
+            obs = observe()
+            if obs["turn"]["phase"] != "PlayerOrders":
+                print(f"[turn {turn}] not on PlayerOrders (phase {obs['turn']['phase']}); stopping")
+                return
+            r = call("/v1/games/local/commands",
+                    {"action": "finish_player_orders", "args": {"turn_alerts": False},
+                     "request_id": str(uuid.uuid4())})
+            stop = stop_after(r)
+            et = observe()["turn"]["economic_turn"]
+            print(f"[turn {turn}] finish_player_orders -> stop_after={stop} "
+                  f"(rev {r.get('revision')}, economic_turn={et})")
+    else:
+        print(f"unknown command {cmd}")
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

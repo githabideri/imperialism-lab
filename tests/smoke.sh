@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Smoke test: boots the gateway on a test port against the retail tree and
+# exercises health, auth, observation, a capital-site command and a turn walk.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export IMPERIALISM_RETAIL_DIR="${IMPERIALISM_RETAIL_DIR:-/srv/imperialism/retail}"
+export IMPERIALISM_BIND="${IMPERIALISM_BIND:-127.0.0.1:8587}"
+export IMPERIALISM_SCENARIO_INDEX="${IMPERIALISM_SCENARIO_INDEX:-0}"
+export IMPERIALISM_LAB_TOKEN="${IMPERIALISM_LAB_TOKEN:-smoke-test-token}"
+export IMPERIALISM_SEED="${IMPERIALISM_SEED:-42}"
+BASE="http://${IMPERIALISM_BIND}"
+
+BIN="${BIN:-target/release/imperialism-lab-gateway}"
+[ -x "$BIN" ] || { echo "build first: cargo build --release (workspace root)"; exit 1; }
+
+"$BIN" > /tmp/imperialism-lab-smoke.log 2>&1 &
+GWPID=$!
+trap 'kill $GWPID 2>/dev/null || true' EXIT
+for i in $(seq 1 50); do
+  curl -sf "$BASE/v1/health" > /dev/null 2>&1 && break
+  sleep 0.2
+done
+
+pass=0; fail=0
+check() { # name expected actual
+  if [ "$2" = "$3" ]; then echo "PASS: $1"; pass=$((pass+1));
+  else echo "FAIL: $1 (expected $2, got $3)"; fail=$((fail+1)); fi
+}
+
+# 1. health is public and carries the pinned commit
+h=$(curl -sf "$BASE/v1/health")
+check "health.ok"      "true"  "$(echo "$h" | python3 -c 'import sys,json;print(str(json.load(sys.stdin)["ok"]).lower())')"
+check "health.commit"  "a46830297f984167c4e0bfb9633030b284476e19" "$(echo "$h" | python3 -c 'import sys,json;print(json.load(sys.stdin)["upstream_commit"])')"
+
+# 2. observation is 401 without a token
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/v1/games/local/observation")
+check "observation unauth" "401" "$code"
+
+# 3. observation with token: phase + revision fields
+obs=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/observation")
+check "obs.phase"   "CapitalSelection" "$(echo "$obs" | python3 -c 'import sys,json;print(json.load(sys.stdin)["turn"]["phase"])')"
+check "obs.rev0"    "0" "$(echo "$obs" | python3 -c 'import sys,json;print(json.load(sys.stdin)["revision"])')"
+check "obs.legal"   "yes" "$(echo "$obs" | python3 -c 'import sys,json;a=json.load(sys.stdin)["legal_actions"];print("yes" if any(x["action"] in ("confirm_capital_site","name_pending_town") for x in a) else "no")')"
+
+# 4. map shape
+map=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/map")
+check "map.tiles" "6480" "$(echo "$map" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["tiles"]))')"
+
+# 5. stale revision is rejected
+r=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+  -d '{"action":"close_newspaper","args":{},"expected_revision":99,"request_id":"smoke-stale"}' \
+  "$BASE/v1/games/local/commands")
+check "stale revision 409" "409" "$r"
+
+# 6. confirm a capital site on a tile owned by the human nation
+TILE=$(echo "$map" | python3 -c '
+import sys, json
+m = json.load(sys.stdin)
+me = '"$(echo "$obs" | python3 -c 'import sys,json;print(json.load(sys.stdin)["turn"]["active_nation"])')"'
+print(next(t["i"] for t in m["tiles"] if t["owner"] == me))')
+r=$(curl -sf -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+  -d "{\"action\":\"confirm_capital_site\",\"args\":{\"tile\":$TILE},\"request_id\":\"smoke-capital\"}" \
+  "$BASE/v1/games/local/commands")
+check "capital accepted" "accepted" "$(echo "$r" | python3 -c 'import sys,json;print(json.load(sys.stdin)["status"])')"
+check "capital rev1" "1" "$(echo "$r" | python3 -c 'import sys,json;print(json.load(sys.stdin)["revision"])')"
+
+# 7. idempotent replay: same request id + payload -> same answer
+r2=$(curl -sf -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+  -d "{\"action\":\"confirm_capital_site\",\"args\":{\"tile\":$TILE},\"request_id\":\"smoke-capital\"}" \
+  "$BASE/v1/games/local/commands")
+check "replay same" "1" "$(echo "$r2" | python3 -c 'import sys,json;print(json.load(sys.stdin)["revision"])')"
+
+# 8. same id, different payload -> 409
+r3=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+  -d "{\"action\":\"close_newspaper\",\"args\":{},\"request_id\":\"smoke-capital\"}" \
+  "$BASE/v1/games/local/commands")
+check "id conflict 409" "409" "$r3"
+
+# 9. wrong phase: finish_player_orders while in Newspaper (after the walk) is 409 if we're not on the map
+obs2=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/observation")
+p2=$(echo "$obs2" | python3 -c 'import sys,json;print(json.load(sys.stdin)["turn"]["phase"])')
+if [ "$p2" != "PlayerOrders" ]; then
+  r4=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+    -d '{"action":"finish_player_orders","args":{},"request_id":"smoke-wrongphase"}' \
+    "$BASE/v1/games/local/commands")
+  check "wrong phase 409" "409" "$r4"
+else
+  echo "SKIP: already on PlayerOrders after capital confirm (scenario-dependent)"
+fi
+
+echo "----------------------------------------"
+echo "smoke: $pass passed, $fail failed"
+[ "$fail" = 0 ] || exit 1
