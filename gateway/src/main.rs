@@ -19,8 +19,8 @@ mod session;
 
 use axum::{
     extract::State,
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
+    http::{header, header::HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -168,9 +168,31 @@ async fn main() {
     session.set_token(token);
 
     let app = Router::new()
-        .route("/", get(|| async { include_str!("../static/index.html") }))
-        .route("/app.js", get(|| async { include_str!("../static/app.js") }))
-        .route("/style.css", get(|| async { include_str!("../static/style.css") }))
+        .route("/", get(|| async { Html(include_str!("../static/index.html")) }))
+        .route(
+            "/app.js",
+            get(|| async {
+                (
+                    [(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("text/javascript; charset=utf-8"),
+                    )],
+                    include_str!("../static/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/style.css",
+            get(|| async {
+                (
+                    [(
+                        header::CONTENT_TYPE,
+                        HeaderValue::from_static("text/css; charset=utf-8"),
+                    )],
+                    include_str!("../static/style.css"),
+                )
+            }),
+        )
         .route("/v1/health", get(health))
         .route("/v1/games/local/observation", get(observation))
         .route("/v1/games/local/map", get(map_view))

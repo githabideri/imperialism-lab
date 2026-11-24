@@ -50,6 +50,21 @@ ReturnToMap → PlayerOrders per season, and parked at a genuine
 interactive decision (`diplomacy_offer`) with `pending_decision` filled.
 No panics, no process death across all commands.
 
+## Browser UI (verified in a real browser, 2026-11-24)
+
+- Served with correct content types (`text/html` / `text/javascript` /
+  `text/css`); the first deployment served everything as `text/plain`,
+  which made browsers display the HTML source instead of rendering —
+  fixed in the static routes.
+- Full interaction verified with an automated browser (agent-browser)
+  against `the lab's Tailscale Serve URL`: page renders the
+  108x60 map (seven major nations colour-coded, water/terrain otherwise),
+  turn panel (turn 44 / 1914 / Prussia), current stop (pending town
+  naming), action button; clicking `name_pending_town` prompts for a
+  name, the gateway accepts it (revision 0 → 1, event
+  `name_pending_town → town_naming`), and the UI refreshes to the next
+  pending town. The bearer token is persisted in localStorage.
+
 ## Known gaps (not claimed)
 
 - Deal book stops are currently walked through with `advance` (the core

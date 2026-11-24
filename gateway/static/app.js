@@ -71,7 +71,7 @@ function sendCommand(action, args) {
     request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
   };
   api("/v1/games/local/commands", req)
-    .then((r) => { $("status").textContent = "ok rev " + r.revision + " → " + r.stop_after; refresh(); })
+    .then((r) => { $("status").textContent = "ok rev " + r.revision + " → " + ((r.body && r.body.stop_after) || "applied"); refresh(); })
     .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message || e.status); });
 }
 
@@ -107,6 +107,15 @@ function renderTurn(obs) {
       box.appendChild(hint);
     } else if (a.action === "finish_player_orders") {
       btn.onclick = () => sendCommand(a.action, { turn_alerts: false });
+      box.appendChild(btn);
+    } else if (a.action === "name_pending_town") {
+      btn.onclick = () => {
+        const name = prompt("Name for the new town:", "Labetown");
+        if (name && name.trim()) sendCommand(a.action, { name: name.trim() });
+      };
+      box.appendChild(btn);
+    } else if (a.action === "answer_trade_offer") {
+      btn.onclick = () => sendCommand(a.action, { quantity: 0, stop_buying: true });
       box.appendChild(btn);
     } else {
       btn.onclick = () => sendCommand(a.action, {});
