@@ -75,6 +75,13 @@ pub enum ActionKind {
         order: String,
         quantity: i16,
     },
+    /// Order an idle engineer to construct. Retail dialog choice names map
+    /// onto retail order codes in a surprising way (documented upstream in
+    /// `queue_engineer_construction`): choice "fort" builds a DEPOT,
+    /// "rail" builds a FORT, "port" builds a port. Completion (3-4 turns)
+    /// creates the town marker silently (see patches/imperialism-decomp/
+    /// 0001 — no naming stop).
+    EngineerConstruct { unit: i32, choice: String },
 }
 
 impl ActionKind {
@@ -95,7 +102,20 @@ impl ActionKind {
             Self::AutoResolveLandBattle => "auto_resolve_land_battle",
             Self::AutoResolveNavalBattle => "auto_resolve_naval_battle",
             Self::SetCityOrder { .. } => "set_city_order",
+            Self::EngineerConstruct { .. } => "engineer_construct",
         }
+    }
+}
+
+/// Retail construction dialog choice. The names are the retail dialog's
+/// own (see the mapping comment on `ActionKind::EngineerConstruct`).
+pub fn engineer_choice_ref(choice: &str) -> Option<imperialism_core::EngineerConstructionChoice> {
+    use imperialism_core::EngineerConstructionChoice as C;
+    match choice {
+        "fort" => Some(C::Fort),
+        "rail" => Some(C::Rail),
+        "port" => Some(C::Port),
+        _ => None,
     }
 }
 
@@ -179,6 +199,25 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     }
                 }
                 Ok(Self::AutoResolveNavalBattle)
+            }
+            "engineer_construct" => {
+                let unit = a
+                    .get("unit")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.unit is required (civilian unit id)")?;
+                let choice = a
+                    .get("choice")
+                    .and_then(|v| v.as_str())
+                    .ok_or("args.choice is required (fort|rail|port)")?;
+                if engineer_choice_ref(choice).is_none() {
+                    return Err(format!(
+                        "unknown construction choice `{choice}` (v0: fort = depot construction, rail = fort construction, port)"
+                    ));
+                }
+                Ok(Self::EngineerConstruct {
+                    unit: i32::try_from(unit).map_err(|e| e.to_string())?,
+                    choice: choice.to_owned(),
+                })
             }
             "set_city_order" => {
                 let order = a

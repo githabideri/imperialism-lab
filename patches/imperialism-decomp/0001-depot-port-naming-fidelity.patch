@@ -1,0 +1,32 @@
+diff --git a/rust/crates/imperialism-core/src/civilian_work.rs b/rust/crates/imperialism-core/src/civilian_work.rs
+index cb4de2e4c..01316e74c 100644
+--- a/rust/crates/imperialism-core/src/civilian_work.rs
++++ b/rust/crates/imperialism-core/src/civilian_work.rs
+@@ -1331,14 +1331,24 @@ impl GameState {
+     }
+ 
+     fn push_new_town(&mut self, tile: TileId, nation: MajorNationId, enabled: u8) {
+-        let needs_naming = self.nations.major(nation).auto.is_none();
+-        let mut town = TownState::constructed(
++        // LAB PATCH (depot/port naming fidelity; lab repo
++        // patches/imperialism-decomp/0001): the original
++        // TMapMgr::BuildRailhead/BuildPort create depot/port markers with an
++        // EMPTY name and no UI — both during scenario load (load mode
++        // suppresses news) and when an engineer completes construction
++        // (TCivMgr::CompletedOrders; retail manual pp. 94-97 document a
++        // depot completion with no naming step). The reconstructed
++        // generalized "new human marker must be named" rule did not exist
++        // in the original for these markers. The marker state, empty name,
++        // transport links and economics below are all untouched; the
++        // pending-naming driver mechanism itself is preserved for the
++        // capital path and any future evidentially grounded naming.
++        let town = TownState::constructed(
+             tile,
+             nation.nation(),
+             enabled,
+             self.turn.economic_turn as i16,
+         );
+-        town.needs_naming = needs_naming;
+         self.nations.major_mut(nation).towns.insert(tile, town);
+     }
+ 

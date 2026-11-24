@@ -153,33 +153,65 @@ player path; those call `push_new_town`, whose
 `needs_naming = auto.is_none()` rule then parks the game on `TownNaming`
 for every human-owned marker the script creates (the tutorial does this
 three times at boot). The original had no such interruption: the
-functions are UI-free and the load phase is silent. **Classification:
-fidelity bug in the generalized rule, confirmed for initialization; for
-ordinary in-game construction the retail behavior is UNVERIFIED** (no
-reconstructed caller of the naming dialog was found, but DYNCREATE
-resources can be opened through paths Ghidra left indirect).
+functions are UI-free and the load phase is silent.
 
-## Local patch P-1 (explicit divergence from the pin)
+### In-game engineer construction (follow-up investigation, 2026-11-24)
 
-The pinned checkout at `/srv/imperialism-lab/upstream` carries exactly one
-local patch, applied 2026-11-24 (this lab only; it is NOT upstream code
-and is NOT committed to the lab repo — the checkout is gitignored):
+The owner's retail experience (no naming dialog when an engineer
+completes a depot or port in normal play) turned out to be exactly what
+the reconstruction shows:
 
-- File: `rust/crates/imperialism-core/src/scenario.rs`, inside
-  `apply_scenario_script`, both `BuildDepot` and `BuildPort` arms: after
-  the construction call,
-  ```rust
-  if let Some(town) = self.nations.major_mut(nation).towns.get_mut(&*tile) {
-      town.needs_naming = false;
-  }
-  ```
-- Effect: scenario-initialization markers keep their (empty) name and
-  never create a player-facing `TownNaming` stop — matching the original
-  silent load. In-game construction behavior is unchanged (the stop
-  remains, flagged unverified above).
-- Revert: `git -C /srv/imperialism-lab/upstream checkout --
-  rust/crates/imperialism-core/src/scenario.rs` (the checkout keeps its
-  own .git; the patch shows in `git diff` there).
+- `TCivMgr::CompletedOrders` (reconstructed C++): depot completion calls
+  `TMapMgr::BuildRailhead`, port completion calls `TMapMgr::BuildPort` —
+  the same UI-free, empty-name builders as the load path. Completion
+  markers `0x232a` (depot) and `0x232b` (port) feed the completion
+  sound and, on **Introductory difficulty only**,
+  `THelpMgr::CheckUnitAdvice()` contextual advice — a help message, not
+  a naming interface.
+- The **retail user manual (pp. 94–97)** documents the tutorial depot
+  build (ordered turn 1, complete turn 4) with no naming step.
+
+**Classification (final, 2026-11-24):** the generalized
+"new human marker must be named" rule is a reconstruction error for
+**all** depot/port marker creation — scenario initialization *and*
+engineer completion. Evidence class: **strongly supported by the
+reconstructed C++ and the original manual**, not yet by direct
+original-executable observation. The conversion case (depot built onto
+an existing port marker, or vice versa) never touched naming in either
+the original or the reconstruction and remains unchanged.
+
+## Patch 0001 — depot/port naming fidelity (the single lab divergence)
+
+The divergence from the pinned upstream is now **one hunk in one
+file** — `rust/crates/imperialism-core/src/civilian_work.rs`,
+`push_new_town` (the sole constructor of depot/port town markers,
+called only by `queue_depot_construction` / `queue_port_construction`,
+which serve both scenario init and `complete_depot_construction` /
+`complete_port_construction`). It removes the
+`town.needs_naming = auto.is_none()` assignment, leaving the marker
+with `TownState::constructed`'s original empty name and `false`
+naming flag.
+
+The earlier call-site patch (P-1, in `scenario.rs`, added 2026-11-24
+day-one) was **superseded and reverted**: the fundamental fix covers
+its cases and more. `scenario.rs` is pristine again.
+
+**Reproducibility** (requirement: never depend on uncommitted state in
+the running LXC): the patch lives in this repo at
+`patches/imperialism-decomp/`:
+
+- `PIN.sha` — the required upstream commit
+  (`a46830297f984167c4e0bfb9633030b284476e19`);
+- `0001-depot-port-naming-fidelity.patch` — the named patch;
+- `apply.sh` — refuses any HEAD other than the pin and any dirty tree,
+  then applies; `verify.sh` — the live checkout's uncommitted diff must
+  be byte-identical to the committed patch (drift detector);
+- `README.md` — this documentation, plus rebuild notes (a core release
+  rebuild is ~30 min on the lab's 4-vCPU box).
+
+Verified 2026-11-24: wipe → verify fails (drift) → apply → verify
+passes. Revert to pristine: `git -C /srv/imperialism-lab/upstream
+checkout -- .` (then re-apply when needed).
 
 ## Scenario asset inventory (GOG retail tree, measured 2026-11-24)
 
@@ -202,4 +234,38 @@ the Fandom wiki's "s0, s1, s3 … and s9-s15 (tutorials)". The helper
 enumerating only 9..15 is a *loader convenience limitation*, not a
 statement about asset presence; `scenario_map(id)` / `scenario_script(id)`
 accept any id. s0 boots (verified earlier: preview nation 2, 581 military
-units); s1/s3 boot tests are part of the random-game fixture work.
+units); s1/s3 boot tests are part of the random-game fixture work.'
+
+## Additional measured upstream behavior (2026-11-24, random fixture runs)
+
+- `enter_strategic_map_without_capital_selection` **panics on Normal+
+  difficulty** (assert: "a town marker must remain on nation-owned
+  territory" — the skip path removes the generated home town
+  unconditionally, which is only valid below Normal). The gateway
+  pre-checks `requires_capital_site_selection(difficulty)` and answers
+  409 `capital_selection_required`. Candidate for an upstream fix
+  (gate the skip by difficulty) — not applied here; the pin stays as
+  patched by 0001 only.
+- The capital-site validator rejects non-buildable terrain
+  (`UnsupportedTerrain`); retail buildable set = plains, farmland,
+  forest, desert (`supports_city_site_terrain`).
+
+## Content scenarios cannot boot (measured 2026-11-24)
+
+`IMPERIALISM_SCENARIO_ID=0` (Recovery of France) panics during
+`create_scenario_game` in the pinned core:
+
+```
+thread 'main' panicked at
+  .../imperialism-core/src/create_random_game/sea_zones.rs:444:42:
+fresh-map sea zone has one seed tile: TryFromIntError(NegOverflow)
+```
+
+A retail sea-zone seed value in the content map overflows a signed
+conversion the reconstruction does at fresh-map sea-zone creation
+(tutorial maps happen not to hit it — all seven boot). Independent of
+the naming patch (which touches only `push_new_town`); a candidate
+upstream fix is to match the original's conversion for that field.
+The gateway's `IMPERIALISM_SCENARIO_ID` boot path exists and is
+exercised against tutorials; it will pick up s0/s1/s3 as soon as the
+core is fixed.

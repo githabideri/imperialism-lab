@@ -96,6 +96,35 @@ fn boot() -> GameSession {
             phase_name(observation::phase_of(&state)),
         );
         (state, human)
+    } else if let Some(raw_id) =
+        env_str("IMPERIALISM_SCENARIO_ID", "").parse::<u8>().ok()
+    {
+        // Direct raw scenario id (e.g. 0/1/3 — the content scenarios that
+        // single_player_scenarios() does not enumerate).
+        let smid = imperialism_core::ScenarioMapId::new(raw_id as u16);
+        let map = assets
+            .scenario_map(smid)
+            .unwrap_or_else(|e| panic!("scenario map s{raw_id}: {e:?}"));
+        let instructions = assets
+            .scenario_script(smid)
+            .unwrap_or_else(|e| panic!("scenario script s{raw_id}: {e:?}"));
+        let difficulty =
+            imperialism_core::Difficulty::try_from(2).expect("constant difficulty");
+        let human_nation = 2u8;
+        let state = imperialism_core::create_scenario_game(
+            map,
+            smid,
+            &instructions,
+            imperialism_core::MajorNationId::from_nation(
+                imperialism_core::NationId::try_new(human_nation).expect("valid nation"),
+            )
+            .expect("major"),
+            difficulty,
+            seed,
+        );
+        (state, imperialism_core::MajorNationId::from_nation(
+            imperialism_core::NationId::try_new(human_nation).expect("valid nation"),
+        ).expect("major"))
     } else {
         let index: usize = env_str("IMPERIALISM_SCENARIO_INDEX", "0").parse().unwrap_or(0);
         let scenarios = assets
@@ -213,6 +242,14 @@ async fn deal_book(
     Ok(Json(session.deal_book()))
 }
 
+async fn engineers(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.engineers()))
+}
+
 async fn command(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -261,6 +298,7 @@ async fn main() {
         .route("/v1/health", get(health))
         .route("/v1/games/local/observation", get(observation))
         .route("/v1/observation/deal-book", get(deal_book))
+        .route("/v1/games/local/engineers", get(engineers))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))

@@ -76,11 +76,22 @@ No panics, no process death across all commands.
   `docs/UPSTREAM_FINDINGS.md`), and that pool has not yet been located in
   the retail assets. The lab therefore resolves from the game's
   random-game name pool and finally `New Town <n>`. *(measured in a real
-  browser: first suggestion on the live tutorial returned "Faliro";
-  custom names work; the event log records name, nation and tile.)*
-  Note the follow-up finding: with patch P-1 the *tutorial no longer
-  reaches this flow at boot at all* (initialization towns are silent, as
-  in the original).
+  browser: first suggestion on the live tutorial returned "Faliro"; the
+  tutorial no longer reaches this flow at boot at all* (initialization
+  towns are silent, as in the original).
+
+- **Patch 0001 (2026-11-24, the final form of the P-1 line)** removed
+  the generalized naming rule from `push_new_town` — the sole
+  depot/port marker constructor serving BOTH scenario init and
+  engineer completion. Evidence class per the owner/ChatGPT rubric:
+  **strongly supported by the reconstructed C++ (TCivMgr::CompletedOrders
+  → UI-free builders; 0x232a/0x232b = sound + Introductory advice only)
+  and the original manual (pp. 94–97)**; NOT by direct original-
+  executable observation. Measured post-patch: tutorial s9 boots with
+  zero naming stops and completes 10 economic turns (44→54,
+  digest-stable against the pre-patch run's mechanics); the patch is
+  now reproducible via `patches/imperialism-decomp/` (pin-checked
+  apply.sh + byte-identical verify.sh) instead of uncommitted state.
 
 ## 10-turn economic campaign (measured, 2026-11-24)
 
@@ -123,9 +134,45 @@ No panics, no process death across all commands.
 - Checkpoint/restore (M2) is not implemented; the serde-skipped fields
   (`data`, `needs_naming`, `next_region_marker_id`, …) are audited in
   `docs/UPSTREAM_FINDINGS.md` for when it lands.
-- Random-game boot (`IMPERIALISM_MODE=random`) is implemented; its
-  Normal-difficulty 10-turn acceptance run is pending the post-P-1
-  rebuild (this section is updated when it lands).
+- The deal-book report is totals + group counts only; per-deal rows are
+  not surfaced.
+- The classic AI's decision internals (enemy selection, diplomacy policy)
+  are not instrumented (M5).
+
+## Random-game fixture acceptance (measured, 2026-11-24)
+
+- Boot `IMPERIALISM_MODE=random, nation=2 (Prussia), difficulty=normal,
+  seed text "42", clock 0, runtime seed 42` lands exactly on the retail
+  Accept boundary: **CapitalSelection** (`requires_capital_site_selection`
+  = true for Normal).
+- The agent placed the capital (first *city-buildable* owned tile —
+  retail buildable set: plains, farmland, forest, desert — via the core
+  validator) and then **completed 10 economic turns (1 → 10)** with
+  production orders set every turn (30 `set_city_order` actions), no
+  crashes.
+- `skip_capital_selection` upstream **panics on Normal+** ("a town
+  marker must remain on nation-owned territory" — it unconditionally
+  removes the home town). The gateway now pre-checks
+  `requires_capital_site_selection(difficulty)` and answers a clean 409
+  `capital_selection_required` instead (measured: the panic would have
+  fired on the random fixture's first turn).
+
+## Determinism (measured, 2026-11-24)
+
+- Two independent fresh boots of the identical run tuple above, each
+  driven 3 turns by the same agent policy, produced **identical SHA-256
+  digests** (`512ec6b438deff66`) over (economic turn, phase, revision,
+  all 13 city-order quantities/limits, deal-book totals, full event
+  action sequence). The random fixture is reproducible run-to-run; a
+  run's identity is `(mode, seed text, clock, nation, difficulty,
+  runtime seed)`.
+
+## Tutorial regression (measured, 2026-11-24)
+
+- Tutorial s9 boot: **zero naming stops at start** (was three before
+  P-1), capital selection handled, 10 economic turns completed
+  (44 → 54) with production orders set each turn, no panics. The
+  in-game (non-initialization) naming path is untouched by the patch.
 
 ## Known gaps (not claimed)
 

@@ -47,6 +47,56 @@ struct Core {
 }
 
 impl GameSession {
+
+/// GET /v1/games/local/engineers — the human nation's engineers with the
+/// construction options their current position offers (the contents of
+/// the retail construction dialog). Read-only: no order is issued, no
+/// RNG draw.
+pub fn engineers(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    // Serialize the human nation id with the same impl the snapshot uses,
+    // so the comparison below is representation-exact.
+    let human = serde_json::to_value(self.human_nation.nation())
+        .unwrap_or_else(|_| json!(null));
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut out = Vec::new();
+    if let Some(units) = snap["civilian_units"].as_object() {
+        for (id, unit) in units {
+            if unit["owner_nation"] != human {
+                continue;
+            }
+            // serialized variant names are lowercase (rename_all)
+            if unit["unit_type"].as_str() != Some("engineer") {
+                continue;
+            }
+            let uid = match id.parse::<i64>() {
+                Ok(v) => imperialism_core::CivilianUnitId::from_serialized(v as i32),
+                Err(_) => continue,
+            };
+            let options = c
+                .state
+                .engineer_construction_options(uid)
+                .iter()
+                .map(|o| {
+                    let name = match o.choice {
+                        imperialism_core::EngineerConstructionChoice::Fort => "fort",
+                        imperialism_core::EngineerConstructionChoice::Rail => "rail",
+                        imperialism_core::EngineerConstructionChoice::Port => "port",
+                    };
+                    json!({"choice": name, "cost": o.cost})
+                })
+                .collect::<Vec<_>>();
+            out.push(json!({
+                "unit": id,
+                "order": unit["order"].clone(),
+                "location": unit["location"].clone(),
+                "roster_id": unit["roster_id"].as_i64(),
+                "options": options,
+            }));
+        }
+    }
+    json!({"engineers": out})
+}
     pub fn booted(
         state: GameState,
         human_nation: MajorNationId,
@@ -522,6 +572,43 @@ fn run_action(
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
+        ActionKind::EngineerConstruct { unit, choice } => {
+            let choice_name = choice.clone();
+            let choice = crate::commands::engineer_choice_ref(choice).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": format!("unknown construction choice `{choice_name}`")}),
+            ))?;
+            let uid = imperialism_core::CivilianUnitId::from_serialized(*unit);
+            // Pre-check mirroring the retail construction dialog: the unit
+            // must exist, be an idle engineer, and the choice must be one
+            // of the options its current position offers.
+            if !c.state
+                .engineer_construction_options(uid)
+                .iter()
+                .any(|o| o.choice == choice)
+            {
+                
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "no_such_option", "detail": format!("engineer {unit} has no `{choice_name}` construction option from its current position")}),
+                ));
+            }
+            match c.state.queue_engineer_construction(uid, choice) {
+                Ok(()) => {
+                    // The retail construction dialog close advances the
+                    // phase; mirror it (completion runs over the next
+                    // turns and is silent — no naming stop).
+                    let stop = c.state.advance_turn();
+                    let body = json!({"unit": unit, "choice": choice_name, "result": "ordered"});
+                    record(c, req, action, &body, &stop);
+                    Ok(stop)
+                }
+                Err(rejection) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "rejected", "detail": format!("{rejection:?}")}),
+                )),
+            }
+        }
         ActionKind::Advance => {
             let body = json!({});
             let stop = c.state.advance_turn();
@@ -530,6 +617,7 @@ fn run_action(
         }
     }
 }
+
 
 fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value, stop: &TurnStop) {
     c.seq += 1;
@@ -603,7 +691,12 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         PhaseCode::CITY_AND_TRANSPORT.retail() as i64,
         PhaseCode::CIVILIANS.retail() as i64,
     ];
-    const ADVANCEABLE: &[i64] = &[
+ 
+    const ENGINEER_CONSTRUCTION: &[i64] = &[
+        PhaseCode::STRATEGIC_MAP.retail() as i64,
+        PhaseCode::CITY_AND_TRANSPORT.retail() as i64,
+        PhaseCode::CIVILIANS.retail() as i64,
+    ];   const ADVANCEABLE: &[i64] = &[
         PhaseCode::PRE_MAP.retail() as i64,
         PhaseCode::HOME_PLACEMENT.retail() as i64,
         PhaseCode::DIPLOMACY.retail() as i64,
@@ -631,6 +724,10 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::AcknowledgeTechnologyReport => TECHNOLOGY,
         ActionKind::AutoResolveLandBattle | ActionKind::AutoResolveNavalBattle => BATTLE,
         ActionKind::SetCityOrder { .. } => CITY_ORDERS,
+        // The retail construction dialog is reached from the strategic
+        // map during the player's orders (the internal driver phases are
+        // tolerated too, mirroring city orders).
+        ActionKind::EngineerConstruct { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::Advance => ADVANCEABLE,
     }
 }

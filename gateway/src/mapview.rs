@@ -26,6 +26,8 @@ pub fn build_map_view(snapshot: &Value) -> Value {
                 "owner": t["owner_nation"].as_i64(),
                 "province": t["province"].as_i64(),
                 "city": t["flags"].as_str().map(|f| f.contains("PLACED_CITY")).unwrap_or(false),
+                "depot": t["flags"].as_str().map(|f| f.contains("DEPOT")).unwrap_or(false),
+                "port": t["flags"].as_str().map(|f| f.contains("PORT")).unwrap_or(false),
             })
         })
         .collect();

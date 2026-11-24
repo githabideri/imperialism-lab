@@ -1,0 +1,19 @@
+#!/bin/bash
+# Apply the lab's fidelity patch to a pristine checkout of the pinned
+# upstream. Usage: apply.sh [checkout-dir] (default: /srv/imperialism-lab/upstream)
+set -euo pipefail
+CHECKOUT="${1:-/srv/imperialism-lab/upstream}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+PIN=$(cat "$HERE/PIN.sha")
+HEAD=$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null || echo mismatch)
+if [ "$HEAD" != "$PIN" ]; then
+  echo "refusing: upstream checkout HEAD $HEAD != pinned $PIN" >&2
+  exit 1
+fi
+if [ -n "$(git -C "$CHECKOUT" status --porcelain 2>/dev/null | grep -v '^??' || true)" ]; then
+  echo "refusing: upstream checkout has uncommitted modifications (stash or review first)" >&2
+  exit 1
+fi
+git -C "$CHECKOUT" apply --check "$HERE/0001-depot-port-naming-fidelity.patch"
+git -C "$CHECKOUT" apply "$HERE/0001-depot-port-naming-fidelity.patch"
+echo "applied 0001-depot-port-naming-fidelity.patch to $CHECKOUT (pin $PIN)"

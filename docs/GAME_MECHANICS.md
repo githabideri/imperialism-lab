@@ -81,33 +81,42 @@ marked *(measured)*.
 - Tutorials have **no nation choice** (wiki: *"except in the tutorials,
   where there is no choice"*).
 
-## Town naming — corrected model (2026-11-24, ChatGPT amendment)
+## Town naming — corrected model (final, 2026-11-24)
 
-Investigation of the original C++ (see `docs/UPSTREAM_FINDINGS.md` for the
-full trace) settled the shape:
+Depot and port markers are the game's transport/infrastructure
+*markers*, not cities: retail `TTown` records sit on **nation-owned,
+undeveloped tiles** (a depot extends transport infrastructure inside
+your own territory; "unclaimed land" is the wrong phrase — the tile is
+owned, just not built up). Three distinct original UI components exist
+around town-related decisions, and none of them is a naming prompt for
+these markers:
 
-- The original `TMapMgr::BuildRailhead` / `BuildPort` create a town marker
-  with an **empty name and no user interface at all**; the load mode
-  (`g_nSaveFormatVersion == -3`) suppresses even news dispatch. Depot and
-  port construction is therefore *silent infrastructure creation* in the
-  original.
-- Three distinct UI components exist and must not be conflated: the
-  **capital-site dialog** (`TPlaceCityDialog`, information only, no name
-  field), the **town view** (`TNewTownView`, full view with name editing,
-  resource-created only), and the **naming dialog** (`TTownNameDialog`,
-  edit box pre-filled with one of eight names from string list 0x1C52).
-- The Rust core generalizes "new human-owned marker → naming stop" to
-  every construction path, including **scenario initialization**, which
-  the original never did. Lab patch **P-1** (a single explicit local
-  divergence, documented in `docs/UPSTREAM_FINDINGS.md`) silences
-  initialization-created markers; in-game construction keeps the stop,
-  but its retail occurrence is *unverified* and labeled as such.
-- The 0x1C52 audit: that id is a *string-list* / *turn-event* resource id,
-  not an entry in the `STR#ENU.GOB` group table; the eight-name pool has
-  not been located in the retail assets yet. The gateway's suggested name
-  (random-game pool → "New Town <n>") is a **compatibility fallback**,
-  documented as such, drawing its single RNG at the naming moment exactly
-  as the retail dialog would.
+- **Capital placement** (`TPlaceCityDialog`) — choosing where the
+  capital goes at game start; information-only, no name editing.
+- **Town name dialog** (`TTownNameDialog`) — an edit box pre-filled
+  from an 8-name string-list pool (resource 0x1c52, a different
+  namespace from the `STR#` group table); its DYNCREATE resource has no
+  reconstructed caller.
+- **New town view** (`TNewTownView`) — a fuller view with a name edit;
+  also DYNCREATE-only, no reconstructed caller.
+
+The depot/port builders (`TMapMgr::BuildRailhead`/`BuildPort`) create
+the marker with an **empty name and no UI**, in both the load path and
+`TCivMgr::CompletedOrders` (engineer completion); the manual (pp.
+94–97) documents a depot completion with no naming step, and the
+owner's retail experience agrees. The reconstruction's generalized
+"new human marker must be named" rule is therefore removed by lab
+patch **0001** (`patches/imperialism-decomp/`): no code path sets the
+naming flag on depot/port markers, so no `TownNaming` stop can come
+from construction — scenario-initialized or engineer-built. The
+pending-naming *driver mechanism* and the gateway's
+name/suggestion commands remain in place and harmless (nothing
+currently triggers them in normal play; the suggested-name fallback —
+random-game name pool, then "New Town <n>" — is a documented
+compatibility function, and its single RNG draw only ever occurs on an
+explicit suggestion request, never in observations). Capital placement
+UI is untouched.
+
 
 ## Random game fixture (reference fixture, 2026-11-24)
 

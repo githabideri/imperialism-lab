@@ -58,3 +58,33 @@
 - **Open**: locating the 0x1C52 name pool in the retail assets;
   checkpoint/restore (M2); military + recruit order commands; do_select
   enemy tracing (M5).
+
+## 2026-11-24 (evening) — construction fidelity follow-up
+
+The owner confirmed retail never names engineer-built depots/ports, and
+the reconstruction + manual (pp. 94–97) independently agree. The
+divergence is now a single hunk in `push_new_town` (the shared
+depot/port marker constructor for scenario init AND engineer
+completion), packaged reproducibly under `patches/imperialism-decomp/`
+(pin-checked `apply.sh`, byte-identical `verify.sh`, README with the
+evidence class). The earlier P-1 call-site patch was superseded and
+reverted; `scenario.rs` is pristine.
+
+Measured: tutorial boot 10 turns with zero naming stops; engineer
+rail/fort construction runs to completion with zero naming (19 events);
+random Normal and Introductory boots run 3 turns with zero naming
+stops (the Introductory advice path is not confused with naming). New
+gateway surface: `GET /v1/games/local/engineers` (the construction
+dialog's option list, read-only) and the `engineer_construct` command
+(choice names follow the retail dialog; `fort` builds a depot). New
+boot path: `IMPERIALISM_SCENARIO_ID=<raw id>` for the content
+scenarios the helper does not enumerate.
+
+Open: (1) engineer-built **depot/port** completion as a runtime test
+(the fixture's engineers need a position offering that option; the
+civilian-movement command is the prerequisite — the shared constructor
+covers the path structurally); (2) **content scenarios (s0/s1/s3)
+panic at boot** in the pinned core (`sea_zones.rs:444`
+TryFromIntError NegOverflow on a fresh-map sea zone) — an upstream
+bug independent of the naming patch; the raw-id boot path is in place
+for when it is fixed.
