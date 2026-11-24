@@ -19,7 +19,8 @@ Base: `http://127.0.0.1:8587` (loopback; front with `tailscale serve --bg
 ```
 
 Actions (v0 set; each has a phase gate in the gateway):
-`confirm_capital_site{tile}`, `skip_capital_selection`,
+`confirm_capital_site{tile}`, `name_pending_town{name}`,
+`skip_capital_selection`,
 `close_opening_cinematic`, `close_newspaper{music}`,
 `finish_player_orders{turn_alerts}`, `answer_diplomacy_offer{accept}`,
 `answer_diplomacy_war_join{accept}`, `answer_trade_offer{quantity,
@@ -34,7 +35,24 @@ stop_buying}`, `close_turn_deal_book`, `acknowledge_technology_report`,
 - `401` no/unknown token.
 - `409` `stale_revision` / `wrong_phase` /
   `request_id_reused_with_different_payload`.
-- `422` argument validation failure (core `CitySiteError` etc.).
+- `422` argument validation failure (core `CitySiteError`, missing
+  town-naming target, etc.).
+
+## Turn-driver subtleties (measured)
+
+- `advance` is exempt from the phase gate: the core's `advance_turn()`
+  checks the continuation first and returns the same stop unchanged when
+  a specific answer is required, so the command is safe in every phase
+  (it is a no-op while parked on a decision).
+- A pending town naming shadows every other action: while one exists,
+  `legal_actions` contains only `name_pending_town` and the driver will
+  not progress past it. The tutorial scenario pre-places several
+  unnamed towns at boot, so the first commands of a fresh game are
+  town namings, not a capital confirm.
+- `turn.phase` (the retail code) lags the actual stop: after the last
+  town naming of the opening turn it still reads CapitalSelection until
+  the driver walks through to ReturnToMap/PlayerOrders. Treat
+  `pending_decision` + `stop_after` as the finer-grained signal.
 
 ## Idempotency
 
