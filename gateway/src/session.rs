@@ -31,6 +31,14 @@ pub struct GameSession {
 
 struct Core {
     state: GameState,
+    /// The last stop the turn driver returned (or `None` right after boot).
+    /// The phase code lags the stop, so this is the fine-grained decision
+    /// signal for observations.
+    last_stop: Option<String>,
+    /// Set after a core panic inside a battle resolver: the state is unknown
+    /// from here on; further mutations are refused instead of risking another
+    /// panic on corrupted state.
+    poisoned: bool,
     revision: u64,
     events: VecDeque<Value>,
     seq: u64,
@@ -52,6 +60,8 @@ impl GameSession {
             assets,
             core: Arc::new(Mutex::new(Core {
                 state,
+                last_stop: None,
+                poisoned: false,
                 revision: 0,
                 events: VecDeque::new(),
                 seq: 0,
@@ -84,25 +94,58 @@ impl GameSession {
     /// Single-lock read: the whole observation document built in one pass so
     /// the JSON can never show a half-applied state.
     pub fn observation(&self) -> Value {
-        let c = self.core.lock().unwrap();
-        observation::build_observation(&c.state, c.revision)
+        // A poisoned mutex (post-panic) still yields the state: reads are
+        // safe, only further mutations are refused.
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        observation::build_observation(&c.state, c.revision, self.human_nation, c.last_stop.as_deref())
     }
 
     /// Single-lock read of the serialized `turn` table (health route).
     pub fn turn_json(&self) -> Value {
-        let c = self.core.lock().unwrap();
+        // A poisoned mutex (post-panic) still yields the state: reads are
+        // safe, only further mutations are refused.
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         observation::turn_json(&c.state)
+    }
+
+    /// Single-lock read of the deal book (read-only report; the retail
+    /// deal book is a report, not a negotiation interface).
+    pub fn deal_book(&self) -> Value {
+        // A poisoned mutex (post-panic) still yields the state: reads are
+        // safe, only further mutations are refused.
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let h = c.state.deal_book_history(self.human_nation);
+        let t = &h.totals;
+        json!({
+            "totals": {
+                "budget_pool_base": t.budget_pool_base,
+                "budget_pool_delta": t.budget_pool_delta,
+                "military_expenses": t.military_expenses,
+                "aid_total": t.aid_total,
+                "pressure_counter": t.pressure_counter,
+                "escalation_counter": t.escalation_counter,
+                "pending_commitment_cost": t.pending_commitment_cost,
+                "remaining": t.remaining,
+                "diplomacy_budget_base": t.diplomacy_budget_base,
+            },
+            "sold_groups": h.sold.len(),
+            "bought_groups": h.bought.len(),
+        })
     }
 
     /// Single-lock read of the compact map projection.
     pub fn map_view(&self) -> Value {
-        let c = self.core.lock().unwrap();
+        // A poisoned mutex (post-panic) still yields the state: reads are
+        // safe, only further mutations are refused.
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
         crate::mapview::build_map_view(&snapshot)
     }
 
     pub fn events_json(&self) -> Value {
-        let c = self.core.lock().unwrap();
+        // A poisoned mutex (post-panic) still yields the state: reads are
+        // safe, only further mutations are refused.
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         json!({
             "revision": c.revision,
             "events": c.events.iter().cloned().collect::<Vec<_>>(),
@@ -149,6 +192,12 @@ fn apply_locked(
     req: &CommandRequest,
     assets: &RetailAssets,
 ) -> Result<Value, (StatusCode, Value)> {
+    if c.poisoned {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": "poisoned", "detail": "game state is unknown after a core panic; restart the service to re-boot"}),
+        ));
+    }
     let action = ActionKind::try_from(req).map_err(|e| {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -156,7 +205,7 @@ fn apply_locked(
         )
     })?;
 
-    // Idempotency: same id + same payload is replayed; same id with a
+    // Idempotency: same id + same payload is the replay; same id with a
     // different payload is a conflict. (Evicted ids may be reused.)
     let fp = fingerprint(req);
     if !req.request_id.is_empty() {
@@ -195,7 +244,11 @@ fn apply_locked(
     // returns the same stop unchanged when a specific answer is required, so
     // it is safe to call in every phase.
     let phase = phase_of(&c.state);
-    if !matches!(action, ActionKind::Advance) && !permitted_phases(&action).contains(&phase) {
+    let last_stop = c.last_stop.as_deref();
+    if !matches!(action, ActionKind::Advance)
+        && !stop_allows(&action, last_stop)
+        && !permitted_phases(&action).contains(&phase)
+    {
         return Err((
             StatusCode::CONFLICT,
             json!({
@@ -206,7 +259,64 @@ fn apply_locked(
         ));
     }
 
-    let stop = match &action {
+    // Every arm runs inside one catch_unwind: the decompiled core asserts
+    // freely, and a panic in any arm (not only the battle resolvers) would
+    // otherwise kill the process or leave the state half-mutated. A caught
+    // panic poisons the session (further mutations refused) and answers with
+    // a clean 409.
+    // (the stop is recorded below, once the outcome is known)
+    let stop = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_action(&mut *c, &action, human, req, assets)
+    })) {
+        Ok(Ok(stop)) => stop,
+        Ok(Err(e)) => return Err(e),
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "assertion failed".to_string());
+            c.poisoned = true;
+            return Err((
+                StatusCode::CONFLICT,
+                json!({"error": "core_panic", "detail": format!("{}: {msg}; game marked poisoned, restart the service", action.name())}),
+            ));
+        }
+    };
+
+    c.last_stop = Some(stop_name(&stop).to_owned());
+    c.revision += 1;
+    if !req.request_id.is_empty() {
+        let id = req.request_id.clone();
+        c.replay.insert(
+            id.clone(),
+            (fp, json!({"stop_after": stop_name(&stop), "revision": c.revision})),
+        );
+        c.replay_order.push(id);
+        while c.replay_order.len() > REPLAY_CAP {
+            if let Some(old) = c.replay_order.first().cloned() {
+                c.replay.remove(&old);
+                c.replay_order.remove(0);
+            } else {
+                break;
+            }
+        }
+    }
+
+    Ok(json!({"stop_after": stop_name(&stop)}))
+}
+
+/// The action arms. Runs under the session lock and inside the
+/// catch_unwind of `apply_locked`; validation failures are `Err`, a core
+/// panic unwinds out and is caught there.
+fn run_action(
+    c: &mut Core,
+    action: &ActionKind,
+    human: MajorNationId,
+    req: &CommandRequest,
+    assets: &RetailAssets,
+) -> Result<TurnStop, (StatusCode, Value)> {
+    match action {
         ActionKind::ConfirmCapitalSite { tile } => {
             let tile16 = u16::try_from(*tile).map_err(|_| {
                 (
@@ -235,8 +345,8 @@ fn apply_locked(
                 "visible_resource_count": report.visible_resource_count(),
             });
             let stop = confirm_capital_site(&mut c.state, site);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::NamePendingTown { name, use_suggestion } => {
             let (nation, tile) = c.state.pending_town_naming().ok_or_else(|| {
@@ -256,7 +366,8 @@ fn apply_locked(
                     // the game's own random-game name pool, then a plain
                     // fallback. Deterministic: no extra RNG draws.
                     let index = c.state.roll_pending_town_name_suggestion();
-                    let id = imperialism_formats::StringGroup::new(0x1c52).entry(u16::from(index));
+                    let id =
+                        imperialism_formats::StringGroup::new(0x1c52).entry(u16::from(index));
                     let mut name = assets.string(id).unwrap_or_default();
                     if name.is_empty() {
                         if let Ok(names) = assets.random_game_names() {
@@ -281,93 +392,143 @@ fn apply_locked(
             let body = json!({"name": name, "nation": nation.get(), "tile": tile.get()});
             c.state.name_pending_town(name);
             let stop = c.state.advance_turn();
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::SkipCapitalSelection => {
+            // Retail: skipping capital selection exists only below Normal.
+            // The upstream skip panics otherwise ("a town marker must remain
+            // on nation-owned territory"), so gate it in the gateway.
+            let difficulty = serde_json::to_value(&c.state)
+                .ok()
+                .and_then(|v| v["turn"]["difficulty"].as_i64())
+                .and_then(|d| (d as u8).try_into().ok());
+            if let Some(diff) = difficulty {
+                if imperialism_core::requires_capital_site_selection(diff) {
+                    return Err((
+                        StatusCode::CONFLICT,
+                        json!({"error": "capital_selection_required", "detail": format!("this game runs at {:?} difficulty: retail requires an explicit capital site (use confirm_capital_site)", diff)}),
+                    ));
+                }
+            }
             let body = json!({});
             let stop = enter_strategic_map_without_capital_selection(&mut c.state, human);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::CloseNewspaper { music } => {
             let body = json!({"music": *music});
             let stop = c.state.close_newspaper(*music);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::FinishPlayerOrders { turn_alerts } => {
             let body = json!({"turn_alerts": *turn_alerts});
             let stop = c.state.finish_player_orders(*turn_alerts);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::AnswerDiplomacyOffer { accept } => {
+            // Panic guard: the reply asserts on the offer existing.
+            if c.state.current_diplomacy_offer().is_none() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "no_active_diplomacy_offer", "detail": "the driver reports a diplomacy stop but no offer object is present (upstream limitation)"}),
+                ));
+            }
             let body = json!({"accept": *accept});
             let stop = c.state.answer_current_diplomacy_offer(*accept);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::AnswerDiplomacyWarJoin { accept } => {
+            if c.state.current_diplomacy_war_join().is_none() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "no_active_war_join", "detail": "no war-join decision is pending"}),
+                ));
+            }
             let body = json!({"accept": *accept});
             let stop = c.state.answer_current_diplomacy_war_join(*accept);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::AnswerTradeOffer {
             quantity,
             stop_buying,
         } => {
+            // Measured: a TradeOffer stop can be presented without an active
+            // trade session (the reply would panic upstream —
+            // trade_phase/mod.rs "requires an active trade session"). A clean
+            // 409 instead of a crash.
+            if c.state.pending_trade_offer().is_none() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "no_active_trade_session", "detail": "this trade offer has no live session and cannot be answered (upstream limitation); advance instead"}),
+                ));
+            }
             let body = json!({"quantity": *quantity, "stop_buying": *stop_buying});
             let stop = c.state.answer_trade_offer(*quantity, *stop_buying);
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::CloseTurnDealBook => {
             let body = json!({});
             let stop = c.state.close_turn_deal_book();
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::AcknowledgeTechnologyReport => {
             let body = json!({});
             let stop = c.state.acknowledge_technology_report();
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::CloseOpeningCinematic => {
             let body = json!({});
             let stop = c.state.close_opening_cinematic();
-            record(c, req, &action, &body, &stop);
-            stop
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::AutoResolveLandBattle => {
+            let stop = c.state.auto_resolve_land_battle();
+            let body = json!({});
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::AutoResolveNavalBattle => {
+            let stop = c.state.auto_resolve_navy_battle();
+            let body = json!({});
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::SetCityOrder { order, quantity } => {
+            let cid = crate::commands::city_order_ref(order).ok_or_else(|| {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": format!("unknown order `{order}` (v0 subset: item:{{fabric,lumber,paper,steel,fuel,clothing,furniture,hardware,arms}}, food_processing, power_plant, transport_capacity, population_growth)")}),
+                )
+            })?;
+            let update = c.state.set_city_order_quantity(human, cid, *quantity);
+            let result = match update {
+                imperialism_core::CityOrderUpdate::Applied => "applied".to_owned(),
+                imperialism_core::CityOrderUpdate::Rejected(limit) => {
+                    format!("rejected (limit {} / {:?})", limit.maximum, limit.constraint)
+                }
+            };
+            // The retail city-order dialog close advances the phase; mirror it.
+            let stop = c.state.advance_turn();
+            let body = json!({"order": order, "quantity": quantity, "result": result});
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
         ActionKind::Advance => {
             let body = json!({});
             let stop = c.state.advance_turn();
-            record(c, req, &action, &body, &stop);
-            stop
-        }
-    };
-
-    c.revision += 1;
-    if !req.request_id.is_empty() {
-        let id = req.request_id.clone();
-        c.replay.insert(
-            id.clone(),
-            (fp, json!({"stop_after": stop_name(&stop), "revision": c.revision})),
-        );
-        c.replay_order.push(id);
-        while c.replay_order.len() > REPLAY_CAP {
-            if let Some(old) = c.replay_order.first().cloned() {
-                c.replay_order.remove(0);
-                c.replay.remove(&old);
-            } else {
-                break;
-            }
+            record(c, req, action, &body, &stop);
+            Ok(stop)
         }
     }
-
-    Ok(json!({"stop_after": stop_name(&stop)}))
 }
 
 fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value, stop: &TurnStop) {
@@ -391,6 +552,21 @@ fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value,
 /// 0x0c DealBook, 0x0d DiplomacyOffer, 0x0e QuarterGate, 0x0f Newspaper,
 /// 0x10 SeasonAdvance, 0x11 TechnologyAdvances, 0x12 ReturnToMap, 0x14
 /// CombatMoves, 0x15 MilitaryCleanup, 0x17 OpeningCinematic, 0x19 Elimination.
+/// Stop-level permission: an action is allowed when the last stop the
+/// driver returned is the one it answers (the phase code lags the stop —
+/// measured: diplomacy offers arrive while the phase still reads Trade).
+/// The per-arm pre-checks (offer actually present, session live) are the
+/// panic guards; the stop match is the semantic guard.
+fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
+    match action {
+        ActionKind::AnswerDiplomacyOffer { .. } | ActionKind::AnswerDiplomacyWarJoin { .. } => {
+            matches!(last_stop, Some("diplomacy_offer") | Some("diplomacy_war_join"))
+        }
+        ActionKind::AnswerTradeOffer { .. } => last_stop == Some("trade_offer"),
+        _ => false,
+    }
+}
+
 fn permitted_phases(action: &ActionKind) -> &'static [i64] {
     const CAPITAL_SELECTION: &[i64] = &[PhaseCode::CAPITAL_SELECTION.retail() as i64];
     const TOWN_NAMING: &[i64] = &[
@@ -404,12 +580,29 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         PhaseCode::DIPLOMACY_OFFER.retail() as i64,
         PhaseCode::DIPLOMACY.retail() as i64,
     ];
+    // Trade offers were observed parked in the Trade phase itself (measured:
+    // the tutorial offers one there), so the gate covers Trade as well.
     const DIPLOMACY_AND_TRADE: &[i64] = &[
         PhaseCode::DIPLOMACY.retail() as i64,
         PhaseCode::DIPLOMACY_OFFER.retail() as i64,
+        PhaseCode::TRADE.retail() as i64,
     ];
     const DEAL_BOOK: &[i64] = &[PhaseCode::DEAL_BOOK.retail() as i64];
     const TECHNOLOGY: &[i64] = &[PhaseCode::TECHNOLOGY_ADVANCES.retail() as i64];
+    const BATTLE: &[i64] = &[
+        PhaseCode::MILITARY.retail() as i64,
+        PhaseCode::COMBAT_MOVES.retail() as i64,
+        PhaseCode::MILITARY_CLEANUP.retail() as i64,
+    ];
+    // The player sets home-city orders from the map during the strategic
+    // (player orders) phase — that is where the retail city dialog lives.
+    // The internal CityAndTransport/Civilians driver phases are where the
+    // engine processes them.
+    const CITY_ORDERS: &[i64] = &[
+        PhaseCode::STRATEGIC_MAP.retail() as i64,
+        PhaseCode::CITY_AND_TRANSPORT.retail() as i64,
+        PhaseCode::CIVILIANS.retail() as i64,
+    ];
     const ADVANCEABLE: &[i64] = &[
         PhaseCode::PRE_MAP.retail() as i64,
         PhaseCode::HOME_PLACEMENT.retail() as i64,
@@ -436,6 +629,8 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::AnswerTradeOffer { .. } => DIPLOMACY_AND_TRADE,
         ActionKind::CloseTurnDealBook => DEAL_BOOK,
         ActionKind::AcknowledgeTechnologyReport => TECHNOLOGY,
+        ActionKind::AutoResolveLandBattle | ActionKind::AutoResolveNavalBattle => BATTLE,
+        ActionKind::SetCityOrder { .. } => CITY_ORDERS,
         ActionKind::Advance => ADVANCEABLE,
     }
 }

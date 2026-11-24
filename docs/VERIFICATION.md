@@ -68,13 +68,64 @@ No panics, no process death across all commands.
 ## Town-naming suggestion flow (verified, 2026-11-24 evening)
 
 - `name_pending_town` accepts `name` (custom) or `use_suggestion`. The
-  suggestion path first tries the retail dialog pool (STR group 0x1C52,
-  one RNG draw at naming time), which is **absent from the English retail
-  assets** *(measured: string ids 4104-4115 all StringNotFound — the
-  group*100 id arithmetic wraps 16-bit)*; it then falls back to the
-  game's own random-game name pool. *(measured in a real browser: first
-  suggestion on the live tutorial returned "Faliro"; custom names work
-  via a prompt; the event log records the chosen name, nation and tile.)*
+  suggestion path draws one RNG at the naming moment (the retail dialog's
+  draw point) and resolves a name. **Status: compatibility fallback.**
+  The original dialog's eight-name pool is string-list resource 0x1C52 —
+  a different ID namespace from the `STR#ENU.GOB` group table (our first
+  probe queried the wrong scheme; see the audit in
+  `docs/UPSTREAM_FINDINGS.md`), and that pool has not yet been located in
+  the retail assets. The lab therefore resolves from the game's
+  random-game name pool and finally `New Town <n>`. *(measured in a real
+  browser: first suggestion on the live tutorial returned "Faliro";
+  custom names work; the event log records name, nation and tile.)*
+  Note the follow-up finding: with patch P-1 the *tutorial no longer
+  reaches this flow at boot at all* (initialization towns are silent, as
+  in the original).
+
+## 10-turn economic campaign (measured, 2026-11-24)
+
+- `agents/python/simple_econ.py 10` on the live tutorial (seed 42):
+  **10 economic turns completed (44 → 54)**, no crashes, no panics.
+  Per turn the agent: answered diplomacy offers (accepted; declined
+  war-joins), declined sessionless trade offers (clean 409 — see below),
+  set `food_processing` / `transport_capacity` / `population_growth`
+  orders to their retail limits from the map phase, and auto-resolved
+  any battle stop.
+- **Trade-offer session gap (measured, open question):** the tutorial's
+  trade stop arrives *without* a live trade session;
+  `answer_trade_offer` upstream asserts ("requires an active trade
+  session") — the gateway pre-checks `pending_trade_offer()` and answers
+  with a clean 409 `no_active_trade_session` instead of crashing. How
+  the original surfaces such offers (or whether retail shows them at
+  all in this state) is recorded as an open investigation in
+  `docs/UPSTREAM_FINDINGS.md`.
+- **Poison backstop (measured):** a core panic inside any command arm is
+  caught (`catch_unwind` around the whole action), the session is marked
+  poisoned, further mutations get clean 409s, reads still work, and the
+  process stays up. The trade-offer panic above was the live
+  demonstration (the service survived; restart re-boots the game).
+- **Stop-driven observation (measured):** the last stop the driver
+  returned is part of the observation (`last_stop`) and drives
+  `legal_actions`/`pending_decision` — needed because the phase code
+  lags (diplomacy offers arrive while the phase still reads Trade).
+
+## Known gaps (not claimed)
+
+- The deal book is exposed as a **report** (totals + group counts);
+  per-deal rows are not yet surfaced (the retail deal book is a report,
+  not a negotiation interface).
+- City orders cover a 13-order subset (9 manufactured items + food
+  processing + power plant + transport capacity + population growth);
+  civilian/military recruitment, ship, training and expansion orders are
+  engine-supported but not yet exposed.
+- Player-side depot/port construction, military deployment/orders, and
+  research choices are not controllable yet.
+- Checkpoint/restore (M2) is not implemented; the serde-skipped fields
+  (`data`, `needs_naming`, `next_region_marker_id`, …) are audited in
+  `docs/UPSTREAM_FINDINGS.md` for when it lands.
+- Random-game boot (`IMPERIALISM_MODE=random`) is implemented; its
+  Normal-difficulty 10-turn acceptance run is pending the post-P-1
+  rebuild (this section is updated when it lands).
 
 ## Known gaps (not claimed)
 

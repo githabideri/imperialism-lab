@@ -88,4 +88,118 @@ PostCombatReports, DecadeCinematic.
 - Tactical battle stops (LandBattle/NavalBattle) are not handled by the
   gateway yet; a turn that reaches one parks until a handler lands (M1).
 - No checkpoint/restore yet (M2): restart = fresh scenario.
-- Upstream license unresolved: this repo stays private.
+- Upstream license unresolved: this repo stays private.'
+
+## 2026-11-24 evening: TownNaming investigation (ChatGPT amendment, evidence per hierarchy)
+
+The original C++ (decomp/ tree, in the pinned checkout) was traced for the
+town-naming question. Findings, with confidence levels:
+
+### Three distinct UI components (verified in decomp C++)
+
+1. **Capital placement** — `TCitySiteView::NormalClick` →
+   `TViewMgr::MakeNewTownDialog(pendingTown)` → dialog resource
+   `kTurnEventNewCityDialog` (0x03b9), whose 'DLOG' pict is a
+   `TPlaceCityDialog` (Mac resource oracle, view 953). It shows resource /
+   sustainability information. **No name editing.**
+2. **`TNewTownView`** — a full view (`TView`), `StuffValues(TTown*)`
+   prepares resource info and focuses a name-edit control; `Close()`
+   writes the entered text back via `town->SetName`. It is
+   `IMPLEMENT_DYNCREATE` only — **no direct constructor call exists in the
+   reconstructed source** (it can be opened only via its dialog resource).
+3. **`TTownNameDialog`** — a dialog pict whose `DoPostCreate` fills a name
+   edit control with `SetTextWithStrListID(0x1c52, rand() % 8 + 1)` —
+   eight candidate names from string list **0x1c52**. Also DYNCREATE-only.
+   The Rust app reconstructs this as the modal naming dialog (MapView
+   resource **view 3508**), opened by the core's `TownNaming` stop.
+
+### The 0x1c52 audit (delivered finding 6)
+
+`0x1c52` appears in **two different ID namespaces**:
+- `kTurnEventTownNamesStringList = 0x1c52` in `turn_event_codes.h` — a
+  *turn-event / dialog resource* id (used by `ShowTownNameDialog`, which is
+  a *display-only* dialog: `TDeluxeText::LoadTextResource(stringCode)` —
+  a "a town was named X" style notice, no edit box).
+- The string *list* id `0x1c52` inside `TTownNameDialog` — a retail
+  **STR list resource** (eight names), distinct from the `STR#ENU.GOB`
+  group table our probe queried (`group*100+idx`, 16-bit wrapping to
+  4104+ — that is a different resource scheme entirely; those entries are
+  genuinely absent).
+
+Consequence for the gateway: the earlier conclusion "the English retail
+lacks the naming pool" is **not refuted but not settled** — the pool
+lives in a string-list resource we have not located yet (candidates:
+`pictenu.gob` / the MapView resource archive). **The gateway's
+suggested-name pool (random-game province names) is therefore a
+COMPATIBILITY FALLBACK, not a verified retail behavior.** It consumes one
+RNG draw at naming time only (the retail dialog's exact draw point); no
+observation path ever draws. Status: *experimental deviation, labeled as
+such in the API docs.*
+
+### Construction paths (verified)
+
+`TMapMgr::BuildRailhead` and `TMapMgr::BuildPort` create the `TTown`
+record with an **explicitly empty name** (`CString emptyName`) and contain
+**no dialog, no PoseModally, no GetDialog** of any kind. The same file's
+load-mode check `g_nSaveFormatVersion == -3` suppresses even news
+dispatch and redraws during scenario loading — i.e. initialization is
+structurally non-interactive in the original.
+
+### Scenario initialization (the fidelity bug)
+
+The Rust `apply_scenario_script` runs `BuildDepot`/`BuildPort`
+instructions through the *same* `queue_*_construction` functions as the
+player path; those call `push_new_town`, whose
+`needs_naming = auto.is_none()` rule then parks the game on `TownNaming`
+for every human-owned marker the script creates (the tutorial does this
+three times at boot). The original had no such interruption: the
+functions are UI-free and the load phase is silent. **Classification:
+fidelity bug in the generalized rule, confirmed for initialization; for
+ordinary in-game construction the retail behavior is UNVERIFIED** (no
+reconstructed caller of the naming dialog was found, but DYNCREATE
+resources can be opened through paths Ghidra left indirect).
+
+## Local patch P-1 (explicit divergence from the pin)
+
+The pinned checkout at `/srv/imperialism-lab/upstream` carries exactly one
+local patch, applied 2026-11-24 (this lab only; it is NOT upstream code
+and is NOT committed to the lab repo — the checkout is gitignored):
+
+- File: `rust/crates/imperialism-core/src/scenario.rs`, inside
+  `apply_scenario_script`, both `BuildDepot` and `BuildPort` arms: after
+  the construction call,
+  ```rust
+  if let Some(town) = self.nations.major_mut(nation).towns.get_mut(&*tile) {
+      town.needs_naming = false;
+  }
+  ```
+- Effect: scenario-initialization markers keep their (empty) name and
+  never create a player-facing `TownNaming` stop — matching the original
+  silent load. In-game construction behavior is unchanged (the stop
+  remains, flagged unverified above).
+- Revert: `git -C /srv/imperialism-lab/upstream checkout --
+  rust/crates/imperialism-core/src/scenario.rs` (the checkout keeps its
+  own .git; the patch shows in `git diff` there).
+
+## Scenario asset inventory (GOG retail tree, measured 2026-11-24)
+
+`RetailAssets::single_player_scenarios()` enumerates ids 9..=15 only; the
+actual `Scenario/` directory in the GOG tree contains:
+
+| id | .inf | .map | .scn | title (from .inf) | kind |
+|----|------|------|------|-------------------|------|
+| s0 | yes | yes | yes | Recovery of France 1820 | content (nation choice) |
+| s1 | yes | yes | yes | Naval Competition 1882 | content (nation choice) |
+| s2 | **absent** | | | | |
+| s3 | yes | yes | yes | Unification Movements 1848-1890 | content (nation choice: Sardinia or Prussia) |
+| s4–s8 | **absent** | | | | |
+| s9 | yes | yes | yes | Tutorial One: Civilian Units | tutorial (fixed nation) |
+| s10–s15 | yes | yes | yes | (tutorials two–seven) | tutorial |
+
+So the GOG edition ships **10 loadable scenarios** (3 content + 7
+tutorials) — matching the manual's three listed scenarios (s0/s1/s3) and
+the Fandom wiki's "s0, s1, s3 … and s9-s15 (tutorials)". The helper
+enumerating only 9..15 is a *loader convenience limitation*, not a
+statement about asset presence; `scenario_map(id)` / `scenario_script(id)`
+accept any id. s0 boots (verified earlier: preview nation 2, 581 military
+units); s1/s3 boot tests are part of the random-game fixture work.

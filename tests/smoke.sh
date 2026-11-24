@@ -89,6 +89,37 @@ else
   echo "SKIP: already on PlayerOrders after capital confirm (scenario-dependent)"
 fi
 
+# 10. observation carries the home city's order levers
+obs3=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/observation")
+nco=$(echo "$obs3" | python3 -c 'import sys,json;print(len(json.load(sys.stdin).get("city_orders") or []))')
+check "observation city_orders" "13" "$nco"
+
+# 11. deal-book report endpoint
+rdb=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/observation/deal-book")
+has_t=$(echo "$rdb" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if "totals" in d and "sold_groups" in d else 0)')
+check "deal-book report" "1" "$has_t"
+
+# 12. battle resolvers are phase-gated (409 outside battle phases)
+pnow=$(echo "$obs3" | python3 -c 'import sys,json;print(json.load(sys.stdin)["turn"]["phase"])')
+case "$pnow" in
+  Military|CombatMoves|MilitaryCleanup) echo "SKIP: in a battle phase, cannot test the gate" ;;
+  *)
+    r5=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+      -d '{"action":"auto_resolve_land_battle","args":{},"request_id":"smoke-battle"}' \
+      "$BASE/v1/games/local/commands")
+    check "auto-resolve phase gate 409" "409" "$r5" ;;
+esac
+
+# 13. city orders are phase-gated (409 outside the city phases)
+case "$pnow" in
+  CityAndTransport|Civilians) echo "SKIP: in a city phase, cannot test the gate" ;;
+  *)
+    r6=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
+      -d '{"action":"set_city_order","args":{"order":"transport_capacity","quantity":1},"request_id":"smoke-cityorder"}' \
+      "$BASE/v1/games/local/commands")
+    check "set_city_order phase gate 409" "409" "$r6" ;;
+esac
+
 echo "----------------------------------------"
 echo "smoke: $pass passed, $fail failed"
 [ "$fail" = 0 ] || exit 1

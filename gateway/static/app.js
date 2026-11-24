@@ -123,10 +123,54 @@ function renderTurn(obs) {
     } else if (a.action === "answer_trade_offer") {
       btn.onclick = () => sendCommand(a.action, { quantity: 0, stop_buying: true });
       box.appendChild(btn);
+    } else if (a.action === "set_city_order") {
+      btn.textContent = "set city order";
+      btn.title = a.effect || "";
+      box.appendChild(btn);
+      const sel = document.createElement("select");
+      for (const name of ["item:fabric","item:lumber","item:paper","item:steel","item:fuel","item:clothing","item:furniture","item:hardware","item:arms","food_processing","power_plant","transport_capacity","population_growth"]) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      }
+      box.appendChild(sel);
+      const qty = document.createElement("input");
+      qty.type = "number";
+      qty.min = "0";
+      qty.value = "1";
+      qty.style.width = "60px";
+      box.appendChild(qty);
+      const go = document.createElement("button");
+      go.textContent = "apply order";
+      go.onclick = () => sendCommand(a.action, { order: sel.value, quantity: parseInt(qty.value || "0", 10) });
+      box.appendChild(go);
     } else {
       btn.onclick = () => sendCommand(a.action, {});
       box.appendChild(btn);
     }
+  }
+  // Read-only city-order readout (quantities vs. retail limits).
+  const co = $("cityorders");
+  if (co) {
+    co.innerHTML = (obs.city_orders || [])
+      .map((o2) => `<li>${o2.order}: ${o2.quantity}/${o2.maximum} (${o2.constraint})</li>`)
+      .join("");
+  }
+  // Deal book summary on demand (read-only report).
+  const db = $("dealbook");
+  if (db && !db._wired) {
+    db._wired = true;
+    db.onclick = async () => {
+      try {
+        const j = await api("/v1/observation/deal-book");
+        const t = j.totals || {};
+        $("stopbox").textContent = "deal book totals: " + JSON.stringify(t) +
+          " · sold groups: " + (j.sold || []).length + " · bought groups: " + (j.bought || []).length;
+      } catch (e) {
+        $("stopbox").textContent = "deal book error: " + e.message;
+      }
+    };
   }
 }
 

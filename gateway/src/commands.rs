@@ -8,6 +8,32 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Maps a gateway order name onto the upstream [`CityOrderId`]. v0 subset:
+/// the nine manufactured items, food processing, power plant, transport
+/// capacity and population growth — the retail city-order dialog's core
+/// levers.
+pub fn city_order_ref(order: &str) -> Option<imperialism_core::CityOrderId> {
+    use imperialism_core::CityOrderId as Id;
+    use imperialism_core::ManufacturedItem as Item;
+    let (kind, rest) = order.split_once(':').unwrap_or((order, ""));
+    match (kind, rest) {
+        ("item", "fabric") => Some(Id::Item(Item::Fabric)),
+        ("item", "lumber") => Some(Id::Item(Item::Lumber)),
+        ("item", "paper") => Some(Id::Item(Item::Paper)),
+        ("item", "steel") => Some(Id::Item(Item::Steel)),
+        ("item", "fuel") => Some(Id::Item(Item::Fuel)),
+        ("item", "clothing") => Some(Id::Item(Item::Clothing)),
+        ("item", "furniture") => Some(Id::Item(Item::Furniture)),
+        ("item", "hardware") => Some(Id::Item(Item::Hardware)),
+        ("item", "arms") => Some(Id::Item(Item::Arms)),
+        ("food_processing", "") => Some(Id::FoodProcessing),
+        ("power_plant", "") => Some(Id::PowerPlant),
+        ("transport_capacity", "") => Some(Id::TransportCapacity),
+        ("population_growth", "") => Some(Id::PopulationGrowth),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CommandRequest {
     /// Action name, e.g. "close_newspaper".
@@ -43,6 +69,12 @@ pub enum ActionKind {
     AcknowledgeTechnologyReport,
     CloseOpeningCinematic,
     Advance,
+    AutoResolveLandBattle,
+    AutoResolveNavalBattle,
+    SetCityOrder {
+        order: String,
+        quantity: i16,
+    },
 }
 
 impl ActionKind {
@@ -60,6 +92,9 @@ impl ActionKind {
             Self::AcknowledgeTechnologyReport => "acknowledge_technology_report",
             Self::CloseOpeningCinematic => "close_opening_cinematic",
             Self::Advance => "advance",
+            Self::AutoResolveLandBattle => "auto_resolve_land_battle",
+            Self::AutoResolveNavalBattle => "auto_resolve_naval_battle",
+            Self::SetCityOrder { .. } => "set_city_order",
         }
     }
 }
@@ -129,6 +164,36 @@ impl TryFrom<&CommandRequest> for ActionKind {
             "acknowledge_technology_report" => Ok(Self::AcknowledgeTechnologyReport),
             "close_opening_cinematic" => Ok(Self::CloseOpeningCinematic),
             "advance" => Ok(Self::Advance),
+            "auto_resolve_land_battle" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::AutoResolveLandBattle)
+            }
+            "auto_resolve_naval_battle" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::AutoResolveNavalBattle)
+            }
+            "set_city_order" => {
+                let order = a
+                    .get("order")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .ok_or("args.order is required (see city_order_ref for the v0 list)")?
+                    .to_owned();
+                let raw = a
+                    .get("quantity")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.quantity is required")?;
+                let quantity = i16::try_from(raw).map_err(|_| "quantity out of range".to_string())?;
+                Ok(Self::SetCityOrder { order, quantity })
+            }
             other => Err(format!("unknown action '{other}'")),
         }
     }

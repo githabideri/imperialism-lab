@@ -32,7 +32,14 @@ def call(path, body=None):
         with urllib.request.urlopen(req, data) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        print(f"HTTP {e.code} from {path}: {e.read().decode()}")
+        body = e.read().decode()
+        if e.code in (409, 422):  # protocol answers, not crashes
+            # 409 is a protocol answer (gate/reject), not a crash.
+            try:
+                return json.loads(body)
+            except ValueError:
+                return {"status": "rejected", "error": body}
+        print(f"HTTP {e.code} from {path}: {body}")
         raise
 
 
@@ -56,6 +63,7 @@ def next_action(obs, town_counter):
                  "args": {"name": f"Labetown{town_counter}"}}, town_counter)
     acts = {a["action"] for a in obs.get("legal_actions", [])}
     for preferred in ("confirm_capital_site", "skip_capital_selection",
+                      "auto_resolve_land_battle", "auto_resolve_naval_battle",
                       "finish_player_orders", "close_newspaper",
                       "acknowledge_technology_report", "close_turn_deal_book",
                       "answer_trade_offer", "advance"):

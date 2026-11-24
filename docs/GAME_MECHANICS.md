@@ -81,6 +81,56 @@ marked *(measured)*.
 - Tutorials have **no nation choice** (wiki: *"except in the tutorials,
   where there is no choice"*).
 
+## Town naming — corrected model (2026-11-24, ChatGPT amendment)
+
+Investigation of the original C++ (see `docs/UPSTREAM_FINDINGS.md` for the
+full trace) settled the shape:
+
+- The original `TMapMgr::BuildRailhead` / `BuildPort` create a town marker
+  with an **empty name and no user interface at all**; the load mode
+  (`g_nSaveFormatVersion == -3`) suppresses even news dispatch. Depot and
+  port construction is therefore *silent infrastructure creation* in the
+  original.
+- Three distinct UI components exist and must not be conflated: the
+  **capital-site dialog** (`TPlaceCityDialog`, information only, no name
+  field), the **town view** (`TNewTownView`, full view with name editing,
+  resource-created only), and the **naming dialog** (`TTownNameDialog`,
+  edit box pre-filled with one of eight names from string list 0x1C52).
+- The Rust core generalizes "new human-owned marker → naming stop" to
+  every construction path, including **scenario initialization**, which
+  the original never did. Lab patch **P-1** (a single explicit local
+  divergence, documented in `docs/UPSTREAM_FINDINGS.md`) silences
+  initialization-created markers; in-game construction keeps the stop,
+  but its retail occurrence is *unverified* and labeled as such.
+- The 0x1C52 audit: that id is a *string-list* / *turn-event* resource id,
+  not an entry in the `STR#ENU.GOB` group table; the eight-name pool has
+  not been located in the retail assets yet. The gateway's suggested name
+  (random-game pool → "New Town <n>") is a **compatibility fallback**,
+  documented as such, drawing its single RNG at the naming moment exactly
+  as the retail dialog would.
+
+## Random game fixture (reference fixture, 2026-11-24)
+
+The lab boots two fixture classes:
+
+- **Tutorial** (regression fixture): `IMPERIALISM_MODE=scenario` (default)
+  with `IMPERIALISM_SCENARIO_INDEX` into `single_player_scenarios()`
+  (ids 9..15).
+- **Random** (primary reference): `IMPERIALISM_MODE=random` with
+  `IMPERIALISM_RANDOM_SEED` (seed text — retail hashes it),
+  `IMPERIALISM_RANDOM_CLOCK` (the retail clock value feeding the
+  sea-zone-marker CRT; fixed for reproducibility), `IMPERIALISM_NATION`
+  (0=France … 6=Sicily), `IMPERIALISM_DIFFICULTY` (normal by default —
+  the reference difficulty, which *requires* capital-site selection), and
+  `IMPERIALISM_SEED` (runtime seed). Boot goes through the upstream
+  `generate_random_setup_preview` (wrapping topology) +
+  `create_random_game`, i.e. exactly the retail Accept path; the game
+  then starts at the capital-selection stop (phase 2) on Normal+.
+
+A run is identified by the full tuple
+`(mode, scenario-index|seed-text, clock, nation, difficulty, runtime
+seed)`; checkpoints and paired comparisons must record it.
+
 ## The turn machine
 
 - `GameState.turn.phase` is the retail `TSimMgr` phase code:
@@ -140,4 +190,12 @@ marked *(measured)*.
   https://imperialism.fandom.com/wiki/Scenario_(Imp1)
 - GameFAQs strategy guide (triplefox):
   https://gamefaqs.gamespot.com/pc/197614-imperialism/faqs/80226
-- Lab measurements: this repo's `docs/VERIFICATION.md`.
+- Lab measurements: this repo's `docs/VERIFICATION.md`.'
+
+## Related documents
+
+- `docs/GAMEPLAY_COVERAGE.md` — the six-axis coverage matrix (what the
+  engine has, what the lab can see / do / verify per system).
+- `docs/UPSTREAM_FINDINGS.md` — the C++ trace, the 0x1C52 audit, the P-1
+  patch, and the scenario asset inventory (the GOG tree ships s0, s1, s3
+  and s9-s15; the helper enumerates only the tutorials).

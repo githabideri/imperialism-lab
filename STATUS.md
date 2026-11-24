@@ -35,4 +35,26 @@
 
 ## Blockers
 
-- (none current)
+- (none current)'
+
+## 2026-11-24 (ChatGPT amendment round)
+
+- **Fidelity**: TownNaming investigation complete (three distinct C++
+  components traced; construction paths are UI-free in the original).
+  Local patch P-1 removes initialization-time naming stops (documented
+  divergence from the pinned checkout). In-game naming stop kept but
+  flagged unverified.
+- **Fixtures**: random-game boot implemented (`IMPERIALISM_MODE=random`;
+  Normal difficulty as reference; deterministic from seed text + clock +
+  nation + difficulty + runtime seed). Tutorial stays the regression
+  fixture.
+- **Inventory**: GOG scenario assets verified on disk (s0/s1/s3 content +
+  s9-s15 tutorials; helper enumerates only 9..15).
+- **Coverage**: `docs/GAMEPLAY_COVERAGE.md` matrix in place (engine /
+  observable / controllable / browser / agent / retail-verified).
+- **Agent**: simple_econ completes 10 economic turns with production
+  orders set (see docs/VERIFICATION.md); the sessionless trade-offer gap
+  is a clean 409, documented as an open retail question.
+- **Open**: locating the 0x1C52 name pool in the retail assets;
+  checkpoint/restore (M2); military + recruit order commands; do_select
+  enemy tracing (M5).

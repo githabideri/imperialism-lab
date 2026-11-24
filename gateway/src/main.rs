@@ -37,50 +37,107 @@ fn env_str(key: &str, default: &str) -> String {
 
 fn boot() -> GameSession {
     let retail_dir = env_str("IMPERIALISM_RETAIL_DIR", "/srv/imperialism/retail");
-    let index: usize = env_str("IMPERIALISM_SCENARIO_INDEX", "0").parse().unwrap_or(0);
-    let seed: u32 = env_str("IMPERIALISM_SEED", "42").parse().unwrap_or(42);
-
     let assets = imperialism_formats::RetailAssets::open(&retail_dir)
         .unwrap_or_else(|e| panic!("RetailAssets::open({retail_dir}) failed: {e:?}"));
-    let scenarios = assets
-        .single_player_scenarios()
-        .unwrap_or_else(|e| panic!("scenario metadata: {e:?}"));
-    let info = scenarios.get(index).unwrap_or_else(|| {
-        panic!(
-            "scenario index {index} out of range ({} scenarios)",
-            scenarios.len()
-        )
-    });
+    let mode = env_str("IMPERIALISM_MODE", "scenario");
+    let seed: u32 = env_str("IMPERIALISM_SEED", "42").parse().unwrap_or(42);
 
-    let map = assets
-        .scenario_map(info.scenario)
-        .unwrap_or_else(|e| panic!("scenario map s{}: {e:?}", index));
-    let instructions = assets
-        .scenario_script(info.scenario)
-        .unwrap_or_else(|e| panic!("scenario script s{}: {e:?}", index));
-    let difficulty = info.difficulty_by_nation[info.preview_nation].unwrap_or_else(|| {
-        imperialism_core::Difficulty::try_from(2).expect("constant difficulty")
-    });
-
-    let state = imperialism_core::create_scenario_game(
-        map,
-        info.scenario,
-        &instructions,
-        info.preview_nation,
-        difficulty,
-        seed,
-    );
+    let (state, human) = if mode == "random" {
+        // The reproducible random-game fixture: retail's random start
+        // (wrapping topology; the sea-zone marker CRT is derived from a
+        // fixed clock exactly as the retail setup screen does, so runs are
+        // fully reproducible from (seed text, clock, nation, difficulty,
+        // runtime seed)).
+        use imperialism_core::{
+            Difficulty, MajorNationId, MapTopology, RetailCrtRng, create_random_game,
+            generate_random_setup_preview,
+        };
+        let seed_text = env_str("IMPERIALISM_RANDOM_SEED", "42");
+        let clock: u32 = env_str("IMPERIALISM_RANDOM_CLOCK", "0").parse().unwrap_or(0);
+        let nation_u: u8 = env_str("IMPERIALISM_NATION", "2").parse().unwrap_or(2);
+        let difficulty = match env_str("IMPERIALISM_DIFFICULTY", "normal").as_str() {
+            "introductory" => Difficulty::Introductory,
+            "easy" => Difficulty::Easy,
+            "normal" => Difficulty::Normal,
+            "hard" => Difficulty::Hard,
+            "nigh_on_impossible" => Difficulty::NighOnImpossible,
+            other => panic!("unknown IMPERIALISM_DIFFICULTY `{other}`"),
+        };
+        let human = MajorNationId::try_new(nation_u)
+            .unwrap_or_else(|| panic!("IMPERIALISM_NATION {nation_u} out of range (0..6)"));
+        let mut sea_crt = RetailCrtRng::from_state(clock);
+        let _ = sea_crt.next_rand();
+        let preview =
+            generate_random_setup_preview(seed_text.as_bytes(), MapTopology::Wrapping, sea_crt)
+                .unwrap_or_else(|e| panic!("random setup preview: {e:?}"));
+        let names = assets
+            .random_game_names()
+            .unwrap_or_else(|e| panic!("random game names: {e:?}"));
+        const NATION_NAMES: [&str; 7] = [
+            "France", "Britain", "Prussia", "Russia", "Austria", "Ottoman Empire", "Sicily",
+        ];
+        let state = create_random_game(
+            &preview,
+            human,
+            difficulty,
+            NATION_NAMES[human.get() as usize],
+            false,
+            seed,
+            &names,
+        );
+        eprintln!(
+            "imperialism-lab gateway: booted RANDOM game, human {} ({}), difficulty {:?}, seed text `{}`, clock {}, runtime seed {}, phase {}",
+            human.get(),
+            NATION_NAMES[human.get() as usize],
+            difficulty,
+            seed_text,
+            clock,
+            seed,
+            phase_name(observation::phase_of(&state)),
+        );
+        (state, human)
+    } else {
+        let index: usize = env_str("IMPERIALISM_SCENARIO_INDEX", "0").parse().unwrap_or(0);
+        let scenarios = assets
+            .single_player_scenarios()
+            .unwrap_or_else(|e| panic!("scenario metadata: {e:?}"));
+        let info = scenarios.get(index).unwrap_or_else(|| {
+            panic!(
+                "scenario index {index} out of range ({} scenarios)",
+                scenarios.len()
+            )
+        });
+        let map = assets
+            .scenario_map(info.scenario)
+            .unwrap_or_else(|e| panic!("scenario map s{}: {e:?}", index));
+        let instructions = assets
+            .scenario_script(info.scenario)
+            .unwrap_or_else(|e| panic!("scenario script s{}: {e:?}", index));
+        let difficulty = info.difficulty_by_nation[info.preview_nation].unwrap_or_else(|| {
+            imperialism_core::Difficulty::try_from(2).expect("constant difficulty")
+        });
+        let state = imperialism_core::create_scenario_game(
+            map,
+            info.scenario,
+            &instructions,
+            info.preview_nation,
+            difficulty,
+            seed,
+        );
+        eprintln!(
+            "imperialism-lab gateway: booted scenario s{} ({}), human nation {}, seed {}, phase {}",
+            index,
+            info.title,
+            info.preview_nation.get(),
+            seed,
+            phase_name(observation::phase_of(&state)),
+        );
+        (state, info.preview_nation)
+    };
 
     let phase = observation::phase_of(&state);
-    eprintln!(
-        "imperialism-lab gateway: booted scenario s{} ({}), human nation {}, seed {}, phase {}",
-        index,
-        info.title,
-        info.preview_nation.get(),
-        seed,
-        phase_name(phase),
-    );
-    GameSession::booted(state, info.preview_nation, seed, std::sync::Arc::new(assets))
+    eprintln!("imperialism-lab gateway: initial phase {}", phase_name(phase));
+    GameSession::booted(state, human, seed, std::sync::Arc::new(assets))
 }
 
 /// Bearer-token gate. Health is public (liveness only); everything that reads
@@ -148,6 +205,14 @@ async fn events(
     Ok((StatusCode::OK, Json(session.events_json())))
 }
 
+async fn deal_book(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.deal_book()))
+}
+
 async fn command(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -195,6 +260,7 @@ async fn main() {
         )
         .route("/v1/health", get(health))
         .route("/v1/games/local/observation", get(observation))
+        .route("/v1/observation/deal-book", get(deal_book))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))
