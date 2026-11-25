@@ -71,6 +71,11 @@ pub fn civilians(&self) -> Value {
     let mut out: Vec<Value> = Vec::new();
     if let Some(units) = snap["civilian_units"].as_object() {
         for (k, u) in units {
+            // Only the player's own workers: the move flow picks them up,
+            // and foreign units were leaking into the panel (2026-11-25).
+            if u["owner_nation"].as_u64() != Some(c.human.get() as u64) {
+                continue;
+            }
             let tile = u["location"]["OnMap"].as_u64().unwrap_or(0);
             let x = tile % crate::mapview::WIDTH as u64;
             let y = tile / crate::mapview::WIDTH as u64;
@@ -1530,7 +1535,14 @@ fn run_action(
                 }
                 Some(uv) => {
                     match uv.get("owner_nation").and_then(|v| v.as_u64()) {
-                        Some(o) if o < 8 => {}
+                        Some(o) if o == c.human.get() as u64 => {}
+                        Some(o) if o < 8 => {
+                            return Err((
+                                StatusCode::FORBIDDEN,
+                                json!({"error": "not_your_unit",
+                                       "detail": format!("unit {unit} belongs to nation {o}, not yours ({}); the game only lets you move your own workers", c.human.get())}),
+                            ))
+                        }
                         Some(_) => {
                             return Err((
                                 StatusCode::CONFLICT,

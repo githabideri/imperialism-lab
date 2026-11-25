@@ -744,17 +744,11 @@ function renderTask() {
       `<div class='hint'>Any tile can be inspected — foreign land and water included. Illegal sites say why; only your own land can be established.</div>`);
   }
   if (t.task === "player_orders") {
-    const mv = $("moveunit");
-    if (mv) {
+    // The move selector lives in the people panel; this only re-states
+    // the current selection state next to the turn actions.
+    if (state.moveUnit) {
       box.insertAdjacentHTML("beforeend",
-        `<label>move a unit: <select id="moveunit2"></select></label><span id="movehint" class='muted'></span>`);
-      const sel = $("moveunit2");
-      sel.innerHTML = '<option value="">—</option>' + state.civilians
-        .map((c) => `<option value="${c.unit}">${c.unit} ${c.type} (tile ${c.tile})</option>`).join("");
-      sel.onchange = () => {
-        state.moveUnit = sel.value === "" ? null : parseInt(sel.value, 10);
-        $("movehint").textContent = state.moveUnit ? `unit ${state.moveUnit} selected — click a destination tile` : "";
-      };
+        `<div class='hint'>worker <b>${state.moveUnit}</b> is picked up — tap a destination tile to move it there (it refuses where the game says so).</div>`);
     }
   }
   const d = t.diagnostics || {};
@@ -1202,9 +1196,113 @@ async function loadEconomy() {
     if (j.transport.order_quantity > 0) {
       h += `<div class='econ-note'>transport order: ${j.transport.order_quantity} unit(s) moving resources to the city</div>`;
     }
+    // Built infrastructure you can see on the map (depots, forts, ports),
+    // with its location and the town it serves.
+    if (state.map && state.map.tiles) {
+      const infra = [];
+      const seen = new Set();
+      for (const t of state.map.tiles) {
+        if (!t || seen.has(t.i)) continue;
+        const tags = [];
+        if (t.depot) tags.push("depot");
+        if (t.port) tags.push("port");
+        if (tags.length && t.owner === state.human) {
+          seen.add(t.i);
+          const town = t.town ? t.town.name : "";
+          infra.push(`${tags.join("/")} at tile ${t.i}${town ? " (" + town + ")" : ""}`);
+        }
+      }
+      if (infra.length) {
+        h += `<div class='econ-sec'>your built infrastructure</div><div class='econ-list'>` +
+          infra.join(" · ") + `</div>`;
+      }
+    }
     box.innerHTML = h;
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>economy view unavailable (${esc(e.message || e.status)})</span>`;
+  }
+}
+
+// ---- your people: move and build (P2) ---------------------------------
+// Civilians: a pick-up/move flow over the core's own action preview (a
+// tap previews before it commits; the core says when a move is legal).
+// Engineers: the construction dialog's options as buttons, with the
+// core's own costs.
+const CIV_NAMES = { miner: "miner", prospector: "prospector", farmer: "farmer", forester: "forester",
+  engineer: "engineer", rancher: "rancher", fisherman: "fisherman", developer: "developer", driller: "driller" };
+const BUILD_NAMES = { fort: "depot", rail: "fort", port: "port" }; // retail dialog mapping
+let peopleCivilians = [], peopleEngineers = [];
+
+async function loadPeople() {
+  const box = $("peoplebox");
+  if (!box) return;
+  try {
+    const cv = await api("/v1/games/local/civilians");
+    peopleCivilians = cv.civilians || [];
+  } catch (e) { if (e.status !== 401) peopleCivilians = []; }
+  try {
+    const en = await api("/v1/games/local/engineers");
+    peopleEngineers = en.engineers || [];
+  } catch (e) { if (e.status !== 401) peopleEngineers = []; }
+  state.civilians = peopleCivilians;
+  box.innerHTML = "";
+  if (!peopleCivilians.length && !peopleEngineers.length) {
+    box.innerHTML = "<span class='muted'>no workers in service yet — recruit specialists in the orders panel above.</span>";
+    return;
+  }
+  if (peopleCivilians.length) {
+    const byType = {};
+    for (const c of peopleCivilians) byType[c.type] = (byType[c.type] || 0) + 1;
+    box.insertAdjacentHTML("beforeend",
+      `<div class='econ-sec'>workers in service</div><div class='econ-list'>` +
+      Object.entries(byType).map(([k, n]) => `${CIV_NAMES[k] || k} ×${n}`).join(" · ") + `</div>`);
+    const row = document.createElement("div");
+    row.className = "people-row";
+    box.insertAdjacentHTML("beforeend",
+      `<div class='econ-sec'>move a worker (pick it up, then tap a destination tile)</div>`);
+    box.appendChild(row);
+    for (const c of peopleCivilians) {
+      const b = document.createElement("button");
+      b.className = "actionbtn small";
+      b.textContent = `${CIV_NAMES[c.type] || c.type} #${c.unit} (tile ${c.tile})`;
+      b.onclick = () => {
+        state.moveUnit = (state.moveUnit === c.unit) ? null : c.unit;
+        row.querySelectorAll("button").forEach((x) => x.classList.remove("picked"));
+        if (state.moveUnit) { b.classList.add("picked"); }
+        $("sitebox").innerHTML = state.moveUnit
+          ? `<b>${CIV_NAMES[c.type] || c.type} #${c.unit}</b> picked up — tap a destination tile. The game checks the move first and tells you if it refuses.`
+          : "<span class='muted'>Selection cancelled.</span>";
+        revealSitebox();
+      };
+      row.appendChild(b);
+    }
+  }
+  if (peopleEngineers.length) {
+    box.insertAdjacentHTML("beforeend", `<div class='econ-sec'>engineers (build with these)</div>`);
+    for (const en of peopleEngineers) {
+      const d = document.createElement("div");
+      d.className = "econ-list";
+      const loc = en.location && (en.location.OnMap !== undefined ? en.location.OnMap : en.location.onMap);
+      d.innerHTML = `<b>engineer #${en.unit}</b> — tile ${loc !== undefined ? loc : "?"}`;
+      if (en.options && en.options.length) {
+        for (const o of en.options) {
+          const nm = BUILD_NAMES[o.choice] || o.choice;
+          const b = document.createElement("button");
+          b.className = "actionbtn small";
+          b.textContent = `build ${nm} (${o.cost} cash)`;
+          b.onclick = () => {
+            sendCommand("engineer_construct", { unit: parseInt(String(en.unit), 10), choice: o.choice });
+            b.textContent = `build ${nm} — ordered, completes over turns`;
+            b.disabled = true;
+          };
+          d.appendChild(document.createElement("br"));
+          d.appendChild(b);
+        }
+      } else {
+        d.insertAdjacentHTML("beforeend", " <span class='muted'>no build option here right now</span>");
+      }
+      box.appendChild(d);
+    }
   }
 }
 
@@ -1301,6 +1399,7 @@ async function fullRefresh() {
     state.civilians = civ.civilians || [];
     loadCityOrders();
     loadEconomy();
+    loadPeople();
     refreshSaveBox();
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;

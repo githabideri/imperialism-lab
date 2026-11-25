@@ -105,19 +105,19 @@ pub fn order_card(name: &str) -> (String, String) {
         ),
         "training:medium" => (
             "Train workers (medium)",
-            "Move low-skill workers into the medium band; medium workers run more industries.",
+            "Move low-skill workers into the medium band; they show in the city panel as in training until the change lands.",
         ),
         "training:high" => (
             "Train workers (high)",
-            "Move workers into the high-skill band; required for most specialists.",
+            "Move workers into the high-skill band; required for most specialists. They show as in training until the change lands.",
         ),
-        "expansion:textile_mill" => ("Build a textile mill", "New capacity to turn wool and cotton into cloth and clothing."),
-        "expansion:clothing_factory" => ("Build a clothing factory", "New capacity to turn cloth into clothing."),
-        "expansion:steel_mill" => ("Build a steel mill", "New capacity to smelt iron into steel."),
-        "expansion:metalworks" => ("Build metalworks", "New capacity for hardware from steel."),
-        "expansion:lumber_mill" => ("Build a lumber mill", "New capacity for lumber and paper from timber."),
-        "expansion:furniture_factory" => ("Build a furniture factory", "New capacity for furniture from lumber."),
-        "expansion:oil_refinery" => ("Build an oil refinery", "New capacity for fuel from oil."),
+        "expansion:textile_mill" => ("Build a textile mill", "New capacity to turn wool and cotton into cloth and clothing. Consumes lumber and steel (the mill's foundation)."),
+        "expansion:clothing_factory" => ("Build a clothing factory", "New capacity to turn cloth into clothing. Consumes lumber and steel."),
+        "expansion:steel_mill" => ("Build a steel mill", "New capacity to smelt iron into steel. Consumes lumber and steel."),
+        "expansion:metalworks" => ("Build metalworks", "New capacity for hardware from steel. Consumes lumber and steel."),
+        "expansion:lumber_mill" => ("Build a lumber mill", "New capacity for lumber and paper from timber. Consumes lumber and steel."),
+        "expansion:furniture_factory" => ("Build a furniture factory", "New capacity for furniture from lumber. Consumes lumber and steel."),
+        "expansion:oil_refinery" => ("Build an oil refinery", "New capacity for fuel from oil. Consumes lumber and steel."),
         _ => (name, "An order of this city."),
     };
     (card.0.to_string(), card.1.to_string())
