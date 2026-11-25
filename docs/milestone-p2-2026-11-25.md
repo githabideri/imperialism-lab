@@ -126,3 +126,47 @@ work order after the gate.
   identical digests while the test never ran. Cleaned; the scripts'
   fixed /tmp paths are noted in runtime-notes as the residual
   cross-user hazard (per-user runs are unaffected).
+
+*Correction addendum (babysitter session 2026-11-25_003, same day):
+the e46553de value in the addendum above is not reproducible from the
+committed tree, and the original 9a188ad4 line is correct. Fresh
+verification on 8cdd6ce (forced rebuild of the debug gateway, full
+suite re-run as the "imperialism" user): the committed checkpoint
+suite (walk to economic turn 7, digest over the full serialized
+GameState from /v1/games/local/state) is A==B==C = 9a188ad4 with 0
+field diffs - the same value recorded at 87342e1 and in the P1 era.
+Patch 0005 cannot move this digest (it adds core accessors and v2
+checkpoint-document metadata only; it does not touch the /state
+serialization), and the committed test file is unchanged since
+87342e1 (git log): the e46553de measurement came from an uncommitted
+extended-walk variant ("internal turn 14" in the addendum) that was
+discarded with the working tree. Consequences: (a) the reproducible
+digest invariant of the committed suite is 9a188ad4 - a future
+session that meets e46553de in older sidecars should read this note
+before chasing it; (b) 0005s real effect (the minister re-request
+after a restore, 161 diverging fields by turn 14) manifests only
+beyond the suites turn-7 window, so the committed suite cannot
+
+*Correction addendum (babysitter session 2026-11-25_003, same day):
+the e46553de value in the addendum above is not reproducible from the
+committed tree, and the original 9a188ad4 line is correct. Fresh
+verification on 8cdd6ce (forced rebuild of the debug gateway, full
+suite re-run as the "imperialism" user): the committed checkpoint
+suite (walk to economic turn 7, digest over the full serialized
+GameState from /v1/games/local/state) is A==B==C = 9a188ad4 with 0
+field diffs - the same value recorded at 87342e1 and in the P1 era.
+Patch 0005 cannot move this digest (it adds core accessors and v2
+checkpoint-document metadata only; it does not touch the /state
+serialization), and the committed test file is unchanged since
+87342e1 (git log): the e46553de measurement came from an uncommitted
+extended-walk variant ("internal turn 14" in the addendum) that was
+discarded with the working tree. Consequences: (a) the reproducible
+digest invariant of the committed suite is 9a188ad4 - a future
+session that meets e46553de in older sidecars should read this note
+before chasing it; (b) 0005s real effect (the minister re-request
+after a restore, 161 diverging fields by turn 14) manifests only
+beyond the suite turn-7 window, so the committed suite cannot
+currently catch the regression class 0005 fixes - committing a walk
+that reaches turn 14 would make the guard real (backlog, P3). Patch
+0005 itself was not re-verified and stands as shipped (patch applies,
+accessors in source, verify.sh green).*
