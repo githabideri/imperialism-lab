@@ -1,76 +1,145 @@
-* { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #14161a; color: #e8e6e0; }
+/* Imperialism Lab — responsive UI, mobile first.
+   The base styles target phones (360-430px portrait): the header
+   wraps, the map stacks above the panel page-scroll, tap targets
+   are enlarged, the news grid is one column and the legend starts
+   collapsed (auto-collapsed by app.js so it never sits on the map
+   at phone size). The wide block restores the two-column layout:
+   desktops at >=1000px and phones in LANDSCAPE (a landscape phone
+   is wide enough for two columns but too short to stack). The
+   coarse-pointer block enlarges tap targets on touch devices and
+   raises input fonts to 16px (prevents iOS/Android focus-zoom). */
 
-header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #1d2026; border-bottom: 1px solid #2a2e36; }
-header h1 { font-size: 16px; margin: 0 12px 0 0; }
-#status { font-size: 12px; color: #9aa; }
-#meta { font-size: 13px; color: #cdd; font-weight: 600; }
-#token { width: 170px; background: #0f1114; border: 1px solid #2a2e36; color: #e8e6e0; padding: 4px 8px; border-radius: 4px; }
-.chk { font-size: 12px; color: #9aa; }
+* { box-sizing: border-box; }
+html { overflow-x: clip; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: #14161a; color: #e8e6e0; }
+button { touch-action: manipulation; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; background: #1d2026; border-bottom: 1px solid #2a2e36; }
+header h1 { font-size: 16px; margin: 0; }
+#status { font-size: 12px; color: #9aa; white-space: nowrap; }
+#meta { flex: 1 1 auto; min-width: 0; font-size: 13px; color: #cdd; font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#token { flex: 0 1 auto; width: min(48vw, 220px); min-width: 128px; background: #0f1114; border: 1px solid #2a2e36; color: #e8e6e0; padding: 5px 8px; border-radius: 4px; }
+.chk { font-size: 12px; color: #9aa; white-space: nowrap; }
 .badge { font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 2px 8px; border-radius: 10px; background: #334; color: #9fc; }
 
-main { display: flex; gap: 12px; padding: 12px; align-items: stretch; height: calc(100vh - 52px); }
+/* base = stacked (narrow portrait) */
+main { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
 
-#mapwrap { flex: 1 1 62%; min-width: 0; display: flex; flex-direction: column; }
-#mapbar { display: flex; align-items: center; gap: 6px; padding: 0 0 8px; }
-#mapbar button { background: #1d2026; color: #cdd; border: 1px solid #2a2e36; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+#mapwrap { width: 100%; min-width: 0; display: flex; flex-direction: column; }
+#mapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 8px; }
+#mapbar button { background: #1d2026; color: #cdd; border: 1px solid #2a2e36; border-radius: 4px; padding: 7px 12px; min-height: 38px; font-size: 14px; cursor: pointer; }
 #mapbar button:hover { background: #262a32; }
-#mapcanvas { position: relative; flex: 1 1 auto; min-height: 0; border: 1px solid #2a2e36; background: #0a1a2a; overflow: hidden; }
+#zoomlabel { font-size: 12px; }
+#mapcanvas { position: relative; flex: 0 0 auto; height: clamp(320px, 48vh, 560px); border: 1px solid #2a2e36; background: #0a1a2a; overflow: hidden; }
 #map { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+/* DOM overlay, not canvas: survives redraws (canvas clears during resize
+   used to wipe the text, leaving a featureless blue rectangle). */
+#mapnotice { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; color: #8fa3b8; font-size: 14px; padding: 16px; pointer-events: none; }
+body.mapnotice #mapnotice { display: flex; }
 #mapoverlays { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 8px; align-items: flex-end; }
 #minimap { border: 1px solid #2a2e36; background: #0a1a2a; cursor: pointer; image-rendering: pixelated; }
-#legend { background: rgba(20,22,26,0.92); border: 1px solid #2a2e36; border-radius: 6px; padding: 8px 10px; max-width: 190px; max-height: 60vh; overflow-y: auto; }
+/* collapsed by default at phone size (app.js); the user can open it
+   as an overlay, but it never covers the map uninvited */
+#legend { background: rgba(20,22,26,0.94); border: 1px solid #2a2e36; border-radius: 6px; padding: 8px 10px; max-width: min(58vw, 200px); max-height: 62vh; overflow-y: auto; }
 #legend.hidden { display: none; }
-#legend button { font-size: 11px; margin-top: 4px; background: none; border: none; color: #9aa; cursor: pointer; }
+#legend button { font-size: 12px; min-height: 32px; margin-top: 4px; background: none; border: none; color: #9aa; cursor: pointer; }
 .lgroup { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #889; margin: 6px 0 2px; }
 .lgroup:first-child { margin-top: 0; }
 .lrow { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .sw { width: 12px; height: 12px; border-radius: 2px; flex: 0 0 auto; border: 1px solid rgba(0,0,0,.5); }
 
-#panel { flex: 1 1 38%; min-width: 300px; max-width: 46%; overflow-y: auto; background: #1d2026; border: 1px solid #2a2e36; border-radius: 6px; padding: 12px; }
-#panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9aa; margin: 16px 0 6px; }
+#panel { width: 100%; max-width: none; min-width: 0; background: #1d2026; border: 1px solid #2a2e36; border-radius: 6px; padding: 12px; }
+#panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9aa; margin: 18px 0 6px; }
 #panel h2:first-child { margin-top: 0; }
-#taskbox { padding: 8px; background: #14211c; border: 1px solid #24402f; border-radius: 4px; font-size: 13.5px; }
+#taskbox { padding: 10px; background: #14211c; border: 1px solid #24402f; border-radius: 4px; font-size: 14.5px; }
+#taskbox .hint { color: #8a9; font-size: 13px; margin-top: 8px; }
 #taskdetail { margin-top: 4px; }
 .diaghidden { display: none; }
 body.showdiag .diaghidden { display: block; }
-#sitebox { padding: 8px; background: #12141a; border: 1px solid #2a2e36; border-radius: 4px; font-size: 13px; white-space: pre-wrap; }
-#sitebox button { display: block; width: 100%; margin: 6px 0 2px; padding: 7px 10px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; text-align: left; cursor: pointer; }
+
+/* task-panel action buttons (previously unstyled defaults) */
+.actionbtn { display: block; width: 100%; margin: 8px 0 0; padding: 10px 12px; min-height: 44px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; text-align: left; font-size: 14.5px; cursor: pointer; }
+.actionbtn:hover { background: #2a4438; }
+#taskbox label { display: block; margin-top: 10px; font-size: 13px; color: #9aa; }
+#taskbox select { display: block; width: 100%; margin-top: 4px; background: #0f1114; border: 1px solid #2a2e36; color: #e8e6e0; padding: 8px 10px; border-radius: 4px; font-size: 15px; }
+
+#sitebox { padding: 10px; background: #12141a; border: 1px solid #2a2e36; border-radius: 4px; font-size: 14px; white-space: pre-wrap; }
+#sitebox button { display: block; width: 100%; margin: 8px 0 2px; padding: 10px 12px; min-height: 44px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; text-align: left; font-size: 14.5px; cursor: pointer; }
 #sitebox button.primary { background: #2a4438; border-color: #3a6a52; font-weight: 600; }
 #sitebox button:hover { background: #2a4438; }
-#sitebox .hint { color: #8a9; font-size: 12px; margin-top: 4px; }
+#sitebox .hint { color: #8a9; font-size: 13px; margin-top: 6px; }
 
 #cityorders.compact { margin: 0; padding: 0; }
 #cityorders.compact h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa; margin: 10px 0 3px; }
 #cityorders.compact h4:first-child { margin-top: 0; }
-#cityorders.compact li { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cdd; padding: 2px 0; font-family: monospace; }
+#cityorders.compact li { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #cdd; padding: 2px 0; font-family: ui-monospace, monospace; }
 #cityorders.compact li .order-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#cityorders.compact li .order-val { color: #9fc; }
-#cityorders.compact li button { padding: 0 7px; line-height: 1.5; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
+#cityorders.compact li .order-val { color: #9fc; white-space: nowrap; }
+#cityorders.compact li button { min-width: 34px; min-height: 32px; padding: 0 8px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; font-size: 14px; }
 
-#savebox { font-size: 13px; }
-#savebox button { margin-top: 6px; padding: 6px 12px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
+#savebox { font-size: 14px; }
+.resumebanner { margin-bottom: 10px; padding: 8px; background: #2a2414; border: 1px solid #4a3f20; border-radius: 4px; font-size: 13.5px; }
+.resumebanner button { margin: 8px 6px 0 0; min-height: 40px; padding: 7px 12px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
+.resumebanner button.primary { background: #2a4438; border-color: #3a6a52; font-weight: 600; }
+#savebox button { margin-top: 6px; min-height: 40px; padding: 8px 14px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
 #savebox button:disabled { opacity: .45; cursor: default; }
-.ckrow { font-size: 12px; margin: 3px 0; }
-.ckrow button { margin-left: 6px; padding: 1px 8px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
+.ckrow { font-size: 12.5px; margin: 3px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ckrow button { min-height: 32px; padding: 2px 12px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
 
-#setupbox { font-size: 13px; }
-#setupbox label { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
-#setupbox select, #setupbox input { background: #0f1114; border: 1px solid #2a2e36; color: #e8e6e0; padding: 3px 6px; border-radius: 4px; }
-#setupbox button.primary { margin-top: 8px; padding: 7px 14px; background: #2a4438; color: #dfe; border: 1px solid #3a6a52; border-radius: 4px; font-weight: 600; cursor: pointer; }
+#setupbox { font-size: 14px; }
+#setupbox label { display: block; margin: 8px 0 0; }
+#setupbox label > span { display: block; font-size: 12px; color: #9aa; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+#setupbox select, #setupbox input { display: block; width: 100%; background: #0f1114; border: 1px solid #2a2e36; color: #e8e6e0; padding: 8px 10px; border-radius: 4px; font-size: 15px; }
+#setupbox button.primary { margin-top: 12px; min-height: 46px; padding: 10px 14px; font-size: 15.5px; background: #2a4438; color: #dfe; border: 1px solid #3a6a52; border-radius: 4px; font-weight: 600; cursor: pointer; }
+#setmsg { display: block; margin-top: 6px; }
 
-#events { margin: 0; padding-left: 18px; font-size: 12px; color: #aab; }
+#events { margin: 0; padding-left: 18px; font-size: 13px; color: #aab; }
 
 .muted { font-size: 0.85em; opacity: 0.75; }
 
-.newsgrid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
-.newsstory { font-size: 12px; margin-bottom: 6px; }
+/* news page: one column on phones */
+.newsgrid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+.newsstory { font-size: 13px; margin-bottom: 6px; }
 .newsstory b { display: block; }
 .newsstory span { display: block; color: #cdd; margin-top: 2px; }
-.newsstory.feature b { font-size: 13px; color: #ffe9a8; }
+.newsstory.feature b { font-size: 14px; color: #ffe9a8; }
 
-@media (max-width: 900px) {
-  main { flex-direction: column; height: auto; }
-  #mapwrap { width: 100%; height: 60vh; }
-  #panel { width: 100%; max-width: none; }
+/* very narrow phones: deliberate header arrangement — title row, then
+   token row, then the game-state line full width (nothing ellipsized). */
+@media (max-width: 480px) {
+  #meta { order: 5; flex: 1 1 100%; text-align: left; }
+  #token { order: 3; flex: 1 1 auto; width: auto; }
+  .chk { order: 4; }
+}
+
+/* mid widths: still stacked, roomier */
+@media (min-width: 700px) {
+  .newsgrid { grid-template-columns: 1fr 1fr; }
+  #mapcanvas { height: clamp(340px, 52vh, 640px); }
+}
+
+/* wide: desktops at >=1000px and phones in landscape. Two columns,
+   fixed viewport height, panel scrolls internally. The header is a
+   single line at every width where this block applies (measured). */
+@media (min-width: 1000px), (orientation: landscape) {
+  /* flex-column body: main gets whatever height the header leaves, so
+     a two-line header (narrow landscape phones) cannot overflow the
+     viewport. Page scroll stays with the panel, not the document. */
+  html, body { height: 100dvh; }
+  body { display: flex; flex-direction: column; }
+  header { flex: none; }
+  main { flex: 1 1 auto; min-height: 0; flex-direction: row; align-items: stretch; }
+  #mapwrap { flex: 1 1 62%; width: auto; }
+  #mapcanvas { flex: 1 1 auto; height: auto; min-height: 0; }
+  #panel { flex: 1 1 38%; width: auto; min-width: 300px; max-width: 46%; overflow-y: auto; }
+  .newsgrid { grid-template-columns: 1fr 1fr 1fr; }
+}
+
+/* touch devices: bigger targets, no focus-zoom */
+@media (pointer: coarse) {
+  #token { font-size: 16px; }
+  #setupbox select, #setupbox input, #taskbox select { font-size: 16px; }
+  #mapbar button { min-height: 42px; }
+  #cityorders.compact li button { min-height: 38px; min-width: 40px; }
+  .actionbtn, #sitebox button, #savebox button, #setupbox button.primary { min-height: 48px; }
 }

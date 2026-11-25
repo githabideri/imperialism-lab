@@ -534,11 +534,28 @@ function renderLegend() {
   parts.push(`<div class='lrow'><span class='sw' style='background:#2e6f9e;border-radius:50%'></span>river</div>`);
   parts.push(`<div class='lrow muted'>P/D = port / depot · lv = development level</div>`);
   el.innerHTML = parts.join("");
+  const lg = $("legend");
+  // At phone-size maps the legend would cover a big share of the map,
+  // so it starts collapsed below 1100px in either orientation (user can
+  // still open it on purpose). Desktop widths keep the standing legend.
+  // Once the user has toggled it we never override them again.
+  if (!lg._userTouched && window.innerWidth < 1100) {
+    lg.classList.add("hidden");
+    $("legendtoggle").textContent = "legend";
+  }
   $("legendtoggle").onclick = () => {
-    const lg = $("legend");
+    lg._userTouched = true;
     const hidden = lg.classList.toggle("hidden");
     $("legendtoggle").textContent = hidden ? "legend" : "hide";
   };
+}
+
+// Scroll the response panel into view after a map selection, so a
+// phone user who just tapped a tile sees the result without hunting
+// for it. block:'nearest' only moves the page if the box is out of
+// view; in the two-column layout it nudges the panel's inner scroll.
+function revealSitebox() {
+  $("sitebox").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 // ---- site / tile inspection -------------------------------------------------
@@ -565,6 +582,7 @@ async function selectSite(tile) {
       `<b>site ${tile} (${x}, ${y}): cannot build here</b><br>${esc(p.reason)}<br>
        <button id="sitecancel" type="button">cancel selection</button>`;
     $("sitecancel").onclick = cancelSite;
+    revealSitebox();
   } else {
     state.footprint = p.footprint;
     const yields = Object.entries(p.yields || {})
@@ -581,6 +599,7 @@ async function selectSite(tile) {
       sendCommand("confirm_capital_site", { tile });
     };
     $("sitecancel").onclick = cancelSite;
+    revealSitebox();
   }
   drawMap();
   drawMinimap();
@@ -620,6 +639,7 @@ async function selectTile(tile) {
   if (state.moveUnit)
     html += `<div class='hint'>Unit ${state.moveUnit} is selected — clicking again moves it here.</div>`;
   $("sitebox").innerHTML = html;
+  revealSitebox();
 }
 
 // ---- task panel (M07) ---------------------------------------------------------
@@ -757,31 +777,72 @@ async function showDealBook() {
 
 // ---- save / load (M08) ----------------------------------------------------
 
+let lastSaveMsg = "";
+
 async function refreshSaveBox() {
   const box = $("savebox");
   const canSave = state.phase === "PlayerOrders";
   let html = "";
+  if (state.needsResume && state.instance.sessions) {
+    try {
+      const j = await api("/v1/games/local/checkpoints");
+      const cks = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn);
+      if (cks.length) {
+        const c = cks[0];
+        html += `<div class='resumebanner'><b>The game looks freshly restarted</b> (now turn ${state.turn ?? 0}). Your latest save is <b>${esc(c.name)}</b> (turn ${c.turn}).<br>
+          <button id="resumeload" type="button" class="primary">load it and continue</button>
+          <button id="resumedismiss" type="button">dismiss</button></div>`;
+      }
+    } catch (e) { /* list unavailable: fall through to the normal box */ }
+  }
   if (!canSave) {
-    html = `<span class='muted'>Saving is available at the end of your orders phase, with no decision pending.` +
+    html += `<span class='muted'>Saving is available at the end of your orders phase, with no decision pending.` +
       (state.task && state.task.task !== "player_orders" ? ` Right now: ${esc(state.task.label)}.` : "") +
       `</span><br>`;
   }
   html += `<button id="savenow" type="button" ${canSave ? "" : "disabled"}>save this game</button>
-           <span id="savemsg" class='muted'></span>`;
+           <span id="savemsg" class='muted'>${esc(lastSaveMsg)}</span>`;
   if (state.instance.sessions) {
     html += `<button id="listckpts" type="button" style="margin-top:6px">saved checkpoints…</button><div id="ckplist"></div>`;
   } else {
     html += `<span class='muted' style='display:block;margin-top:6px'>This production instance can save, but loading checkpoints happens on the test instance.</span>`;
   }
   box.innerHTML = html;
+  const rl = $("resumeload");
+  if (rl) {
+    // the handler re-fetches the latest checkpoint itself, so it cannot
+    // rely on closure state from the html build above
+    rl.onclick = async () => {
+      state.needsResume = false;
+      let latest = null;
+      try {
+        const j = await api("/v1/games/local/checkpoints");
+        latest = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn)[0];
+      } catch (e) { /* ignore */ }
+      if (!latest) return;
+      if (!confirm(`Load ${latest.name} (turn ${latest.turn})? The current in-memory game will be replaced.`)) { state.needsResume = true; refreshSaveBox(); return; }
+      justStarted = true;
+      try {
+        const r = await api("/v1/games/local/checkpoints/load", { name: latest.name });
+        lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
+        fullRefresh();
+      } catch (e2) {
+        lastSaveMsg = "load failed: " + (e2.j && e2.j.detail || e2.message);
+        refreshSaveBox();
+      }
+    };
+  }
+  const rd = $("resumedismiss");
+  if (rd) rd.onclick = () => { state.needsResume = false; refreshSaveBox(); };
   $("savenow").onclick = async () => {
     try {
       const j = await api("/v1/games/local/checkpoint", {});
-      $("savemsg").textContent = `saved: ${j.path.split("/").pop()} (turn ${j.turn})`;
+      lastSaveMsg = `saved: ${j.path.split("/").pop()} (turn ${j.turn})`;
       await refreshSaveBox();
     } catch (e) {
       const d = e.j && e.j.player ? e.j.player : (e.j && e.j.detail ? e.j.detail : e.message);
-      $("savemsg").textContent = "save unavailable: " + d;
+      lastSaveMsg = "save unavailable: " + d;
+      await refreshSaveBox();
     }
   };
   const lb = $("listckpts");
@@ -797,9 +858,10 @@ async function refreshSaveBox() {
         el.querySelectorAll("button[data-n]").forEach((b) => {
           b.onclick = async () => {
             if (!confirm("Load this checkpoint? The current in-memory game will be replaced.")) return;
+            justStarted = true;
             try {
               const r = await api("/v1/games/local/checkpoints/load", { name: b.dataset.n });
-              $("savemsg").textContent = `loaded ${r.loaded} (turn ${r.turn})`;
+              lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
               fullRefresh();
             } catch (e2) {
               $("savemsg").textContent = "load failed: " + (e2.j && e2.j.detail || e2.message);
@@ -835,28 +897,28 @@ async function refreshSetupBox() {
   const r = setupOptions.random;
   const sc = setupOptions.scenarios || [];
   let html = `
-    <label>mode
+    <label><span>mode</span>
       <select id="setmode">
         <option value="random" selected>random world</option>
         <option value="scenario">historical scenario</option>
       </select>
     </label>
     <div id="randopts">
-      <label>your nation
+      <label><span>your nation</span>
         <select id="setnation">${r.nations.map((n) => `<option value="${n.id}">${n.name}</option>`).join("")}</select>
       </label>
-      <label>difficulty
+      <label><span>difficulty</span>
         <select id="setdiff">${r.difficulties.map((d) => `<option ${d === "normal" ? "selected" : ""}>${d}</option>`).join("")}</select>
       </label>
-      <label>world seed (text) <input id="setseed" value="42" style="width:90px"></label>
-      <label>marker clock <input id="setclock" type="number" value="0" style="width:60px"></label>
+      <label><span>world seed (text)</span><input id="setseed" value="42"></label>
+      <label><span>marker clock</span><input id="setclock" type="number" value="0"></label>
       <span class='muted'>standard test fixture = seed 42 · clock 0 · Prussia · normal</span>
     </div>
     <div id="scenopts" style="display:none">
-      <label>scenario
+      <label><span>scenario</span>
         <select id="setscenario">${sc.map((s) => `<option value="${s.id}">s${s.id} — ${esc(s.title)}</option>`).join("")}</select>
       </label>
-      <label id="scennationwrap">your nation <select id="setscennation"></select></label>
+      <label id="scennationwrap"><span>your nation</span><select id="setscennation"></select></label>
       <span class='muted' id="scennationhint"></span>
     </div>
     <button id="startgame" class="primary" type="button">start this game</button>
@@ -886,6 +948,7 @@ async function refreshSetupBox() {
       : { mode: "scenario", scenario_id: parseInt($("setscenario").value, 10),
           nation: parseInt($("setscennation").value, 10) };
     msg.textContent = "starting…";
+    justStarted = true;
     try {
       const res = await api("/v1/games/local/new-game", body);
       msg.textContent = `started: ${res.human_nation} · ${res.phase}`;
@@ -967,6 +1030,35 @@ const ALL_ORDERS = [
 ];
 
 let cityOrderCache = null;
+
+// Resume detection: a mid-game turn followed by a fresh boot means the
+// gateway restarted (phone users will hit this: the game lives in
+// memory). justStarted suppresses the banner after an intentional new
+// game or an intentional checkpoint load.
+let lastSeenTurn = null, justStarted = false;
+let lastErrorKind = "ok"; // ok | auth | conn — a page that never got valid
+                          // data in this session gets guidance boxes on
+                          // any error; a page with live data keeps its
+                          // panels through short interruptions (the status
+                          // line and map notice carry the state).
+
+// Persistent knowledge of the last game this page played (per instance
+// path): a reload after a gateway restart wipes the in-memory history,
+// so localStorage carries the "I was on turn 5" fact across reloads.
+const LS_KEY = "imp-lastgame-" + location.pathname;
+function persistGame() {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({ turn: state.turn ?? 0, nation: state.human, ts: Date.now() }));
+  } catch (e) {}
+}
+function checkStoredResume() {
+  if (!state.instance.sessions || state.needsResume || justStarted) return;
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (e) {}
+  if (last && last.turn > 3 && (state.turn ?? 99) <= 2 && last.nation === state.human) {
+    state.needsResume = true;
+  }
+}
 
 async function loadCityOrders() {
   try {
@@ -1053,14 +1145,41 @@ function esc(x) {
   return String(x ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
 }
 
+// The page must never sit at a wall of "…" or an empty floating legend,
+// whatever the cause (no token, token refused, gateway down, machine
+// restarted). Every state gets a sentence that names the problem and
+// the way out (owner phone screenshot 2026-11-25 16:00: the old empty
+// state read as "a broken game").
+function setMapNotice(text, on) {
+  const n = $("mapnotice");
+  if (n) n.textContent = text;
+  document.body.classList.toggle("mapnotice", !!on);
+}
+function setGuidanceBoxes(msg) {
+  $("taskbox").innerHTML = `<span class='muted'>${msg}</span>`;
+  $("savebox").innerHTML = `<span class='muted'>${msg}</span>`;
+  if ($("setupbox")) $("setupbox").innerHTML = `<span class='muted'>${msg}</span>`;
+}
+
 async function fullRefresh() {
   try {
-    $("mapoverlays").style.display = "";
+    setMapNotice("Loading the map…", !state.map);
     const obs = await api("/v1/games/local/observation");
+    lastErrorKind = "ok";
+    const turn = obs.turn.economic_turn;
+    if (justStarted) {
+      if (turn > 2) justStarted = false;
+    } else if (lastSeenTurn !== null && lastSeenTurn > 3 && turn <= 2 && state.instance.sessions) {
+      state.needsResume = true; // mid-game turn followed by a fresh boot: the machine restarted
+    }
+    lastSeenTurn = turn;
+    state.turn = turn;
     state.phase = obs.turn.phase;
     state.human = obs.turn.human_nation;
     state.task = obs.player_task;
     state.pending = obs.pending_decision;
+    checkStoredResume();
+    persistGame();
     renderHeader(obs);
     renderTask();
     handleCapitalState(obs);
@@ -1074,8 +1193,18 @@ async function fullRefresh() {
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;
   } catch (e) {
-    $("status").textContent = e.status === 401 ? "token required" : "error: " + e.message;
-    if (e.status === 401 || !state.token) renderAuthGate();
+    if (e.status === 401 || !state.token) {
+      $("status").textContent = "token required";
+      lastErrorKind = "auth";
+      renderAuthGate();
+    } else {
+      $("status").textContent = "connection problem";
+      setMapNotice("Connection to the lab is interrupted.", true);
+      if (!state.map || lastErrorKind === "auth") {
+        setGuidanceBoxes(`The connection to the game is interrupted (${esc(e.message || e.status)}). The page retries by itself. If the lab machine restarted, the in-memory game is gone — load your latest save below or start a new game.`);
+      }
+      lastErrorKind = "conn";
+    }
   }
 }
 
@@ -1091,23 +1220,7 @@ function renderAuthGate() {
   $("savebox").innerHTML = `<span class='muted'>${msg}</span>`;
   $("setupbox").innerHTML = `<span class='muted'>${msg}</span>`;
   $("mapoverlays").style.display = "none";
-  const c = $("map");
-  const dpr = window.devicePixelRatio || 1;
-  const ctx = c.getContext("2d");
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, c.width, c.height);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#8fa3b8";
-  ctx.font = `${14}px system-ui, sans-serif`;
-  ctx.textAlign = "left";
-  // Left-aligned at a fixed offset: the canvas is wider than a phone
-  // viewport (desktop layout overflow) and centering on it clipped the
-  // text; a fixed left anchor cannot.
-  const ly = c.clientHeight / 2;
-  ctx.fillText("Map waiting for the bearer token", 14, ly - 8);
-  ctx.fillText("(field at the top of the page)", 14, ly + 10);
-  ctx.textAlign = "start";
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  setMapNotice("Map waiting for the bearer token — the field is at the top of the page", true);
 }
 
 function renderHeader(obs) {
@@ -1155,7 +1268,7 @@ async function loadMapIfNeeded(revision) {
       state.map = await api("/v1/games/local/map");
       state.lastMapRevision = revision;
     } catch (e) {
-      return;
+      return; // transient fetch error: the loading notice stays up
     }
     drawMap();
     drawMinimap();
@@ -1167,6 +1280,12 @@ async function loadMapIfNeeded(revision) {
     fitWholeMap();
     const n = state.map.nations && state.map.nations.find((n) => n.id === state.human);
     if (n && n.label) centerOn(n.label.x, n.label.y);
+  }
+  if (state.map) {
+    // data is in: the floating minimap/legend may appear, the waiting
+    // notice goes away. They never show while the map is still empty.
+    $("mapoverlays").style.display = "";
+    setMapNotice("", false);
   }
 }
 
@@ -1186,6 +1305,7 @@ $("diagtoggle").addEventListener("change", (e) => {
 
 initMapInput();
 async function bootPage() {
+  setMapNotice("Contacting the lab…", true);
   try {
     const h = await api("/v1/health");
     state.instance = { sessions: !!h.sessions_enabled, checkpoint_dir: h.checkpoint_dir };
@@ -1193,6 +1313,8 @@ async function bootPage() {
     $("instance").title = "test instances allow new games and checkpoint loads; production preserves the owner's game";
   } catch (e) {
     $("status").textContent = "gateway unreachable";
+    setMapNotice("Cannot reach the lab gateway.", true);
+    setGuidanceBoxes("The gateway is not reachable. The page retries by itself; if the lab machine is off, it must be started first.");
   }
   await fullRefresh();
   setInterval(fullRefresh, 3000);
