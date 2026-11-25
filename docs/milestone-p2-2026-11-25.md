@@ -4,6 +4,22 @@
 controllable, and construction is a browser workflow. H2 (human test:
 make a small economy work) is invited with the scope note below.**
 
+*Addendum (lead session, same day): the "checkpoint A==B==C" line in
+the verification section cannot be the output of the current suite
+(the current walk ends at internal turn 14; 9a188a is a turn-7-era
+value, so the line most likely came from the last pre-session debug
+build or was transcribed from the fixture digest). On the current commit the independent re-run showed the
+checkpoint non-invasive (A==B) but the restored continuation
+diverging (B!=C): a pre-existing core behavior, identical on the
+pre-P2 source - two `#[serde(skip)]` interior-minister planning
+fields reset on restore change the next automated pass (the minister
+re-requests work already in flight). Fixed with patch 0005 (the v2
+checkpoint document now carries both fields per major, like the
+region-marker counter); with patch 0005 applied the suite is
+A==B==C with zero field diffs again. Nothing in this session's P2
+work is affected - all of it is presentation and validation over the
+core's own state.
+
 All work is in the lab gateway (`gateway/`) on top of the pinned upstream
 (`a46830297` + patches 0001-0004). No core source changes: everything is
 presentation and validation over the core's own state — the numbers are

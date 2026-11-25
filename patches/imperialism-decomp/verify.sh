@@ -22,10 +22,12 @@ git -C "$TMP/wt" apply "$HERE/0001-depot-port-naming-fidelity.patch"
 git -C "$TMP/wt" apply "$HERE/0002-capital-placement-fidelity.patch"
 git -C "$TMP/wt" apply "$HERE/0003-scenario-sea-zone-densify.patch"
 git -C "$TMP/wt" apply "$HERE/0004-region-marker-checkpoint.patch"
+git -C "$TMP/wt" apply "$HERE/0005-interior-planning-checkpoint.patch"
+git -C "$TMP/wt" apply "$HERE/0005-interior-planning-checkpoint.patch"
 git -C "$TMP/wt" diff > "$TMP/expected.diff"
 
 if diff -u "$TMP/expected.diff" <(git -C "$CHECKOUT" diff) > /dev/null; then
-  echo "OK: checkout matches the committed patches 0001+0002+0003+0004 (pin $PIN)"
+  echo "OK: checkout matches the committed patches 0001+0002+0003+0004+0005 (pin $PIN)"
 else
   echo "FAIL: checkout diff drifts from the committed patches" >&2
   diff -u "$TMP/expected.diff" <(git -C "$CHECKOUT" diff) | head -30

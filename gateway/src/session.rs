@@ -577,6 +577,12 @@ pub fn engineers(&self) -> Value {
             // restart it at 1), but the marker is a region identity key,
             // so the lab carries it to keep restores exact.
             "region_marker_id": core.state.region_marker_id(),
+            // Lab-checkpoint-only metadata (not part of the retail .imp
+            // format): the per-major interior-minister planning fields,
+            // which retail saves do not carry and a load resets. Without
+            // them the restored minister re-requests work already in
+            // flight (patch 0005; audit in docs/UPSTREAM_FINDINGS.md).
+            "interior_planning": core.state.interior_planning(),
             "turn": turn,
             "state": state_value,
         }))
@@ -814,6 +820,16 @@ pub fn engineers(&self) -> Value {
         };
         if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
             state.set_region_marker_id(id as i32);
+        }
+        // v2 checkpoints carry the per-major interior-minister planning
+        // fields (not in the retail format; a reset would make the
+        // restored minister re-request work already in flight).
+        if let Some(v) = doc.get("interior_planning") {
+            if let Ok(items) = serde_json::from_value::<
+                Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>
+            >(v.clone()) {
+                state.restore_interior_planning(&items);
+            }
         }
         // The app re-injects the retail story-id catalog on every load
         // (ui/load_save.rs); the serialized state does not carry it.

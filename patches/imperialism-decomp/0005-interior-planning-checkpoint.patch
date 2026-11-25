@@ -1,0 +1,64 @@
+diff --git a/rust/crates/imperialism-core/src/game.rs b/rust/crates/imperialism-core/src/game.rs
+index cd877e560..24b99a668 100644
+--- a/rust/crates/imperialism-core/src/game.rs
++++ b/rust/crates/imperialism-core/src/game.rs
+@@ -142,6 +142,59 @@ impl GameState {
+         self.map.next_region_marker_id = id;
+     }
+ 
++    /// The interior-minister planning fields that retail .imp saves do
++    /// not carry, per major nation: both are `#[serde(skip)]` on
++    /// [`InteriorCivilianState`] (`temporary_furniture_substitute_lumber`
++    /// is the retail `temporaryFurnitureSubstituteLumber1c2`, which
++    /// survives city passes; `previous_item_allocation_by_facility` is
++    /// the retail `orderShortTableBA`, the previous automated pass
++    /// allocation, which constrains the next pass). A retail-faithful
++    /// load resets both; the lab checkpoint layer must carry them for
++    /// an exact continuation: a restore that resets the previous
++    /// allocation makes the restored minister re-request work already
++    /// in flight (measured 2026-11-25: after a restore at turn 11 a
++    /// steel-mill re-request consumed 1 lumber + 1 steel, and by turn
++    /// 14 161 state fields diverged from the uninterrupted run). The
++    /// retail .imp format is untouched.
++    pub fn interior_planning(&self) -> Vec<(i32, i16, Option<ProductionTable<i16>>)> {
++        self.nations
++            .majors
++            .iter()
++            .map(|(id, m)| {
++                (
++                    id.get() as i32,
++                    m.economy.interior_civilian.temporary_furniture_substitute_lumber,
++                    m.economy
++                        .interior_civilian
++                        .previous_item_allocation_by_facility
++                        .clone(),
++                )
++            })
++            .collect()
++    }
++
++    /// Restores the per-major planning fields from a lab checkpoint
++    /// document (see [`Self::interior_planning`]). Nation ids out of the
++    /// major range are ignored (a document is written by the same core).
++    pub fn restore_interior_planning(
++        &mut self,
++        items: &[(i32, i16, Option<ProductionTable<i16>>)],
++    ) {
++        for (id, substitute_lumber, previous) in items {
++            let Some(nid) = MajorNationId::try_new(*id as u8) else {
++                continue;
++            };
++            if let Some(m) = self.nations.majors.get_mut(&nid) {
++                m.economy
++                    .interior_civilian
++                    .temporary_furniture_substitute_lumber = *substitute_lumber;
++                m.economy
++                    .interior_civilian
++                    .previous_item_allocation_by_facility = previous.clone();
++            }
++        }
++    }
++
+     pub const fn turn(&self) -> &TurnState {
+         &self.turn
+     }

@@ -217,6 +217,40 @@ continuation is bit-for-bit identical to the uninterrupted one
 (region creation after the restore included): identical digests,
 zero state diffs.
 
+## 0005-interior-planning-checkpoint
+
+File: `rust/crates/imperialism-core/src/game.rs` (one hunk). Adds two
+public methods on `GameState`: `interior_planning()` (per major nation:
+the two planning fields the retail format does not carry) and
+`restore_interior_planning(&items)` (writes them back). No logic
+change: the fields are the existing `#[serde(skip)]` fields on
+`InteriorCivilianState` (`temporary_furniture_substitute_lumber`,
+`previous_item_allocation_by_facility`), their consumption by the
+automated city pass, and their reset-on-retail-load behavior are all
+untouched, so retail save semantics are exactly as before. The lab
+checkpoint layer carries the live values as v2 document metadata, the
+same way it carries the region-marker counter (patch 0004); v1
+documents (no `interior_planning` field) restore with the
+retail-faithful reset, as before.
+
+Evidence class: **measured divergence, root-caused.** The
+checkpoint/restore test on the pinned core (identical result on the
+pre-P2 and P2 gateway builds; deterministic across runs: A==B
+`e46553de...`, C `65322ff6...` at internal turn 14) showed the
+checkpoint non-invasive, the restore exact at the restore point, but
+the continuation diverging: at the first automated city pass after
+the restore (turn 12) the restored major re-requested a steel-mill
+expansion that the uninterrupted game did not (consuming 1 lumber +
+1 stockpile; worker stack order followed), growing to 161 diverging
+fields by turn 14 (budget pool, purchase priorities, trade partners,
+deal books). The reset field is the constraint the minister applies
+from its own previous pass (`orderShortTableBA` in the original);
+without it the pass re-plans work already in flight. The 0004 audit
+had classified these fields as "rebuilt by the next automated city
+pass" and assumed harmless; the rebuild is not idempotent, which is
+what this patch corrects. With the fields carried, the suite is
+A==B==C with zero field diffs again (verified on this patch).
+
 ## Process
 
 New divergences get the next number, a README section stating the

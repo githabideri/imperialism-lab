@@ -116,6 +116,16 @@ fn boot() -> GameSession {
             if let Some(id) = doc.get("region_marker_id").and_then(serde_json::Value::as_i64) {
                 state.set_region_marker_id(id as i32);
             }
+            // v2 checkpoints carry the per-major interior-minister planning
+            // fields (not in the retail format; a reset would make the
+            // restored minister re-request work already in flight).
+            if let Some(v) = doc.get("interior_planning") {
+                if let Ok(items) = serde_json::from_value::<
+                    Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>
+                >(v.clone()) {
+                    state.restore_interior_planning(&items);
+                }
+            }
             // The app re-injects the retail story-id catalog on every load
             // (ui/load_save.rs); the serialized state does not carry it.
             state.set_game_data(imperialism_core::GameData::from_news_story_ids(

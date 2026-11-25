@@ -115,7 +115,18 @@ PostCombatReports, DecadeCinematic.
   - The two AI-minister planning fields
     (`temporary_furniture_substitute_lumber`,
     `previous_item_allocation_by_facility`) reset on retail save
-    loads by design and are rebuilt by the next automated city pass.
+    loads by design. **Corrected 2026-11-25 (patch 0005):** the
+    assumption that this is harmless for lab checkpoints was wrong -
+    `previous_item_allocation_by_facility` constrains the *next*
+    automated pass, so a restore that resets it makes the minister
+    re-request work already in flight (measured: after a restore at
+    internal turn 11 the restored run re-requested a steel-mill
+    expansion, consuming 1 lumber + 1 steel; by turn 14 161 state
+    fields diverged from the uninterrupted run, while the checkpoint
+    itself stayed non-invasive, A==B). The lab checkpoint v2 document
+    now carries both fields per major (like the region-marker
+    counter); the retail .imp format is untouched. Checkpoint v2 with
+    patch 0005 is exact again (A==B==C, zero field diffs).
   - The tactical-battle skip fields live in transient battle-context
     structs that are not part of `GameState`.
 
