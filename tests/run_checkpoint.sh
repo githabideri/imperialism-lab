@@ -18,7 +18,16 @@
 #               region identity key, so the lab carries it).
 set -euo pipefail
 # the test owns its fixture: never inherit the production env family
-for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do
+  [ "$_v" = "IMPERIALISM_LAB_TOKEN" ] || unset "$_v"
+done
+# self-provision: read the token from the estate env file if the
+# caller did not export it (this suite takes the token from the
+# environment, unlike the other runners - 2026-11-25)
+if [ -z "${IMPERIALISM_LAB_TOKEN:-}" ]; then
+  IMPERIALISM_LAB_TOKEN=$(grep IMPERIALISM_LAB_TOKEN /etc/imperialism-lab.env | cut -d= -f2)
+  export IMPERIALISM_LAB_TOKEN
+fi
 cd "$(dirname "$0")/.."
 
 if [ -z "${IMPERIALISM_LAB_TOKEN:-}" ]; then

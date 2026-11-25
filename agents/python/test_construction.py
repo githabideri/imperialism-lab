@@ -84,9 +84,15 @@ def main():
                 if r.get("status") == "accepted":
                     break
     if eng is None:
-        print("SKIP: no engineer ever offered a construction option "
-              "within the probe window; no assertion possible")
-        return
+        # A silent skip is a fake pass: the suite must assert on a real
+        # construction. A fixture where the engineer never gets an
+        # option within the window is a fixture bug - fail loudly
+        # (2026-11-25: the historical "pass" ran against the restored
+        # owner's turn-8 game, not a fresh boot).
+        print("FAIL: no engineer ever offered a construction option "
+              "within the probe window; the fixture cannot demonstrate "
+              "construction - this is not a pass")
+        sys.exit(2)
     choice = eng["options"][0]["choice"]
     origin = eng["location"]
     # Issue the order. It is legal only from the player-orders phases
