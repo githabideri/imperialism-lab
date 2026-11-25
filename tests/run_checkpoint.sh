@@ -17,6 +17,8 @@
 #               re-issuing ids of existing regions; the marker is a
 #               region identity key, so the lab carries it).
 set -euo pipefail
+# the test owns its fixture: never inherit the production env family
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 cd "$(dirname "$0")/.."
 
 if [ -z "${IMPERIALISM_LAB_TOKEN:-}" ]; then

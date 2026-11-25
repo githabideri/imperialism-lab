@@ -54,7 +54,11 @@ def call(path, body=None):
 
 
 def boot(sessions, env_extra=None):
-    env = dict(os.environ)
+# the test owns its fixture: never inherit the production env
+    # (IMPERIALISM_* carries the production game, e.g. a
+    # restore-on-restart checkpoint) - 2026-11-25 battery leak
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("IMPERIALISM_")}
     env.update({
         "IMPERIALISM_RETAIL_DIR": RETAIL,
         "IMPERIALISM_BIND": f"127.0.0.1:{PORT}",

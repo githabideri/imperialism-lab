@@ -52,7 +52,11 @@ def call(path, token, body=None):
 
 
 def boot(token, sessions, extra=None):
-    env = dict(os.environ)
+# the test owns its fixture: never inherit the production env
+    # (IMPERIALISM_* carries the production game, e.g. a
+    # restore-on-restart checkpoint) - 2026-11-25 battery leak
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("IMPERIALISM_")}
     env.update({
         "IMPERIALISM_RETAIL_DIR": RETAIL,
         "IMPERIALISM_BIND": f"127.0.0.1:{PORT}",
@@ -175,12 +179,12 @@ def main():
     token_a = f"slA-{int(time.time())}"
     token_b = f"slB-{int(time.time())}"
     gw_a = boot(token_a, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/lib/imperialism-lab-checkpoints-test"})
+                               "/var/tmp/imperialism-lab-checkpoints-test"})
     atexit.register(gw_a.terminate)
     try:
         wait_ready(token_a, gw_a)
         print(f"leg A: test instance up (sessions=1, "
-              f"checkpoint dir /var/lib/imperialism-lab-checkpoints-test)")
+              f"checkpoint dir /var/tmp/imperialism-lab-checkpoints-test)")
 
         # C) save with the capital pending must be refused, changing nothing
         st0, _ = call("/v1/games/local/state", token=token_a)
@@ -237,7 +241,7 @@ def main():
         gw_a.wait(timeout=15)
 
         gw_b = boot(token_b, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                                   "/var/lib/imperialism-lab-checkpoints-test"})
+                                   "/var/tmp/imperialism-lab-checkpoints-test"})
         atexit.register(gw_b.terminate)
         try:
             wait_ready(token_b, gw_b)
@@ -263,7 +267,7 @@ def main():
     # --- leg D: production-shaped instance + invalid names --------------
     token_d = f"slD-{int(time.time())}"
     gw_d = boot(token_d, "0", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/lib/imperialism-lab-checkpoints-test"})
+                               "/var/tmp/imperialism-lab-checkpoints-test"})
     atexit.register(gw_d.terminate)
     try:
         wait_ready(token_d, gw_d)
@@ -283,7 +287,7 @@ def main():
     # 422s (missing file / traversal) on a sessions-enabled instance:
     token_e = f"slE-{int(time.time())}"
     gw_e = boot(token_e, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/lib/imperialism-lab-checkpoints-test"})
+                               "/var/tmp/imperialism-lab-checkpoints-test"})
     try:
         wait_ready(token_e, gw_e)
         st0, _ = call("/v1/games/local/state", token=token_e)

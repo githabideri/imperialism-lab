@@ -203,7 +203,7 @@ def naming_event_count():
 def main():
     proc = subprocess.Popen(
         ["/srv/imperialism-lab/gateway/target/release/imperialism-lab-gateway"],
-        env={**os.environ,
+        env={**{k: v for k, v in os.environ.items() if not k.startswith("IMPERIALISM_")},
              "IMPERIALISM_RETAIL_DIR": "/srv/imperialism/retail",
              "IMPERIALISM_BIND": f"127.0.0.1:{PORT}",
              "IMPERIALISM_LAB_TOKEN": "t",

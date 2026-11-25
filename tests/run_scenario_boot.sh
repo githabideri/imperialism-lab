@@ -6,6 +6,8 @@
 # Ports: 8598 (test-only; never 8587). Two passes are NOT compared by digest:
 # the assertion is boot success per id, deterministic by construction.
 set -uo pipefail
+# the test owns its fixture: never inherit the production env family
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 DIR=$(cd "$(dirname "$0")/.." && pwd)
 PORT=8598
 BIN="$DIR/gateway/target/debug/imperialism-lab-gateway"
@@ -28,8 +30,10 @@ for id in $EXISTS; do
   if python3 - "$id" "$PORT" "$BIN" "$TOKEN" <<'EOF'
 import http.client, json, os, subprocess, sys, time, atexit
 sid, port, binpath, token = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-env = dict(os.environ, IMPERIALISM_LAB_TOKEN=token,
-           IMPERIALISM_MODE="scenario", IMPERIALISM_SCENARIO_ID=sid,
+env = {k: v for k, v in os.environ.items()
+       if not k.startswith("IMPERIALISM_")}
+env.update(IMPERIALISM_LAB_TOKEN=token, IMPERIALISM_MODE="scenario",
+           IMPERIALISM_SCENARIO_ID=sid,
            IMPERIALISM_BIND=f"127.0.0.1:{port}",
            IMPERIALISM_RETAIL_DIR="/srv/imperialism/retail",
            IMPERIALISM_SEED="7")
@@ -69,8 +73,10 @@ for id in $ABSENT; do
   if python3 - "$id" "$PORT" "$BIN" "$TOKEN" <<'EOF'
 import http.client, os, subprocess, sys, time, atexit
 sid, port, binpath, token = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-env = dict(os.environ, IMPERIALISM_LAB_TOKEN=token,
-           IMPERIALISM_MODE="scenario", IMPERIALISM_SCENARIO_ID=sid,
+env = {k: v for k, v in os.environ.items()
+       if not k.startswith("IMPERIALISM_")}
+env.update(IMPERIALISM_LAB_TOKEN=token, IMPERIALISM_MODE="scenario",
+           IMPERIALISM_SCENARIO_ID=sid,
            IMPERIALISM_BIND=f"127.0.0.1:{port}",
            IMPERIALISM_RETAIL_DIR="/srv/imperialism/retail",
            IMPERIALISM_SEED="7")

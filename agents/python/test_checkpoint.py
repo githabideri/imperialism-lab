@@ -183,16 +183,18 @@ def state_digest():
 
 
 def boot():
-    env = {**os.environ,
-           "IMPERIALISM_RETAIL_DIR": "/srv/imperialism/retail",
-           "IMPERIALISM_BIND": BASE.replace("http://", ""),
-           "IMPERIALISM_LAB_TOKEN": TOKEN,
-           "IMPERIALISM_MODE": "random",
-           "IMPERIALISM_NATION": "2",
-           "IMPERIALISM_DIFFICULTY": "normal",
-           "IMPERIALISM_RANDOM_SEED": "42",
-           "IMPERIALISM_RANDOM_CLOCK": "0",
-           "IMPERIALISM_SEED": "42"}
+    # sanitize: the test owns its fixture (2026-11-25)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("IMPERIALISM_")}
+    env["IMPERIALISM_RETAIL_DIR"] = "/srv/imperialism/retail"
+    env["IMPERIALISM_BIND"] = BASE.replace("http://", "")
+    env["IMPERIALISM_LAB_TOKEN"] = TOKEN
+    env["IMPERIALISM_MODE"] = "random"
+    env["IMPERIALISM_NATION"] = "2"
+    env["IMPERIALISM_DIFFICULTY"] = "normal"
+    env["IMPERIALISM_RANDOM_SEED"] = "42"
+    env["IMPERIALISM_RANDOM_CLOCK"] = "0"
+    env["IMPERIALISM_SEED"] = "42"
     if MODE == "runC":
         env["IMPERIALISM_CHECKPOINT"] = CKPT_FILE
     bin = os.environ.get("IMPERIALISM_LAB_BIN",

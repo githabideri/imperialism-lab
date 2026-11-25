@@ -4,6 +4,8 @@
 # production instance's 403.
 set -u
 cd "$(dirname "$0")/.."
+# the test owns its fixture: never inherit the production env family
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for port in 8598; do
   pid=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1

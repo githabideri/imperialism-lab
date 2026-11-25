@@ -4,11 +4,13 @@
 # production 403, invalid-name 422s.
 set -u
 cd "$(dirname "$0")/.."
+# the test owns its fixture: never inherit the production env family
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for port in 8599 8600; do
   pid=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1
 done
-rm -rf /var/lib/imperialism-lab-checkpoints-test
+rm -rf /var/tmp/imperialism-lab-checkpoints-test
 OUT_saveload=$(mktemp /tmp/saveload.out.XXXXXX) || exit 1
 trap 'rm -f "$OUT_saveload"' EXIT
 timeout 1800 python3 agents/python/test_save_load.py 8599 > "$OUT_saveload" 2>&1

@@ -3,6 +3,8 @@
 # exercises health, auth, observation, a capital-site command and a turn walk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# the test owns its fixture: never inherit the production env family
+for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 
 export IMPERIALISM_RETAIL_DIR="${IMPERIALISM_RETAIL_DIR:-/srv/imperialism/retail}"
 # Test-only bind: never the production port (8587) — the service owns it.
@@ -14,12 +16,13 @@ export IMPERIALISM_LAB_TOKEN="${IMPERIALISM_LAB_TOKEN:-smoke-test-token}"
 export IMPERIALISM_SEED="${IMPERIALISM_SEED:-42}"
 BASE="http://${IMPERIALISM_BIND}"
 
+LOG=$(mktemp /tmp/imp-smoke.XXXXXX) || exit 1
 BIN="${BIN:-gateway/target/release/imperialism-lab-gateway}"
 [ -x "$BIN" ] || { echo "build first: cargo build --release (workspace root)"; exit 1; }
 
-"$BIN" > /tmp/imperialism-lab-smoke.log 2>&1 &
+"$BIN" > "$LOG" 2>&1 &
 GWPID=$!
-trap 'kill $GWPID 2>/dev/null || true' EXIT
+trap 'kill $GWPID 2>/dev/null || true; rm -f "$LOG"' EXIT
 for i in $(seq 1 50); do
   curl -sf "$BASE/v1/health" > /dev/null 2>&1 && break
   sleep 0.2
