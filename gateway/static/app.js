@@ -196,7 +196,7 @@ function renderTurn(obs) {
   const t = obs.turn;
   $("turninfo").innerHTML = [
     ["turn", t.economic_turn],
-    ["year", t.diplomacy_year_term_raw],
+    ["season", (t.season ?? "") + " " + (t.year ?? "")],
     ["difficulty", t.difficulty],
     ["nation", t.active_nation_name + " (" + t.active_nation + ")"],
     ["revision", obs.revision],

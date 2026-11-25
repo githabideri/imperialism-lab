@@ -1,0 +1,978 @@
+{
+  "schema_version": 1,
+  "created": "2026-11-25",
+  "status_note": "All tasks are proposed work; current private implementation must be reconciled by B01. Dependencies are technical, not user-approval requirements.",
+  "tasks": [
+    {
+      "id": "B01",
+      "phase": "P0",
+      "title": "Record the actual build and asset baseline",
+      "depends_on": [],
+      "acceptance": "Record lab revision, upstream pin, patch hashes, asset manifest, build profile, game mode, nation, difficulty, turn and checkpoint version. Distinguish UI state revision from software revision.",
+      "agent_verification": "Reproduce candidate build from recorded inputs and name exact fixture; existing reported tests rerun only as required by changed paths.",
+      "evidence_sources": [
+        "Local reports",
+        "U01",
+        "U02",
+        "U15"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B02",
+      "phase": "P0",
+      "title": "Isolate development and preserve the player game",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Candidate/test instance and reviewed release state remain separate. Snapshot current game before necessary changes; refresh does not reset it. Recovery behavior is visible.",
+      "agent_verification": "Restore test fixture twice; verify production state is unchanged by test setup. Do not introduce automatic recovery without a defined policy.",
+      "evidence_sources": [
+        "Local checkpoint v2 report",
+        "Manual pp2,17"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B03",
+      "phase": "P0",
+      "title": "Audit player action catalogs and legality",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Apply original-facing phase, authority, availability and capability rules before generic affordability. Reject Developer recruitment and locked hull no-ops. Reclassify former Developer test.",
+      "agent_verification": "Allowed specialist order succeeds when unlocked; Developer and unavailable specialists reject without mutation; review all enum-generated rows for analogous missing gates.",
+      "evidence_sources": [
+        "Manual pp23,28,55-57",
+        "U06",
+        "U07"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B04",
+      "phase": "P0",
+      "title": "Correct nation, calendar and revision presentation",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Trace year1914 and snull to actual fields. Use intended display calendar if mapping defect confirmed. Show nation and build identity without raw internal placeholders.",
+      "agent_verification": "Compare response and browser against pinned frontend calendar on random and scenario fixtures; no simulation date change for presentation-only fixes.",
+      "evidence_sources": [
+        "Screenshot",
+        "U08",
+        "U09",
+        "Manual p11"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B05",
+      "phase": "P0",
+      "title": "Resolve construction labels and effects",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Trace retail labels/resource IDs and command dispatch. Record evidence for depot, fort and port costs/effects; remove unsupported claim that swapped names are proven retail quirks.",
+      "agent_verification": "Test each available choice by actual work/result. If unresolved, block affected player action with a precise known issue; do not silently remap or charge a guessed price.",
+      "evidence_sources": [
+        "Manual pp24-26,45,94-96",
+        "Local construction report"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B06",
+      "phase": "P0",
+      "title": "Audit gameplay assets and GameData initialization",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Inventory names, help, newspaper IDs/text, scenarios and images. Initialize the player session with required catalogs; distinguish absent data from a cosmetic missing asset.",
+      "agent_verification": "Observe at least one real news item and capability announcement using actual assets; checkpoint continuation uses the same content identity.",
+      "evidence_sources": [
+        "U15",
+        "Local GameData report",
+        "Manual pp7-10,88"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "B07",
+      "phase": "P0",
+      "title": "Maintain evidence and status by player workflow",
+      "depends_on": [
+        "B01"
+      ],
+      "acceptance": "Store requirements, source confidence, current failures, target version, next task and owner in repo. Report core/API/browser/agent/human status separately.",
+      "agent_verification": "Fresh agent can locate next task, exact fixture and failure without chat history; all reported completed workflows have evidence links.",
+      "evidence_sources": [
+        "This roadmap"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M01",
+      "phase": "P1",
+      "title": "Expose a coherent player observation snapshot",
+      "depends_on": [
+        "B03",
+        "B04"
+      ],
+      "acceptance": "Provide player identity, calendar, visible map/tile data, selection context and legal actions at one state revision. Keep hidden information out of player API.",
+      "agent_verification": "Repeated reads and alternate polling rates leave state and RNG unchanged; snapshot fields are internally consistent.",
+      "evidence_sources": [
+        "U03",
+        "U08",
+        "U14",
+        "U18"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M02",
+      "phase": "P1",
+      "title": "Render a readable local terrain map",
+      "depends_on": [
+        "M01"
+      ],
+      "acceptance": "Implement core six-neighbor topology, rivers/coasts, terrain, borders and distinct visible markers. Projection and picking agree across rows and edges.",
+      "agent_verification": "Check alternating rows, seams, bounded scenarios, scaled canvas and selected tile IDs against core geometry. Inspect at1366x768 and1920x1080.",
+      "evidence_sources": [
+        "U12",
+        "U13",
+        "Manual pp18-21"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M03",
+      "phase": "P1",
+      "title": "Add game setup, navigation and nation orientation",
+      "depends_on": [
+        "M02"
+      ],
+      "acceptance": "Provide browser new-game setup for supported random/scenario mode, named scenario or map seed, nation and difficulty; display the chosen configuration. Center on selected nation before action; show labels and legend, pan/zoom, minimap viewport and go-to-capital. Ownership tint must preserve inspectable terrain.",
+      "agent_verification": "Chosen mode/scenario/nation/difficulty are the actual created session inputs; existing player game preserved. Browser finds own territory without trial clicks; pan/zoom retains correct hit-testing and selected tile; capital can be found again.",
+      "evidence_sources": [
+        "Manual pp3,18-21",
+        "U13"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M04",
+      "phase": "P1",
+      "title": "Add tile inspection and visible-resource provenance",
+      "depends_on": [
+        "M02",
+        "M03"
+      ],
+      "acceptance": "Inspect terrain, owner/province, visible resources, development and known structures. Indicate unknown minerals honestly; show candidate collection footprint and underlying capital terrain.",
+      "agent_verification": "Hidden-mineral and under-capital fixtures; API and tooltip match player visibility; inspect/cancel never issues an order.",
+      "evidence_sources": [
+        "U14",
+        "Manual pp19,24-28,45",
+        "EXT-04"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M05",
+      "phase": "P1",
+      "title": "Expose capital validation and site report",
+      "depends_on": [
+        "M01",
+        "M04"
+      ],
+      "acceptance": "Reuse capital validator/report and show per-resource yields, total food, healthy support, validity and reasons. Mark forecast assumptions and compare sites without committing.",
+      "agent_verification": "Two different legal candidates, illegal ownership/terrain/water examples; previews do not mutate. Compare predicted footprint/yields against patched placement. Compare identical local quantities; later warehouse delivery and consumption are separate checks.",
+      "evidence_sources": [
+        "U03",
+        "U04",
+        "U05",
+        "Manual p18"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M06",
+      "phase": "P1",
+      "title": "Confirm placement and display the result",
+      "depends_on": [
+        "M05"
+      ],
+      "acceptance": "Explicit confirm/cancel, revision-safe command, selected site identity and post-placement capital marker/sidebar. Capital starts with actual core infrastructure.",
+      "agent_verification": "Cancel leaves state/RNG unchanged; repeated confirmation cannot create a second capital; actual result and selected tile agree.",
+      "evidence_sources": [
+        "Manual pp18,45",
+        "U04",
+        "Local patch0002 report"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M07",
+      "phase": "P1",
+      "title": "Replace machine controls with player navigation",
+      "depends_on": [
+        "M01",
+        "M03",
+        "B06"
+      ],
+      "acceptance": "Player task labels, appropriate map/city views and readable reports. Raw phase IDs and primitive command names live in optional diagnostics.",
+      "agent_verification": "No required raw advance or undocumented stop command in the opening; meaningful choices retain context.",
+      "evidence_sources": [
+        "U16",
+        "Manual pp7-12"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M08",
+      "phase": "P1",
+      "title": "Provide browser save, load and test-start recovery",
+      "depends_on": [
+        "B02",
+        "M07"
+      ],
+      "acceptance": "Save/load exact v2 at allowed boundary through browser; explain unavailable saves and preserve pending choices. Offer prepared test start without SSH/env editing. Pre-capital reset uses deterministic session setup; preserve the existing no-pending PlayerOrders checkpoint restriction.",
+      "agent_verification": "Browser save/load matches state and later continuation; wrong version/build errors are explicit; restoring a test instance does not reset production.",
+      "evidence_sources": [
+        "Local checkpoint v2 report",
+        "Manual pp2,17"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "M09",
+      "phase": "P1",
+      "title": "Rehearse and document the complete opening",
+      "depends_on": [
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "acceptance": "Agent completes the exact candidate browser workflow and records a readiness receipt. Only then offer H1.",
+      "agent_verification": "Initial/candidate/placed views, two-site comparison, invalid choice, cancel, confirmation, re-location and recovery using visible controls.",
+      "evidence_sources": [
+        "H1 test card",
+        "Screenshot"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E01",
+      "phase": "P2",
+      "title": "Expose warehouse, reservations and resource sources",
+      "depends_on": [
+        "M01"
+      ],
+      "acceptance": "Show stock, allocated/reserved, pending and actual deltas with explicit units/horizons. Identify source tiles/provinces for collected resources.",
+      "agent_verification": "Reconcile before/after stocks on a controlled turn, including a resource hidden beneath the capital marker.",
+      "evidence_sources": [
+        "Manual pp44-52",
+        "U17"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E02",
+      "phase": "P2",
+      "title": "Implement industrial construction and expansion",
+      "depends_on": [
+        "E01",
+        "B03"
+      ],
+      "acceptance": "Normal player can see unbuilt sites, recipes, construction/expansion costs and resulting capacity; build/cancel through proper core rules.",
+      "agent_verification": "Construct an initially missing mill and observe capacity; affordability and cancellation match resource changes.",
+      "evidence_sources": [
+        "Manual pp57-59"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E03",
+      "phase": "P2",
+      "title": "Implement comprehensible production orders",
+      "depends_on": [
+        "E01",
+        "E02"
+      ],
+      "acceptance": "Show inputs/output, labor, capacity and binding constraint; adjust/revise orders with correct reservation and timing semantics.",
+      "agent_verification": "Produce an actual item; resolve distinct capacity/input/labor shortages; rejected orders do not silently persist.",
+      "evidence_sources": [
+        "Manual pp51-52,59-60",
+        "U07"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E04",
+      "phase": "P2",
+      "title": "Expose workforce bands and labor accounting",
+      "depends_on": [
+        "E01"
+      ],
+      "acceptance": "Show population by skill, healthy/available labor, committed labor and queued changes. Do not reduce distinct quantities to a single workforce total.",
+      "agent_verification": "Compare typed population observations to training/production screens before and after a completed turn.",
+      "evidence_sources": [
+        "U10",
+        "U11",
+        "Manual pp52-55"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E05",
+      "phase": "P2",
+      "title": "Present food supply, reserves and health forecast",
+      "depends_on": [
+        "E01",
+        "E04"
+      ],
+      "acceptance": "Use core forecast with documented inputs; distinguish preferred food, canned reserves, substitution, starvation, transport and uncertain imports.",
+      "agent_verification": "Controlled adequate/diet-shortage/no-food cases reconcile forecast and actual; no false guaranteed delivery from an unaccepted trade.",
+      "evidence_sources": [
+        "U10",
+        "Manual pp53-54"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E06",
+      "phase": "P2",
+      "title": "Implement training and migration with outcomes",
+      "depends_on": [
+        "E03",
+        "E04",
+        "E05"
+      ],
+      "acceptance": "Display costs, temporary labor loss, skill changes, migration inputs/limits and food consequences. Show resulting population changes.",
+      "agent_verification": "Legal training increases the expected skill band after real turns; migration changes population and food needs; insufficient labor explained.",
+      "evidence_sources": [
+        "Manual pp53-55,103-105",
+        "U11"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E07",
+      "phase": "P2",
+      "title": "Implement legal specialist recruitment and disbanding",
+      "depends_on": [
+        "B03",
+        "E04",
+        "E06"
+      ],
+      "acceptance": "Show only legal available University types, costs, expert-worker opportunity cost, appearance location and lawful disband result.",
+      "agent_verification": "Recruit Miner/Engineer or another unlocked type from a normal game; Developer and technology-locked types rejected; locate new unit.",
+      "evidence_sources": [
+        "Manual pp23,28,55",
+        "U06"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E08",
+      "phase": "P2",
+      "title": "Complete civilian work and cancellation controls",
+      "depends_on": [
+        "M04",
+        "E07"
+      ],
+      "acceptance": "Movement, prospecting, resource improvement and eligible idle/cancel modes are explicit; preview effects and explain illegal actions.",
+      "agent_verification": "Discovery does not leak earlier; improvement changes yield; move mode cannot execute another class; cancellation follows verified core refunds.",
+      "evidence_sources": [
+        "Manual pp21-31,93-97"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E09",
+      "phase": "P2",
+      "title": "Complete browser engineer construction",
+      "depends_on": [
+        "B05",
+        "E08"
+      ],
+      "acceptance": "Choose an engineer and legal depot/rail/port/fort action by actual effect; show cost, duration, progress and completion on map.",
+      "agent_verification": "Normal-game expansion creates useful infrastructure; confirm costs and completion; retain no-naming regression; no CLI dependency.",
+      "evidence_sources": [
+        "Manual pp24-26,45",
+        "Local port-cycle report"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E10",
+      "phase": "P2",
+      "title": "Implement transport allocation and capacity",
+      "depends_on": [
+        "E01",
+        "M04"
+      ],
+      "acceptance": "Show connected availability, capacity, per-commodity allocation and demand. Explain disconnected sources and distinguish merchant cargo.",
+      "agent_verification": "Changing capacity/allocation changes deliveries; disconnected source yields no falsely promised arrival; constraints visible.",
+      "evidence_sources": [
+        "Manual pp44-49,60,101-102",
+        "U17"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E11",
+      "phase": "P2",
+      "title": "Explain the entire collection-to-use chain",
+      "depends_on": [
+        "E03",
+        "E05",
+        "E09",
+        "E10"
+      ],
+      "acceptance": "Link a developed/connected site to transport, stock, workforce food or industrial output; show capital/port/depot/provincial roles.",
+      "agent_verification": "A completed improvement changes actual collection/delivery/use on a named normal fixture, not only map flags.",
+      "evidence_sources": [
+        "Manual pp44-50",
+        "EXT-04",
+        "EXT-09"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E17",
+      "phase": "P2",
+      "title": "Expose early trading diplomacy",
+      "depends_on": [
+        "M04",
+        "E01",
+        "B03"
+      ],
+      "acceptance": "Inspect minor exports and known relationships/trading position; establish eligible trade consulate and set eligible subsidy with visible costs and constraints. Keep deeper commitments for P3.",
+      "agent_verification": "Rehearse a real trading relationship action and its effect on the subsequent trade opportunity; preserve pending decisions and player-visible information.",
+      "evidence_sources": [
+        "Manual pp62-66,72,75,112",
+        "EXT-03",
+        "EXT-10"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E12",
+      "phase": "P2",
+      "title": "Implement trade plans and merchant capacity",
+      "depends_on": [
+        "E01",
+        "E03",
+        "B03",
+        "E17"
+      ],
+      "acceptance": "Bid and offer goods with quantity, pricing rules, stocks, cargo and access context. Include legal merchant ship production.",
+      "agent_verification": "Trader construction changes cargo capacity; bids/offers persist correctly; no invented deal from merely submitting a bid.",
+      "evidence_sources": [
+        "Manual pp57,61-66,105-107"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E13",
+      "phase": "P2",
+      "title": "Implement live trade offer decisions",
+      "depends_on": [
+        "E12",
+        "M07"
+      ],
+      "acceptance": "Show counterpart, item, price, quantity, cash, cargo and warehouse/industry context; accept/decline/partial/no-more where legal.",
+      "agent_verification": "Accept and reject real offers; partial acceptance and cargo/cash bounds verified; viewing context preserves pending offer.",
+      "evidence_sources": [
+        "Manual pp67-69",
+        "EXT-10"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E14",
+      "phase": "P2",
+      "title": "Implement the Deal Book and turn accounting",
+      "depends_on": [
+        "E13"
+      ],
+      "acceptance": "Summarize completed and missed trades with reason; distinguish that report from live offer controls and from domestic transport.",
+      "agent_verification": "Transactions, treasury, cargo and warehouse deltas reconcile; report can be reopened without replaying trades.",
+      "evidence_sources": [
+        "Manual pp69-70"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E15",
+      "phase": "P2",
+      "title": "Complete early turn events and technology decisions",
+      "depends_on": [
+        "B06",
+        "M07",
+        "E13"
+      ],
+      "acceptance": "End Turn runs full order completion; display news and encountered choices; early technology purchase/unlock has context, no silent defaults.",
+      "agent_verification": "Known work progresses, report content exists, pending decisions stop correctly, duplicate End Turn is harmless.",
+      "evidence_sources": [
+        "U08",
+        "U16",
+        "Manual pp7-12,88-90"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "E16",
+      "phase": "P2",
+      "title": "Prove a sustained normal economic opening",
+      "depends_on": [
+        "E06",
+        "E07",
+        "E08",
+        "E11",
+        "E14",
+        "E15",
+        "M09"
+      ],
+      "acceptance": "Agent demonstrates a viable 10-20-turn opening and browser rehearsal with real choices; prepare H2 fixture and evidence.",
+      "agent_verification": "No debug resource injection; produce/train/recruit/build/transport/trade outcomes; food and accounting explained; checkpoint continuation.",
+      "evidence_sources": [
+        "H2 test card",
+        "Manual pp93-110"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D01",
+      "phase": "P3",
+      "title": "Expose world relations and diplomatic context",
+      "depends_on": [
+        "M04",
+        "E15",
+        "E17"
+      ],
+      "acceptance": "Identify major/minor nations, province control, relations, agreements and visible economic information; retain inspection during offers.",
+      "agent_verification": "World-state view agrees with player-visible facts and does not leak hidden stocks/intentions.",
+      "evidence_sources": [
+        "Manual pp13-15,71-73",
+        "EXT-10"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D02",
+      "phase": "P3",
+      "title": "Implement diplomatic policies and proposals",
+      "depends_on": [
+        "D01",
+        "E14"
+      ],
+      "acceptance": "Show available consulates/embassies, subsidies/aid, treaties/war/peace with current costs and consequences; enforce target-version eligibility.",
+      "agent_verification": "At least one legal policy produces a measured relation/access result; invalid Great-Power empire invitation rejected if target errata applies.",
+      "evidence_sources": [
+        "Manual pp73-79",
+        "EXT-10"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D03",
+      "phase": "P3",
+      "title": "Implement incoming diplomacy choices",
+      "depends_on": [
+        "D01",
+        "D02",
+        "M07"
+      ],
+      "acceptance": "Display offer terms and commitments; accept or refuse while relevant relations/map remain inspectable. Preserve existing pending offer.",
+      "agent_verification": "Acceptance/refusal cause correct observable status; no stop walker decides for human.",
+      "evidence_sources": [
+        "Manual pp80-81",
+        "EXT-10"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D04",
+      "phase": "P3",
+      "title": "Complete technology investment and history",
+      "depends_on": [
+        "E15",
+        "E03"
+      ],
+      "acceptance": "Show offered/owned/queued technologies, cost, effect, timing and cancellation rules; capabilities and labels update coherently.",
+      "agent_verification": "Investment changes actual capability at intended boundary; cancellation before commitment restores correct state.",
+      "evidence_sources": [
+        "Manual pp88-90"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D05",
+      "phase": "P3",
+      "title": "Explain provincial town development",
+      "depends_on": [
+        "E11",
+        "D04"
+      ],
+      "acceptance": "Show town production/capacity, connection, contributing province resources and observed development; label unverified future timing.",
+      "agent_verification": "Measure town output changes on a longer legitimate replay; distinguish provincial from direct capital collection.",
+      "evidence_sources": [
+        "Manual pp16,44-49",
+        "EXT-09"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D06",
+      "phase": "P3",
+      "title": "Implement Developer reward and overseas work",
+      "depends_on": [
+        "D02",
+        "D05",
+        "E08"
+      ],
+      "acceptance": "Developer arrives through verified diplomatic mechanism, observes uniqueness and permission rules, and purchases/develops eligible land.",
+      "agent_verification": "Observe lawful reward and a completed overseas resource benefit; forbidden University recruit remains rejected.",
+      "evidence_sources": [
+        "Manual pp28-31,73-79"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D07",
+      "phase": "P3",
+      "title": "Prove an international development sequence",
+      "depends_on": [
+        "D03",
+        "D04",
+        "D05",
+        "D06",
+        "E16"
+      ],
+      "acceptance": "Prepare H3 with meaningful diplomatic alternatives and known world threats; include normal random and historical integration evidence. If a real event requires unsupported military control, defer H3 until the necessary P4 work is complete.",
+      "agent_verification": "Policy/offer/investment/overseas outcomes measured; no implied guaranteed treaty acceptance.",
+      "evidence_sources": [
+        "H3 test card",
+        "EXT-03",
+        "EXT-06"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "D08",
+      "phase": "P3",
+      "title": "Resolve capability timing and observation determinism",
+      "depends_on": [
+        "D04",
+        "M01"
+      ],
+      "acceptance": "Trace first divergence for advanced hull types using identical initial runtime state and command/event sequence. Classify cause before closing.",
+      "agent_verification": "Repeated polls/preview frequency do not affect unlock timing or simulation; record hashes at comparable boundaries.",
+      "evidence_sources": [
+        "Local advanced-slot report",
+        "U08"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W01",
+      "phase": "P4",
+      "title": "Make military recruitment legally reachable",
+      "depends_on": [
+        "E16",
+        "D04"
+      ],
+      "acceptance": "Display and resolve true economy prerequisites, recruit actual regiments and expose workforce/material effects. Militia refresh is separate.",
+      "agent_verification": "Normal campaign produces a commanded unit through accepted recruitment, not seasonal auto-spawn.",
+      "evidence_sources": [
+        "Manual pp32-37,55-56"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W02",
+      "phase": "P4",
+      "title": "Implement land-force organization and orders",
+      "depends_on": [
+        "W01",
+        "M04",
+        "D01"
+      ],
+      "acceptance": "Select province forces, inspect garrison/mobile types, readiness, upgrades and legal move/attack routes; revise allowed orders.",
+      "agent_verification": "Move/attack/upgrade actual units; immobile militia and invalid targets handled; resulting locations and costs visible.",
+      "evidence_sources": [
+        "Manual pp32-37,97-99"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W03",
+      "phase": "P4",
+      "title": "Implement warship building and fleet organization",
+      "depends_on": [
+        "E12",
+        "D04",
+        "W01"
+      ],
+      "acceptance": "Expose actual unlocked hulls, build costs, ships/admirals/fleets and ports; NoShip remains unorderable.",
+      "agent_verification": "Build actual warship, locate and assign it; merchant cargo remains correctly separate from map warships.",
+      "evidence_sources": [
+        "Manual pp38-43,57"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W04",
+      "phase": "P4",
+      "title": "Implement naval missions and economic effects",
+      "depends_on": [
+        "W03",
+        "D01"
+      ],
+      "acceptance": "Sea-zone navigation, legal missions/aggression, escort/blockade/interception/repair context where supported by target rules.",
+      "agent_verification": "A real mission changes appropriate report, port connection, shipping or battle state; illegal orders reject.",
+      "evidence_sources": [
+        "Manual pp38-43,45,66-67,99-100"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W05",
+      "phase": "P4",
+      "title": "Expose battle choices and strategic results",
+      "depends_on": [
+        "W02",
+        "W04",
+        "M07"
+      ],
+      "acceptance": "Name and expose a verified strategic resolution mode as explicit player choice; distinguish this from tactical delegation to the Defence Minister. Tactical limitation disclosed until C01.",
+      "agent_verification": "No hidden auto-resolve; meaningful losses/control effects reported; return to playable orders.",
+      "evidence_sources": [
+        "Manual pp82-87",
+        "U16"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W06",
+      "phase": "P4",
+      "title": "Explain loss of territory and supply",
+      "depends_on": [
+        "W05",
+        "E11"
+      ],
+      "acceptance": "Show occupation, lost connections, civilian losses/attrition and disruption according to core rules; refresh dependent economy views.",
+      "agent_verification": "Combat-caused disconnection reconciles delivered resources and subsequent forecast; results do not stay stale.",
+      "evidence_sources": [
+        "Manual pp14,23,34-37,45"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "W07",
+      "phase": "P4",
+      "title": "Rehearse a compact strategic conflict",
+      "depends_on": [
+        "W06",
+        "D07",
+        "D08"
+      ],
+      "acceptance": "Prepare H4 and browser evidence for preparation, conflict and consequences with declared battle scope.",
+      "agent_verification": "Authentic scenario/checkpoint and normal-game recruitment reachability; no CLI gap in required commands.",
+      "evidence_sources": [
+        "H4 test card"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C01",
+      "phase": "P5",
+      "title": "Implement manual tactical battle control",
+      "depends_on": [
+        "W05",
+        "W07"
+      ],
+      "acceptance": "Present deployment, initiative, move/fire limits, targeting/range, End Move/opportunity fire, health/morale, General rally, engineer tunnel/breach, retreat, delegated control and surrender outcomes. Do not invent a player surrender command.",
+      "agent_verification": "Browser finishes manual battle; forbidden moves and end/retreat paths do not corrupt campaign continuation.",
+      "evidence_sources": [
+        "Manual pp82-87",
+        "U16"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C02",
+      "phase": "P5",
+      "title": "Implement Council and campaign end states",
+      "depends_on": [
+        "D07",
+        "W07"
+      ],
+      "acceptance": "Show goals, voting/control information, victory/defeat/time-limit result and a final review path.",
+      "agent_verification": "Targeted terminal fixtures and at least one legitimate campaign progression toward end conditions; failures labeled accurately.",
+      "evidence_sources": [
+        "Manual pp13-15",
+        "U16"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C03",
+      "phase": "P5",
+      "title": "Harden save compatibility and recovery",
+      "depends_on": [
+        "M08",
+        "D08",
+        "W06"
+      ],
+      "acceptance": "Build/asset/schema compatibility explicit; v2 exact continuation; v1 legacy warning; atomic writes and recoverable failure behavior.",
+      "agent_verification": "Interrupted write/invalid file/version mismatch; restored future regions and other identities match; no silent reset.",
+      "evidence_sources": [
+        "Local checkpoint v2 report",
+        "Manual pp2,17"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C04",
+      "phase": "P5",
+      "title": "Run representative campaign integration",
+      "depends_on": [
+        "C01",
+        "C02",
+        "C03"
+      ],
+      "acceptance": "Sustained play covers varied random seeds/nations and historical game, late technologies, longer transport, ownership changes and return from save.",
+      "agent_verification": "Replayable command/stop logs; normal vs synthetic coverage labeled; actual end states exercised without calling one seed universal proof.",
+      "evidence_sources": [
+        "Manual pp91-92",
+        "U02"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C05",
+      "phase": "P5",
+      "title": "Finish coherent visual and interaction quality",
+      "depends_on": [
+        "C01",
+        "M02",
+        "E16",
+        "D07"
+      ],
+      "acceptance": "Consistent icons/labels, navigation, readable reports and keyboard use. Original assets where available; no readability blockers deferred to polish.",
+      "agent_verification": "Review all major views at declared desktop sizes and browser zoom; information reachable without color alone or hidden hover-only controls.",
+      "evidence_sources": [
+        "Screenshot",
+        "Manual pp18-21",
+        "U15"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "C06",
+      "phase": "P5",
+      "title": "Offer the campaign review and release candidate",
+      "depends_on": [
+        "C04",
+        "C05"
+      ],
+      "acceptance": "H5 candidate is stable, recoverable and documented; user can play without agent translation. Publish scope and known material limits.",
+      "agent_verification": "Agent browser rehearsal, full receipt, no unsupported mandatory stop; preserve reviewed build and player state.",
+      "evidence_sources": [
+        "H5 test card"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "A01",
+      "phase": "P6",
+      "title": "Document stable player API parity",
+      "depends_on": [
+        "C06",
+        "M01"
+      ],
+      "acceptance": "Browser and agent see the same legal information and actions; diagnostics separated; schemas include timing, errors and version.",
+      "agent_verification": "Parity fixtures verify hidden data and action restrictions across clients.",
+      "evidence_sources": [
+        "U18",
+        "This roadmap"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    },
+    {
+      "id": "A02",
+      "phase": "P6",
+      "title": "Create reproducible agent experiments",
+      "depends_on": [
+        "A01",
+        "C03"
+      ],
+      "acceptance": "Fixed complete runtime state, assets and command traces; baseline policies, objectives and varied scenario sets; observation frequency invariant.",
+      "agent_verification": "Repeat runs/restore continuations match, with documented environment and meaningful strategic outcomes.",
+      "evidence_sources": [
+        "U02",
+        "Local checkpoint v2 report"
+      ],
+      "owner": "local-agent",
+      "status": "planned"
+    }
+  ]
+}

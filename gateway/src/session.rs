@@ -110,6 +110,9 @@ pub fn provinces(&self) -> Value {
 pub fn city_orders(&self) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     let nation = self.human_nation;
+    // One shared snapshot for the ship-slot and university gates: both
+    // read capability tables that only exist in the serialized state.
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
     let mut rows: Vec<Value> = Vec::new();
     for name in crate::commands::ALL_ORDER_NAMES {
         let Some(id) = crate::commands::city_order_ref(name) else {
@@ -120,9 +123,19 @@ pub fn city_orders(&self) -> Value {
         // ship type is unlocked into them; present those as locked so the
         // UI/agents do not treat a no-op order slot as available.
         let (limit, constraint) = if name.starts_with("ship:") {
-            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
             if ship_slot_locked(&snap, nation.get(), name) {
                 (0i16, "Locked".to_owned())
+            } else {
+                (limit.maximum, format!("{:?}", limit.constraint))
+            }
+        } else if let Some(kind) = name.strip_prefix("civilian_recruit:") {
+            // The retail university dialog binds exactly seven specialist
+            // kinds; other recruit kinds are not ordinary player action
+            // (the developer is a diplomatic reward; manual pp.23/28).
+            if !university_recruitable(kind) {
+                (0i16, "NotUniversity".to_owned())
+            } else if !university_kind_open(&snap, nation.get(), kind) {
+                (0i16, "CapabilityLocked".to_owned())
             } else {
                 (limit.maximum, format!("{:?}", limit.constraint))
             }
@@ -512,7 +525,7 @@ pub fn engineers(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        observation::build_observation(&c.state, c.revision, self.human_nation, c.last_stop.as_deref())
+        observation::build_observation(&c.state, c.revision, self.human_nation, c.last_stop.as_deref(), &self.assets)
     }
 
     /// Single-lock read of the serialized `turn` table (health route).
@@ -621,6 +634,33 @@ fn ship_slot_locked(snap: &Value, nation: u8, order: &str) -> bool {
         None => return false,
     };
     matches!(ships.get(slot).and_then(|s| s.get("ship_type")).and_then(Value::as_str), Some("no_ship"))
+}
+
+/// The seven specialist kinds the retail university dialog binds
+/// (`imperialism-app/ui/city/dialogs/university.rs` `UNIVERSITY_ROWS`,
+/// pin a46830297). Other `CivilianUnitKind` variants are not ordinary
+/// player recruitment: the manual (pp.23/28) excludes them from the
+/// university and the developer is a diplomatic reward.
+const UNIVERSITY_RECRUITABLE: [&str; 7] =
+    ["miner", "prospector", "farmer", "forester", "engineer", "rancher", "driller"];
+
+pub(crate) fn university_recruitable(kind: &str) -> bool {
+    UNIVERSITY_RECRUITABLE.contains(&kind)
+}
+
+/// Per-kind capability flag from the technology table
+/// (`technology.city_capabilities_by_nation.<major>.university.available.<kind>`
+/// in the serialized state). An explicit `false` locks the row; a missing
+/// path is treated as open (the table is a normal serialized field, so a
+/// missing path means a schema drift we must not silently lock against).
+fn university_kind_open(snap: &Value, major_index: u8, kind: &str) -> bool {
+    let path = format!(
+        "/technology/city_capabilities_by_nation/{major_index}/university/available/{kind}"
+    );
+    match snap.pointer(&path) {
+        Some(Value::Bool(b)) => *b,
+        _ => true,
+    }
 }
 
 
@@ -989,6 +1029,25 @@ fn run_action(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "locked", "detail": format!("order `{order}`: ship slot has no ship type yet (unlocks with technology); nothing would be built")}),
                 ));
+            }
+            // The university recruits exactly seven specialist kinds. A
+            // recruit kind outside that set (e.g. the developer, a
+            // diplomatic reward in retail) is not an ordinary player
+            // order; a capability-locked kind is not yet unlocked.
+            if let Some(kind) = order.strip_prefix("civilian_recruit:") {
+                let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+                if !university_recruitable(kind) {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "not_university_row", "detail": format!("order `{order}`: the university recruits seven specialist kinds (miner, prospector, farmer, forester, engineer, rancher, driller); `{kind}` is not an ordinary player recruit (the developer is a diplomatic reward)")}),
+                    ));
+                }
+                if !university_kind_open(&snap, human.get(), kind) {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "capability_locked", "detail": format!("order `{order}`: the `{kind}` capability is not unlocked for this nation yet")}),
+                    ));
+                }
             }
             let update = c.state.set_city_order_quantity(human, cid, *quantity);
             let result = match update {

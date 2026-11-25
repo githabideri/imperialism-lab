@@ -443,3 +443,41 @@ advances. Measured: a random game walked past its first boundary
 (1920s) with the fixed close chain and no human decision — the
 reconstruction's default-vote close is the retail dialog's close
 button.
+
+## P0 audits, 2026-11-25 (playable-roadmap evidence register)
+
+- **Q04 (calendar display) - confirmed and corrected in the gateway.**
+  The browser status line displayed `diplomacy_year_term_raw` as the
+  year. Upstream documents that field as not the display calendar: the
+  frontend computes `year = 1815 + economic_turn / 4` and the season
+  from retail string group 10000 indexed by `economic_turn % 4`
+  (`game_shell.rs:99-100`, `newspaper.rs:70-72`, pin a46830297). The
+  campaign therefore *begins in Winter 1815*; the 1914 the first
+  screen showed is the campaign's end year carried in that internal
+  term. The gateway observation now emits `year` and `season`
+  (retail strings, with a hardcoded fallback if the archive is
+  absent); the raw term stays in the JSON as diagnostics only. No
+  simulation chronology was touched.
+- **Q02 (recruitment legality) - confirmed and enforced in the
+  gateway.** The retail university dialog binds exactly seven
+  specialist recruitment rows (`UNIVERSITY_ROWS` in
+  `imperialism-app/ui/city/dialogs/university.rs`): miner,
+  prospector, farmer, forester, engineer, rancher, driller. Each row
+  is additionally gated by the per-kind capability table
+  (`city_capabilities_by_nation[<major>].university.available`, a
+  normal serialized field). The manual (pp.23/28) states the
+  developer is not recruited at the university; it is a diplomatic
+  reward. The generic core order API accepts every
+  `CivilianRecruit(kind)` variant, so the gateway's player surface
+  now filters: non-row kinds get 422 `not_university_row`
+  (developer, fisherman), capability-locked kinds get 422
+  `capability_locked`; the orders table shows the corresponding
+  `NotUniversity` / `CapabilityLocked` constraints. Measured on the
+  release: farmer (legal) accepted and materialized in the roster
+  within three turns; developer/fisherman/driller refused. The
+  city-economy test's dynamic selection already exercised the first
+  legal row (miner), so its digest is unchanged by this audit.
+- **Q03/Q06/Q08 remain open** (industrial construction workflow,
+  fort/rail/depot label mapping, newspaper content) - next in the
+  roadmap backlog; this round corrected only the two confirmed
+  presentation/legality defects.

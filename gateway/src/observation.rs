@@ -270,15 +270,35 @@ pub fn build_observation(
     revision: u64,
     human: MajorNationId,
     last_stop: Option<&str>,
+    assets: &imperialism_formats::RetailAssets,
 ) -> Value {
     let phase = phase_of(state);
     let v = serde_json::to_value(state).unwrap_or_else(|_| json!({}));
     let turn = v.get("turn").cloned().unwrap_or(Value::Null);
     let active = turn["active_nation"].as_i64().unwrap_or(-1);
     let has_continuation = v.get("continuation").map(|c| !c.is_null()).unwrap_or(false);
+    // Display calendar (upstream game_shell.rs / newspaper.rs, pin
+    // a46830297): year = 1815 + economic_turn/4, season = retail string
+    // group 10000 indexed by turn%4. `diplomacy_year_term_raw` is an
+    // internal term and NOT the displayed calendar (it reads the
+    // campaign end-year at turn 0).
+    let econ = turn["economic_turn"].as_i64().unwrap_or(0);
+    let year = 1815 + econ / 4;
+    // Retail season strings (group 10000, indexed by turn % 4 — the
+    // newspaper / status-bar display). Fallback if the archive is absent.
+    let season = assets
+        .string(imperialism_formats::StringGroup::new(10_000).offset((econ % 4) as u16))
+        .unwrap_or_else(|_| match econ % 4 {
+            0 => "winter".to_owned(),
+            1 => "spring".to_owned(),
+            2 => "summer".to_owned(),
+            _ => "autumn".to_owned(),
+        });
     json!({
         "turn": {
             "economic_turn": turn["economic_turn"],
+            "year": year,
+            "season": season,
             "diplomacy_year_term_raw": turn["diplomacy_year_term_raw"],
             "phase_code": phase,
             "phase": phase_name(phase),

@@ -363,3 +363,27 @@ the standard fixture, 12 turns after capital placement):
   a capability unlock assigns a type, and the gateway now presents
   those as `Locked` (limit 0) and refuses orders on them with a 422
   (previously "accepted" = silent no-op).
+
+## P0 audit results (2026-11-25)
+
+Release binary, standard fixture (Normal/Prussia/42/0/42), test ports
+8602/8603:
+
+- Q04: `/observation` turn block at turn 0: `{year: 1815,
+  season: "Winter", diplomacy_year_term_raw: 1914}` (retail string
+  group 10000 loaded; "Winter" is the archive's own casing).
+- Q02: at PlayerOrders: `set_city_order` developer -> 422
+  `not_university_row`; driller -> 422 `capability_locked`;
+  fisherman -> 422 `not_university_row`; farmer -> accepted; after
+  3 turns the roster shows one farmer for the human nation (AI
+  nations recruited farmers through the same legal path). Orders
+  table: miner/prospector/farmer/engineer open (Workforce limit),
+  forester/rancher/driller `CapabilityLocked`, developer/fisherman
+  `NotUniversity`.
+- Full regression on the audited release: transport
+  `e0a1af7992ebdadb`, city-economy `8dc663a2e6217ba5` (both
+  unchanged), smoke, construction s9, nz-boot, scenario-boot,
+  checkpoint (A==B==C), patch verify - all pass.
+- P0 baseline recorded in docs/BUILD_BASELINE.md (pin, patches,
+  toolchain, assets, fixture, checkpoint format, production
+  identity).
