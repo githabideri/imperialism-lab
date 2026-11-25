@@ -177,12 +177,77 @@ then trade/diplomacy/military breadth.
   with per-row − / value / + controls; the action-box select is
   populated from the same data. labcli: `city-orders`,
   `set-city-order`, `roster`.
-- **Tests**: `test_city_economy.py` (recruit outcome + ship outcome or
-  verified constraint, zero naming, two-run digest); `test_transport.py`
-  extended with downstream-effect assertions (nameless port town
-  marker at the tile, port zone at the tile) and now runs the depot
-  cycle at the capital (enabled by 0002).
-- Next (per the directive): the content-scenario (s0/s1/s3) sea-zone
-  boot crash as a tracked separate workstream, then robust
-  checkpoint/restore. The owner's browser playtest is the next
-  human-facing checkpoint.
+- **Stop-gate extension**: the gateway's gate now honors the full
+  interactive-stop vocabulary (newspaper, deal book, technology
+  report, diplomacy offer/war-join, trade offer, land/naval battle,
+  post-combat reports, great-power loss, opening/decade cinematic,
+  council of governors, game score, high scores): a pending stop is a
+  modal in the original game and its close/answer action is legal at
+  whatever driver phase it appears in. Two new actions
+  (`close_post_combat_reports`, `acknowledge_great_power_loss`) plus
+  `close_council_of_governors` / `close_game_score` /
+  `close_high_scores` cover the end-of-session chain. Measured: the
+  first decade-cinematic boundary (the 1920s) passes in a random game
+  without any human input — the walker closes cinematic → council →
+  continue.
+- **Tests (final, all passing, two-run digest comparison)**:
+  `test_city_economy.py` — recruit (civilian miner 0→1 by turn 2) +
+  ship (merchant order launches at the next city phase: fleet 2→3
+  traders, order consumed, resources spent, zero refund) — identical
+  digest `8dc663a2e6217ba5`; `test_transport.py` — engineer move +
+  port cycle with downstream assertions (nameless port-town marker,
+  port-zone contract) — digest `e0a1af7992ebdadb`; construction
+  (tutorial), nz boot (normal + introductory, zero naming), smoke
+  23/23, patch 0001+0002 integrity — all green.
+- **Ship-fleet semantics (measured, documented)**: non-navy ships are
+  per-type city counts in the original, not units in the fleet
+  table; the roster endpoint now exposes `ship_fleet` accordingly.
+  A completed ship order is observable as the fleet count growing —
+  no refund, cost consumed (the original `TShipOrder::LaunchShip`).
+- **Browser playtest verified** (agent-browser, live session): map
+  click placed the capital (province bound, fort level one, named
+  "Berac"); the recruit + control produced a miner through a
+  completed turn (roster 0→1); finish_player_orders / deal-book /
+  advance all work from the action box. Production was switched to
+  the random fixture (Normal, Prussia, seed 42, clock 0) for the
+  owner; the current in-memory game (turn 2, PlayerOrders) is the
+  owner's pickup point — a service restart resets it (no checkpoint
+  yet: the next workstream).
+- Next (per the directive, without stopping): the content-scenario
+  (s0/s1/s3) sea-zone boot crash as a tracked separate workstream,
+  then robust checkpoint/restore.
+
+## 2026-11-25 — content-scenario boot fixed (patch 0003, decomp-verified)
+
+The scenario boot crash is resolved as a faithful reconstruction fix,
+not a workaround.
+
+- **Root cause (measured + decomp-verified).** The retail scenario
+  map files carry prebuilt water-region ids that are not contiguous:
+  the classic map (s0, s1, s3, s13, s14) stamps 42 distinct region
+  tags whose range reaches 56, leaving 14 ids with no tiles (measured
+  by scanning the shipped `.map` files). The reconstruction derived
+  the zone count from the highest present tag and selected one seed
+  tile per zone index; an absent index never found a tile and the
+  sentinel -1 hit `u16::try_from` (the `NegOverflow` panic). The
+  retail executable has no such problem: its scenario map load path
+  runs `TMapMaker::NumberProvincesAndBuildBorders(1)`, which
+  renumbers every present water-region id to a dense 0..N sequence
+  (first-seen tile order) and rewrites the tile grid in place before
+  `TOcean::CreateZones`.
+- **Fix (patch 0003).** `densify_sea_zone_owner_tags` ports that
+  mode-1 pass; one call at the top of `create_scenario_game`'s zone
+  derivation. Two small files, no new rule logic. (The later
+  decompiled `MergeSmallCityRegionsAndCompactIds` re-labels again in
+  flood-fill discovery order; that order depends on runtime seed
+  state, so the port keeps the stable first-seen numbering. Zone tile
+  sets and the adjacency graph are identical under either numbering.)
+- **Verification.** New `tests/run_scenario_boot.sh`: all 10 existing
+  scenario maps (s0, s1, s3, s9-s15) boot to CapitalSelection with a
+  live listener; the 6 absent map files (s2, s4-s8) fail cleanly with
+  file-not-found, never a panic. (Pre-patch: s0/s1/s3/s13/s14
+  panicked — including two *tutorials*, which the earlier
+  "all tutorials boot" note had not actually covered.)
+- **Docs corrected.** The earlier finding misdiagnosed the crash as a
+  data-side signed overflow and claimed the tutorials were unaffected;
+  `docs/UPSTREAM_FINDINGS.md` now carries the correct analysis.

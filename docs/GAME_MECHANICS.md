@@ -78,6 +78,16 @@ marked *(measured)*.
   gateway's `IMPERIALISM_SCENARIO_INDEX=0` therefore boots *tutorial one*
   ("Tutorial One: Civilian Units", fixed nation Prussia), which is the
   correct starting point for a lab.
+- **Sea zones in scenario maps (patch 0003):** the scenario map files
+  carry prebuilt water-region ids that are not contiguous (the classic
+  map used by s0/s1/s3/s13/s14 has 42 distinct tags with a range of 56).
+  The retail scenario map load path renumbers the present ids to a
+  dense 0..N sequence (first-seen tile order) at load time, and the
+  reconstruction's `create_scenario_game` does the same before deriving
+  zone links/markers — that is why all 10 existing scenario maps boot
+  (`tests/run_scenario_boot.sh`). The raw-id boot path is
+  `IMPERIALISM_SCENARIO_ID=<n>` (the content scenarios are not in the
+  helper's enumeration).
 - Tutorials have **no nation choice** (wiki: *"except in the tutorials,
   where there is no choice"*).
 

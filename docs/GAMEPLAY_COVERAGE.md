@@ -21,7 +21,7 @@ Axes:
 | System | Engine | Observable | Controllable | Browser | Agent | Retail-verified |
 |--------|--------|------------|--------------|---------|-------|-----------------|
 | Turn machine (phases, stops, continuations) | yes | yes (`turn`, `last_stop`, `pending_decision`) | yes (`advance` + all stop answers) | yes | yes | mostly; **phase-code lag** measured repeatedly; deal-book/newspaper semantics still being pinned down |
-| Setup: scenario boot | yes | yes (health) | yes (env scenario/seed) | — | yes | yes (GOG tree: s0/s1/s3 content, s9–s15 tutorials; loader enumerates only 9..15) |
+| Setup: scenario boot | yes | yes (health) | yes (env scenario/seed) | — | yes (run_scenario_boot: all 10 existing maps boot, missing files fail cleanly) | yes (GOG tree: s0/s1/s3 content, s9–s15 tutorials; loader enumerates only 9..15); **patch 0003** (decomp-verified): the scenario boot now runs the retail map-load zone-id densification, so the classic-map scenarios (s0/s1/s3/s13/s14, whose region tags carry 14 gaps) boot — pre-0003 they panicked |
 | Setup: random game | yes (`generate_random_setup_preview`, `create_random_game`) | yes (health) | yes (`IMPERIALISM_MODE=random` env: seed text / clock / nation / difficulty / runtime seed) | — | yes (nz_boot, test_transport) | yes (Normal boots, capital placement, determinism digest 2026-11-24) |
 | Capital site selection | yes | yes | yes (confirm/skip) | yes (map click) | yes | yes (TPlaceCityDialog = info only, no naming); **patch 0002**: placement re-binds the province city tile, retires the old candidate, and runs the opening-harvest ring — decomp-verified against `PlaceCity`/`SetTileSubtype`; the fort level is untouched by placement (retail data flow) |
 | Town naming (depot/port) | yes (mechanism retained; no path sets the flag) | n/a (no stop in normal play) | n/a (name/suggestion commands remain, dormant) | — | — | **strongly supported**: UI-free builders in both load and completion paths (TCivMgr::CompletedOrders), manual pp. 94–97, owner's retail experience; patch 0001; measured: scenario-init A/B (3 stops before / 0 after), engineer completion runs with 0 naming |
@@ -64,9 +64,9 @@ Axes:
   surface.
 - The largest controllable gaps: **military deployment and attack
   orders, research choices, and naval task-force commands** — these are
-  where "meaningful strategy" currently thins out. The sea-zone boot
-  crash (content scenarios s0/s1/s3) is a tracked, separate fidelity
-  defect.
+  where "meaningful strategy" currently thins out. (The scenario sea-
+  zone boot defect is resolved by patch 0003; the next tracked
+  fidelity workstream is robust checkpoint/restore.)
 - The largest verification debt: the **trade-offer session gap** and
   **in-game town naming** (both measured anomalies, both with a clean
   gateway behavior; the retail truth is open).

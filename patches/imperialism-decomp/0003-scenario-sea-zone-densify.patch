@@ -1,0 +1,56 @@
+diff --git a/rust/crates/imperialism-core/src/create_random_game/sea_zones.rs b/rust/crates/imperialism-core/src/create_random_game/sea_zones.rs
+index 459f21c55..b237f1f61 100644
+--- a/rust/crates/imperialism-core/src/create_random_game/sea_zones.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/sea_zones.rs
+@@ -60,6 +60,37 @@ pub(super) fn sea_zone_count(world: &MapMgr) -> u16 {
+         .max()
+         .unwrap_or(0)
+ }
++/// Scenario map load (retail `TMapMaker::NumberProvincesAndBuildBorders(1)`):
++/// prebuilt map files can carry non-contiguous water-region ids (retail maps keep
++/// the region tags they were made with and the gaps stay). At scenario load retail
++/// renumbers the present ids dense (first-seen tile order) and rewrites the tile
++/// grid in place. Scenario boot does the same before anything derives sea-zone
++/// links or markers from the tags, so a zone index never names an absent id.
++pub(super) fn densify_sea_zone_owner_tags(world: &mut MapMgr) {
++    let mut remap: [i16; 256] = [-1; 256];
++    let mut next = 0_i16;
++    for tile in world.tiles.iter_mut() {
++        if tile.terrain != TerrainKind::Water {
++            continue;
++        }
++        let Some(owner) = tile.owner_nation else {
++            continue;
++        };
++        let old = owner.get();
++        if old < SEA_OWNER_BIAS {
++            continue;
++        }
++        let key = usize::from(old - SEA_OWNER_BIAS);
++        if remap[key] == -1 {
++            remap[key] = next;
++            next += 1;
++        }
++        tile.owner_nation = Some(TileOwnerTag::new(
++            SEA_OWNER_BIAS
++                + u8::try_from(remap[key]).expect("re-densified sea-zone index fits in one byte"),
++        ));
++    }
++}
+ /// Fresh-map `TOcean::InitializeMapActionContextsForNationCountUsingCostField`.
+ ///
+ /// Map construction consumes the current CRT stream to break equal-score sea-zone seed ties,
+diff --git a/rust/crates/imperialism-core/src/create_random_game/mod.rs b/rust/crates/imperialism-core/src/create_random_game/mod.rs
+index 606a53f37..44e4a4b08 100644
+--- a/rust/crates/imperialism-core/src/create_random_game/mod.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/mod.rs
+@@ -361,6 +361,9 @@ pub fn create_scenario_game(
+         }
+     }
+ 
++    // Scenario load renumbers present water-region ids dense (see
++    // densify_sea_zone_owner_tags); run it before the links below read the tags.
++    densify_sea_zone_owner_tags(&mut world);
+     let mut zone_links = Vec::new();
+     let geometry = world.geometry();
+     for tile in TileId::all() {

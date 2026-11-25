@@ -122,6 +122,58 @@ order is only expected once the fort cap is raised) and
 through completed turns). Both require identical outcome digests
 across two identical boots.
 
+## 0003-scenario-sea-zone-densify
+
+Two small changes: `create_random_game/sea_zones.rs` (one new helper
+`densify_sea_zone_owner_tags`) and `create_random_game/mod.rs` (one
+call in `create_scenario_game`, before the zone-link derivation).
+
+**What it changes.** The retail scenario map files carry prebuilt
+water-region ids that are *not contiguous*: the classic map (used by
+scenarios s0, s1, s3, s13, s14) stamps 42 distinct region tags whose
+range reaches 56, leaving 14 ids with no tiles. The reconstruction
+derived the zone count from the highest present tag and then selected
+one seed tile per zone index; for an absent index the scan found no
+tile and the sentinel -1 hit `u16::try_from` — the boot panic
+(`TryFromIntError(NegOverflow)`, `sea_zones.rs:444`) that made all
+five classic-map scenarios unbootable.
+
+Retail's own handling (decomp-verified): `TMapMgr::GenerateMap`'s
+scenario branch loads the map file and then calls
+`TMapMaker::NumberProvincesAndBuildBorders(1)`; that mode-1 pass walks
+the tile grid in tile order and renumbers every present water-region
+id to a dense 0..N sequence (bias `kRegionIdBias` = 0x17), rewriting
+the tiles in place. This patch ports exactly that pass. A later
+decompiled pass (`MergeSmallCityRegionsAndCompactIds`) re-labels the
+water regions again in flood-fill discovery order; that order depends
+on runtime seed state, so the port keeps the stable first-seen
+numbering. The zone tile sets and the zone adjacency graph are
+identical under either numbering — only the internal ordinals may
+differ from a specific retail run (they are not observable in
+gameplay beyond zone-linked bookkeeping).
+
+**What it does not change.** The random-map path (`create_random_game`
+stamps contiguous tags itself and is not renumbered), the zone
+geometry/adjacency derivation, seed-tile selection, the scenario
+scripts, and everything downstream of the zone table. It runs before
+the zone-link loop, so links, markers, port-zone allocation and AI
+targets all see the dense ids.
+
+Evidence class: **decomp-verified** (the mode-1 renumbering pass is
+port line for line from `NumberProvincesAndBuildBorders`; the panic it
+removes was measured on the live reconstruction for all five
+classic-map scenarios; the first-seen-order deviation of the later
+flood-fill pass is documented above).
+
+**Verification.** `tests/run_scenario_boot.sh`: boots every existing
+scenario map (s0, s1, s3, s9-s15) through the raw-id boot path and
+requires the boot to complete (phase CapitalSelection, listener up)
+for all of them; missing map files (s2, s4-s8) must fail with the
+file-not-found error, not a panic. The pre-patch baseline panicked on
+s0/s1/s3/s13/s14. Random-game boots are unaffected (the densify pass
+is scenario-only), which the two-run digest tests
+(`run_transport.sh`, `run_city_economy.sh`) re-confirm.
+
 ## Process
 
 New divergences get the next number, a README section stating the

@@ -263,3 +263,26 @@ checkpoint/restore exists.
   technology-gated; the advanced slots report a sentinel limit of
   10000 until enabled).
 
+## Scenario sea-zone boot (patch 0003, 2026-11-25)
+
+`tests/run_scenario_boot.sh` boots every existing retail scenario map
+through the raw-id path (as root; the token must be readable — an
+empty token would self-auth and the test refuses to run) and asserts:
+all 10 existing maps (s0, s1, s3, s9-s15) reach a live listener at
+phase CapitalSelection; the 6 absent map files (s2, s4-s8) die with
+the file-not-found error, never with a sea-zone panic.
+
+Evidence class: **decomp-verified fix for a reconstruction gap** —
+the densification pass is a line-for-line port of the retail scenario
+map load path (`TMapMaker::NumberProvincesAndBuildBorders(1)`); the
+panic it removes was measured on the live reconstruction for all five
+classic-map scenarios; the retail data (the non-contiguous region
+tags) was measured by scanning the shipped `.map` files. The
+zone-adjacency graph and zone tile sets are unchanged by the
+renumbering; only internal ordinals may differ from a specific retail
+run (documented in the patch README).
+
+Known gap: the flood-fill re-labeling pass after the densification
+(`MergeSmallCityRegionsAndCompactIds`) uses a runtime-seeded order;
+the port keeps a stable first-seen numbering instead. This affects
+only internal zone ordinals, not observable gameplay.

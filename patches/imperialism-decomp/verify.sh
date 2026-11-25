@@ -1,7 +1,7 @@
 #!/bin/bash
 # Drift detector: the live upstream checkout's uncommitted diff must be
 # byte-identical to what apply.sh produces from a pristine checkout at the
-# pin (patch 0001 + 0002, in order). Run before builds / in CI.
+# pin (patches 0001 + 0002 + 0003, in order). Run before builds / in CI.
 # Usage: verify.sh [checkout-dir]
 set -euo pipefail
 CHECKOUT="${1:-/srv/imperialism-lab/upstream}"
@@ -19,10 +19,11 @@ trap 'rm -rf "$TMP"; git -C "$CHECKOUT" worktree remove --force "$TMP/wt" 2>/dev
 git -C "$CHECKOUT" worktree add --detach "$TMP/wt" "$PIN" >/dev/null
 git -C "$TMP/wt" apply "$HERE/0001-depot-port-naming-fidelity.patch"
 git -C "$TMP/wt" apply "$HERE/0002-capital-placement-fidelity.patch"
+git -C "$TMP/wt" apply "$HERE/0003-scenario-sea-zone-densify.patch"
 git -C "$TMP/wt" diff > "$TMP/expected.diff"
 
 if diff -u "$TMP/expected.diff" <(git -C "$CHECKOUT" diff) > /dev/null; then
-  echo "OK: checkout matches the committed patches 0001+0002 (pin $PIN)"
+  echo "OK: checkout matches the committed patches 0001+0002+0003 (pin $PIN)"
 else
   echo "FAIL: checkout diff drifts from the committed patches" >&2
   diff -u "$TMP/expected.diff" <(git -C "$CHECKOUT" diff) | head -30

@@ -250,10 +250,10 @@ units); s1/s3 boot tests are part of the random-game fixture work.'
   (`UnsupportedTerrain`); retail buildable set = plains, farmland,
   forest, desert (`supports_city_site_terrain`).
 
-## Content scenarios cannot boot (measured 2026-11-24)
+## Content scenario maps boot-panic: missing zone-id densification (reconstruction gap, fixed by patch 0003, 2026-11-25)
 
-`IMPERIALISM_SCENARIO_ID=0` (Recovery of France) panics during
-`create_scenario_game` in the pinned core:
+Booting a content scenario (raw-id path, `IMPERIALISM_SCENARIO_ID`)
+panicked in the pinned core's `create_scenario_game`:
 
 ```
 thread 'main' panicked at
@@ -261,14 +261,36 @@ thread 'main' panicked at
 fresh-map sea zone has one seed tile: TryFromIntError(NegOverflow)
 ```
 
-A retail sea-zone seed value in the content map overflows a signed
-conversion the reconstruction does at fresh-map sea-zone creation
-(tutorial maps happen not to hit it — all seven boot). Independent of
-the naming patch (which touches only `push_new_town`); a candidate
-upstream fix is to match the original's conversion for that field.
-The gateway's `IMPERIALISM_SCENARIO_ID` boot path exists and is
-exercised against tutorials; it will pick up s0/s1/s3 as soon as the
-core is fixed.
+**Root cause (measured + decomp-verified).** The retail scenario map
+files carry prebuilt water-region ids that are *not contiguous*: the
+classic map (used by s0, s1, s3, s13, s14) stamps 42 distinct region
+tags whose range reaches 56, leaving 14 ids with no tiles (measured
+by scanning the shipped `.map` files; the five other maps are
+contiguous, which is why the tutorials booted). The reconstruction
+derived the zone count from the highest present tag and selected one
+seed tile per zone index, so an absent index never found a tile and
+the sentinel -1 hit `u16::try_from`. The retail executable has no such
+problem because its scenario map load path runs
+`TMapMaker::NumberProvincesAndBuildBorders(1)`, whose mode-1 pass
+renumbers every present water-region id to a dense 0..N sequence
+(first-seen tile order, bias 0x17) and rewrites the tile grid in
+place *before* `TOcean::CreateZones` — so retail only ever selects
+seeds for zones that exist. (An earlier note in this document
+misdiagnosed the crash as a data-side signed overflow and speculated
+the tutorials were unaffected; both parts were wrong: it is a
+missing renumbering pass in the reconstruction, and the two
+classic-map tutorials s13/s14 panicked identically.)
+
+**Fix.** Patch 0003 ports the mode-1 pass (`densify_sea_zone_owner_
+tags`, one call at the top of the scenario boot's zone derivation).
+All 10 existing scenario maps now boot (s0, s1, s3, s9-s15, phase
+CapitalSelection, listener live); the six absent map files (s2,
+s4-s8) fail cleanly with file-not-found. Zone tile sets and the
+zone adjacency graph are unchanged by the renumbering; only the
+internal ordinals differ from a specific retail run (retail's later
+`MergeSmallCityRegionsAndCompactIds` re-labels in flood-fill
+discovery order, whose seed depends on runtime state — see the patch
+README). Regression: `tests/run_scenario_boot.sh`.
 
 ## Capital placement never bound the province's city tile (fixed by patch 0002, 2026-11-24)
 
