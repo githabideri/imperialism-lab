@@ -1,0 +1,27 @@
+diff --git a/rust/crates/imperialism-core/src/game.rs b/rust/crates/imperialism-core/src/game.rs
+index 600326808..cd877e560 100644
+--- a/rust/crates/imperialism-core/src/game.rs
++++ b/rust/crates/imperialism-core/src/game.rs
+@@ -126,6 +126,22 @@ impl GameState {
+         self.data = data;
+     }
+ 
++    /// Live region-marker counter (the retail g_nNextRegionMarkerId; see
++    /// MapMgr::next_region_marker_id, which is skip_serializing because
++    /// retail .imp saves do not carry it and a loaded process restarts it
++    /// at 1). The marker is a region identity key (town development and
++    /// harvest logic compare tile.region markers), so the lab checkpoint
++    /// layer carries the live value separately: a restore that restarts the
++    /// counter would re-issue ids of regions that already exist on the map
++    /// and conflate distinct regions.
++    pub const fn region_marker_id(&self) -> i32 {
++        self.map.next_region_marker_id
++    }
++
++    pub fn set_region_marker_id(&mut self, id: i32) {
++        self.map.next_region_marker_id = id;
++    }
++
+     pub const fn turn(&self) -> &TurnState {
+         &self.turn
+     }

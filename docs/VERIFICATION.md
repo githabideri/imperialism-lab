@@ -287,10 +287,10 @@ Known gap: the flood-fill re-labeling pass after the densification
 the port keeps a stable first-seen numbering instead. This affects
 only internal zone ordinals, not observable gameplay.
 
-## Checkpoint / restore (2026-11-25)
+## Checkpoint / restore (2026-11-25, checkpoint v2)
 
-`agents/python/test_checkpoint.py` + `tests/run_checkpoint.sh` (ports
-8601-8603), release binary. Protocol: fixture = Normal random game
+`agents/python/test_checkpoint.py` + `tests/run_checkpoint.sh`
+(ports 8601-8603), release binary. Fixture: Normal random game
 (Prussia, seed text 42, clock 0, runtime seed 42).
 
 - **runA**: fresh boot, 3 scripted turns (capital, then a
@@ -299,31 +299,67 @@ only internal zone ordinals, not observable gameplay.
   state.
 - **runB**: fresh boot, 6 uninterrupted scripted turns, digest.
 - **runC**: boot from runA's checkpoint file (`IMPERIALISM_CHECKPOINT`),
-  first verify the live state equals the checkpoint document bit-for-
-  bit, then 3 scripted turns, digest.
+  first verify the live state equals the checkpoint document
+  bit-for-bit, then 3 scripted turns, digest.
 
-Assertions and results (release):
+Assertions (all pass on the release binary):
 
-1. **Non-invasive**: digest A == digest B ==
-   `4c50093afa638cadcd4ddd854aaf5077831021f5aba8f141479e834ee5e5bea7`
-   (turn 7). Taking a checkpoint changes nothing in the source game.
+1. **Non-invasive**: digest A == digest B.
 2. **Exact restore**: the freshly restored live state equals the
-   checkpoint document bit-for-bit (full `GameState` JSON, including
-   the RNG; the checkpoint is a pure `serde` serialization at a
-   PlayerOrders boundary).
-3. **Faithful continuation**: digest C differs from B **only** in
-   `map.tiles[*].region` (11 tiles in this run: two newly created
-   regions carrying ordinals 1/2 in the restored game vs 8/9 in the
-   uninterrupted one). Cause: the core's `next_region_marker_id`
-   (retail `g_nNextRegionMarkerId`) is `#[serde(skip_serializing]]`
-   by design - the retail save format does not carry the counter, so
-   any loaded game restarts it at 1 (see UPSTREAM_FINDINGS). This is
-   the same class of cosmetic-ordinal deviation as the 0003 sea-zone
-   note; owners/terrain/borders/units are identical.
+   checkpoint document bit-for-bit (full `GameState` JSON, RNG
+   included; the document additionally carries the live
+   region-marker counter as v2 metadata).
+3. **Exact continuation**: digest A == digest B == digest C ==
+   `4c50093afa638cadcd4ddd854aaf5077831021f5aba8f141479e834ee5e5bea7`
+   (turn 7), with a field-level walk confirming **zero** diffs -
+   including the regions created after the restore, which now
+   continue the live marker counter (patch 0004) instead of
+   re-issuing ids of existing regions.
 
 The digest is over the full `/v1/games/local/state` document
 (canonical JSON, sorted keys). Checkpoints: `POST
 /v1/games/local/checkpoint` (PlayerOrders boundary only; atomic write
 to `IMPERIALISM_CHECKPOINT_DIR`, default
-`/var/lib/imperialism-lab/checkpoints`); restore: boot the gateway
-with `IMPERIALISM_CHECKPOINT=<file>` (mode/seed env ignored).
+`/var/lib/imperialism-lab/checkpoints`; ~8.8 MB); restore: boot the
+gateway with `IMPERIALISM_CHECKPOINT=<file>` (mode/seed env ignored;
+boot log says RESTORED with turn/seed). Production cycle
+demonstrated in the browser: "take checkpoint" button ->
+ckpt-turn8 file -> restore boot lands at PlayerOrders turn 8.
+
+## Milestone outcome verification (2026-11-25)
+
+Per the owner's instruction, recruitment/training/shipbuilding were
+verified by observed outcomes, not API acceptance (release binary,
+the standard fixture, 12 turns after capital placement):
+
+- **Civilian recruitment**: implemented and tested - a
+  `civilian_recruit:developer` order grows the human civilian roster
+  (asserted by the city-economy test, digest
+  `8dc663a2e6217ba5`); this probe also shows AI cities recruiting
+  farmers in the same window.
+- **Military recruitment**: the order API works, but the core's own
+  limit for every military-recruit row is **0** in this fixture
+  (Workforce/Resources constraint - the home city's labor pool is
+  fully committed and the treasury cannot fund recruits at game
+  start). No military unit is created by a recruit order in this
+  window; the only military growth observed is the opening
+  militia/season refresh (minutemen 24 -> 32 on all nations at the
+  season boundary). Status: order surface implemented; actual
+  military-recruit production not yet reachable in the fixture -
+  it becomes reachable as the city's workforce/treasury grow
+  (population growth, training, expansion). This is an economy
+  precondition, not an API defect.
+- **Workforce training**: `training:high` records
+  `orders.training.high.quantity = 1` in the city state (the
+  constraint flips to Workforce after the set). A direct readout of
+  the resulting trained-worker level is not exposed by any current
+  endpoint (the level sits in the city's retail blob). Status:
+  order persists; outcome visibility is an observation gap.
+- **Shipbuilding**: merchant shipbuilding is proven (trader fleet
+  2 -> 3 in the city-economy test; AI indiaman builds observed in
+  this probe). Warship slots: the early slots (frigate,
+  ship_of_the_line) exist with limit 0 (Resources - the starting
+  city cannot afford them); the advanced slots are `no_ship` until
+  a capability unlock assigns a type, and the gateway now presents
+  those as `Locked` (limit 0) and refuses orders on them with a 422
+  (previously "accepted" = silent no-op).

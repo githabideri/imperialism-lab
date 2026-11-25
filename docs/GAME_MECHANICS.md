@@ -150,6 +150,15 @@ A run is identified by the full tuple
 `(mode, scenario-index|seed-text, clock, nation, difficulty, runtime
 seed)`; checkpoints and paired comparisons must record it.
 
+Checkpoint/restore inherits these rules: the checkpoint document is a
+full `GameState` serialization at a PlayerOrders boundary (RNG
+included). Version 2 additionally carries the live region-marker
+counter as document metadata (the retail save format does not save
+`g_nNextRegionMarkerId` and a loaded process would restart it at 1,
+re-issuing ids of existing regions; the marker is a region identity
+key), so a lab restore reproduces the continuation bit-for-bit.
+V1 checkpoints remain restorable with the retail-faithful reset.
+
 ## Capital placement (patch 0002, 2026-11-24)
 
 Retail `TMapMgr::PlaceCity` is more than a flag write. Before writing

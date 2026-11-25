@@ -57,15 +57,21 @@ fn boot() -> GameSession {
             .unwrap_or_else(|e| panic!("checkpoint {path}: {e}"));
         let doc: Value =
             serde_json::from_str(&raw).unwrap_or_else(|e| panic!("checkpoint {path}: bad json: {e}"));
-        if doc.get("version").and_then(Value::as_u64) != Some(1) {
-            panic!("checkpoint {path}: unsupported version");
+        let version = doc.get("version").and_then(Value::as_u64).unwrap_or(1);
+        if !matches!(version, 1 | 2) {
+            panic!("checkpoint {path}: unsupported version {version}");
         }
         if doc.get("phase").and_then(Value::as_i64) != Some(5) {
             panic!("checkpoint {path}: not saved at a PlayerOrders boundary");
         }
-        let state: imperialism_core::GameState =
+        let mut state: imperialism_core::GameState =
             serde_json::from_value(doc.get("state").cloned().unwrap_or(Value::Null))
                 .unwrap_or_else(|e| panic!("checkpoint {path}: bad state: {e}"));
+        // v2 checkpoints carry the live region-marker counter (v1 did not;
+        // those restore with the retail-faithful reset to 1).
+        if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
+            state.set_region_marker_id(id as i32);
+        }
         let nation_u = doc
             .get("human_nation")
             .and_then(Value::as_u64)

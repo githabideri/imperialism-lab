@@ -257,17 +257,23 @@ not a workaround.
   data-side signed overflow and claimed the tutorials were unaffected;
   `docs/UPSTREAM_FINDINGS.md` now carries the correct analysis.
 
-## Milestone: checkpoint/restore (2026-11-25)
+## Milestone: checkpoint/restore, v2 exact (2026-11-25)
 
-- Gateway: `POST /v1/games/local/checkpoint` (PlayerOrders boundary;
-  atomic write; returns path/turn/size), `GET /v1/games/local/state`
-  (bearer-gated full state, for digests), boot mode
-  `IMPERIALISM_CHECKPOINT=<file>`, `IMPERIALISM_CHECKPOINT_DIR`
-  (default /var/lib/imperialism-lab/checkpoints, owned by the
-  service user; created on demand).
-- Verification: `tests/run_checkpoint.sh` - three assertions, all
-  pass on the release binary (non-invasive checkpoint, exact restore,
-  continuation identical modulo post-restore region ordinals; see
-  docs/VERIFICATION.md).
+- Checkpoint v2 carries the live region-marker counter (patch 0004
+  accessors; the retail save format is untouched). The restored
+  continuation is now **bit-for-bit identical** to the uninterrupted
+  game (A == B == C digests, zero field diffs;
+  `tests/run_checkpoint.sh`, release).
+- Audit of every serde-skipped field done (see UPSTREAM_FINDINGS):
+  only the region-marker counter affected gameplay; the rest are
+  retail-faithful resets, boundary-invariant flags, or transient
+  battle-context structs.
+- Ship order slots: `no_ship` (advanced, pre-capability) slots are
+  presented as `Locked` (limit 0) and refused with a 422 on
+  `set_city_order`; previously they read limit 10000 and accepted
+  silent no-ops.
+- Milestone outcome verification (recruitment/training/shipbuilding)
+  written up in docs/VERIFICATION.md; military recruitment is gated
+  by the core's own limits in the fixture (economy precondition).
 - Production: in-memory game still resets on service restart (no
   automatic restore); `Restart=no` kept.

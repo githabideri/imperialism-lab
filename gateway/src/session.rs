@@ -116,15 +116,30 @@ pub fn city_orders(&self) -> Value {
             continue;
         };
         let limit = c.state.city_order_limit(nation, id);
+        // The advanced ship slots read limit 10000 in the core until a
+        // ship type is unlocked into them; present those as locked so the
+        // UI/agents do not treat a no-op order slot as available.
+        let (limit, constraint) = if name.starts_with("ship:") {
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            if ship_slot_locked(&snap, nation.get(), name) {
+                (0i16, "Locked".to_owned())
+            } else {
+                (limit.maximum, format!("{:?}", limit.constraint))
+            }
+        } else {
+            (limit.maximum, format!("{:?}", limit.constraint))
+        };
         rows.push(json!({
             "order": name,
             "quantity": c.state.city_order_quantity(nation, id),
-            "limit": limit.maximum,
-            "constraint": format!("{:?}", limit.constraint),
+            "limit": limit,
+            "constraint": constraint,
         }));
     }
     json!({"orders": rows, "count": rows.len()})
 }
+
+
 
 /// GET /v1/games/local/roster — unit counts by (type, owner nation) for the
 /// three unit families. Read-only view over the authoritative unit tables;
@@ -464,10 +479,16 @@ pub fn engineers(&self) -> Value {
             .map_err(|e| format!("serialize state: {e}"))?;
         let turn = state_value.get("turn").cloned().unwrap_or(serde_json::Value::Null);
         Ok(serde_json::json!({
-            "version": 1,
+            "version": 2,
             "phase": phase,
             "human_nation": self.human_nation.get(),
             "seed": self.seed,
+            // Lab-checkpoint-only metadata (not part of the retail .imp
+            // format): the live region-marker counter. The core's
+            // next_region_marker_id is skip_serializing (retail saves
+            // restart it at 1), but the marker is a region identity key,
+            // so the lab carries it to keep restores exact.
+            "region_marker_id": core.state.region_marker_id(),
             "turn": turn,
             "state": state_value,
         }))
@@ -579,6 +600,29 @@ pub fn engineers(&self) -> Value {
         }
     }
 }
+
+/// True for ship order slots that cannot build anything yet: the
+/// advanced slots hold `ship_type: "no_ship"` until technology unlocks a
+/// type into them. Reading the slot from the serialized state (the
+/// `nations.majors.<id>.city.orders.ships.<slot>` block).
+fn ship_slot_locked(snap: &Value, nation: u8, order: &str) -> bool {
+    let Some(slot) = order.strip_prefix("ship:") else {
+        return false;
+    };
+    let majors = match snap.pointer("/nations/majors") {
+        Some(m) => m,
+        None => return false,
+    };
+    let ships = match majors
+        .get(&nation.to_string())
+        .and_then(|n| n.pointer("/city/orders/ships"))
+    {
+        Some(s) => s,
+        None => return false,
+    };
+    matches!(ships.get(slot).and_then(|s| s.get("ship_type")).and_then(Value::as_str), Some("no_ship"))
+}
+
 
 fn apply_locked(
     c: &mut Core,
@@ -937,6 +981,15 @@ fn run_action(
                     json!({"error": "validation", "detail": format!("unknown order `{order}`; the full vocabulary is the `city-orders` endpoint")}),
                 )
             })?;
+            // Advanced ship slots are no_ship until technology unlocks a
+            // type into them; an order there is a silent no-op in the core
+            // (quantity recorded, nothing built), so refuse it explicitly.
+            if ship_slot_locked(&serde_json::to_value(&c.state).unwrap_or_else(|_| json!({})), human.get(), &order) {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "locked", "detail": format!("order `{order}`: ship slot has no ship type yet (unlocks with technology); nothing would be built")}),
+                ));
+            }
             let update = c.state.set_city_order_quantity(human, cid, *quantity);
             let result = match update {
                 imperialism_core::CityOrderUpdate::Applied => "applied".to_owned(),

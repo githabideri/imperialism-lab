@@ -18,8 +18,8 @@ Protocol (tests/run_checkpoint.sh): runA, runB, runC on distinct ports.
   runC additionally takes --verify-restore <ckptfile>: asserts the
   freshly restored state equals the checkpoint document bit-for-bit.
   runB/runC take --dump <path>: writes the final /state JSON for the
-  masked comparison (regions created after a restore legitimately carry
-  different ordinals: retail's g_nNextRegionMarkerId is not saved).
+  exact comparison (checkpoint v2 carries the live region-marker
+  counter, so the two final states must be identical).
 
 The digest is over the full serialized GameState (map, nations, units,
 turn state, and the RNG), so identical digests prove exact continuation.

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Apply the lab's fidelity patches to a pristine checkout of the pinned
 # upstream (0001 depot/port naming, 0002 capital placement, 0003 scenario
-# sea-zone densification; the three touch disjoint files and are applied in
-# number order).
+# sea-zone densification, 0004 region-marker checkpoint accessors; they
+# touch disjoint files and are applied in number order).
 # Usage: apply.sh [checkout-dir] (default: /srv/imperialism-lab/upstream)
 set -euo pipefail
 CHECKOUT="${1:-/srv/imperialism-lab/upstream}"

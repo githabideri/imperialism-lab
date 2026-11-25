@@ -89,17 +89,56 @@ PostCombatReports, DecadeCinematic.
   gateway yet; a turn that reaches one parks until a handler lands (M1).
 - **Checkpoint/restore is possible because the core keeps the full
   simulation state serializable** (`GameState` derives `Serialize` /
-  `Deserialize`, including `rng: RngState`), and the retail save
-  format itself is a full-state serialization. One field is
-  deliberately `#[serde(skip_serializing]]`: `MapMgr.next_region_
-  marker_id` (retail `g_nNextRegionMarkerId` - "not saved; a freshly
-  loaded process starts at 1"). Consequence (measured): a game
-  restored from a checkpoint diverges from the uninterrupted original
-  **only** in the ordinals of regions *created after the restore*
-  (new regions are numbered from 1 upward instead of continuing the
-  original counter). Region ordinals are internal grouping ids; tile
-  ownership, terrain, borders, units and the RNG are all identical.
-  This is exactly what retail does when loading any mid-game save.
+  `Deserialize`, including `rng: RngState`). The audit of every
+  `#[serde(skip)]` field (2026-11-25):
+
+  - `MapMgr.next_region_marker_id` (retail `g_nNextRegionMarkerId`;
+    not saved, a loaded process restarts it at 1) is **not cosmetic**:
+    the marker is a region *identity* key - town development walks
+    (`tile.region == town_region` in `civilian_work.rs`) and AI
+    harvest lookups (`ai_civilian.rs`) compare markers to decide
+    region membership. A restore that restarts the counter would
+    re-issue ids of regions already on the map and conflate distinct
+    regions. Patch 0004 therefore exposes the live counter
+    (`GameState::region_marker_id()` / `set_region_marker_id()`, no
+    logic change) and the lab checkpoint (version 2) carries it as
+    document metadata. The retail `.imp` format itself is untouched:
+    v1 checkpoints still restore with the retail-faithful reset.
+  - `GameState.data` (`GameData`, the news-story-id catalog): both
+    real game constructors (`create_random_game`,
+    `create_scenario_game`) use `GameData::default()` (empty);
+    populated catalogs exist only in unit tests. Restore matches the
+    live value exactly.
+  - `TownState.needs_naming`: false at every legal checkpoint
+    boundary by construction (a true flag means a pending naming
+    stop, which the boundary gate refuses).
+  - The two AI-minister planning fields
+    (`temporary_furniture_substitute_lumber`,
+    `previous_item_allocation_by_facility`) reset on retail save
+    loads by design and are rebuilt by the next automated city pass.
+  - The tactical-battle skip fields live in transient battle-context
+    structs that are not part of `GameState`.
+
+  With the counter carried, the restored continuation is
+  **bit-for-bit identical** to the uninterrupted game (measured:
+  three identical state digests incl. post-restore region creation;
+  zero field-level diffs).
+- **Ship order slots: advanced slots are `no_ship` until a
+  capability unlock assigns a type** (`technology.rs`
+  `update_naval_capability`; the early slots carry trader/indiaman/
+  frigate/ship_of_the_line from creation). Setting a quantity on a
+  `no_ship` slot is a silent no-op in the core (quantity recorded,
+  no materials reserved, nothing launches) while the raw limit reads
+  10000 - so the gateway (v2) presents such rows as
+  `limit: 0, constraint: "Locked"` and refuses `set_city_order` on
+  them with a 422 naming the slot. Measured: AI nations build
+  indiamans/traders through the early slots normally; a human
+  warship order on a locked advanced slot is now refused instead of
+  silently accepted. Minor open thread: which turn boundary
+  triggers an advanced-slot type assignment can vary between
+  otherwise-identical runs (capability-sync timing in the first
+  turns); the early slots and all gameplay-relevant state are
+  unaffected.
 - Upstream license unresolved: this repo stays private.'
 
 ## 2026-11-24 evening: TownNaming investigation (ChatGPT amendment, evidence per hierarchy)

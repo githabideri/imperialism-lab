@@ -174,6 +174,49 @@ s0/s1/s3/s13/s14. Random-game boots are unaffected (the densify pass
 is scenario-only), which the two-run digest tests
 (`run_transport.sh`, `run_city_economy.sh`) re-confirm.
 
+## 0004-region-marker-checkpoint
+
+File: `rust/crates/imperialism-core/src/game.rs` (one hunk). Adds two
+public accessors on `GameState`: `region_marker_id()` and
+`set_region_marker_id()` for the existing
+`MapMgr::next_region_marker_id` field. No logic change: the field,
+its `skip_serializing`/default-1 serde behavior, and the
+`allocate_region_marker` consumption are all untouched, so retail
+save semantics are exactly as before.
+
+Evidence class: **measured divergence + identity-key audit.**
+The checkpoint/restore test (v1 format) produced bit-identical
+continuations except for `map.tiles[*].region` of regions created
+after the restore: the uninterrupted game allocated markers 8/9
+(counter had advanced past the generation-time allocations) while the
+restored game re-allocated 1/2 (the deserialization default). The
+marker is not a cosmetic ordinal: `civilian_work.rs` (town
+development region walk, `tile.region == town_region`) and
+`ai_civilian.rs` (harvest-tile region lookup) compare markers to
+decide region membership, so re-issued ids conflate distinct
+regions. The accessors let the lab checkpoint layer carry the live
+counter as checkpoint-document metadata (version 2) without changing
+what the core writes to retail-format saves. v1 checkpoints remain
+restorable with the retail-faithful reset.
+
+Audit of every other `#[serde(skip)]` in the core (2026-11-25):
+`GameState.data` (news-story-id catalog) is `GameData::default()` in
+both real game constructors, so restore matches the live value (the
+populated catalogs exist only in unit tests); `TownState.needs_naming`
+is false at every checkpoint boundary by construction (a true flag
+means a pending naming stop, which the boundary gate rejects); the
+two AI-minister planning fields
+(`temporary_furniture_substitute_lumber`,
+`previous_item_allocation_by_facility`) reset on retail save loads by
+design and are rebuilt by the next automated city pass; the
+tactical-battle skip fields live in transient battle-context structs
+that are not part of `GameState`.
+
+**Verification.** `tests/run_checkpoint.sh` now asserts the restored
+continuation is bit-for-bit identical to the uninterrupted one
+(region creation after the restore included): identical digests,
+zero state diffs.
+
 ## Process
 
 New divergences get the next number, a README section stating the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checkpoint/restore determinism test (gateway feature).
+# Checkpoint/restore determinism test (gateway feature, checkpoint v2).
 #
 # runA: fresh boot -> 3 scripted turns -> checkpoint -> 3 more turns -> digest
 # runB: fresh boot -> 6 uninterrupted turns -> digest (+ state dump)
@@ -8,12 +8,14 @@
 #
 # Assertions:
 #   A == B    : the checkpoint operation is non-invasive.
-#   C exact   : the restore reproduces the checkpoint document bit-for-bit
-#               (full GameState including the RNG).
-#   B ~ C     : the restored continuation matches the uninterrupted one
-#               EXCEPT for map.tiles[*].region of regions created after
-#               the restore (retail's g_nNextRegionMarkerId is not part of
-#               the save format; a loaded process restarts it at 1).
+#   C exact   : the restored state equals the checkpoint document
+#               bit-for-bit (full GameState including the RNG).
+#   B == C    : the restored continuation matches the uninterrupted one
+#               bit-for-bit. Checkpoint v2 carries the live region-marker
+#               counter (retail g_nNextRegionMarkerId is not part of the
+#               save format and a loaded process would restart it at 1,
+#               re-issuing ids of existing regions; the marker is a
+#               region identity key, so the lab carries it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -69,16 +71,23 @@ else
   echo "FAIL: A != B (the checkpoint operation changed the source game)" >&2
   exit 1
 fi
+if [ "$dB" = "$dC" ]; then
+  echo "OK: restored continuation is bit-for-bit identical (B == C)"
+else
+  echo "FAIL: B != C (restore diverges from the uninterrupted run)" >&2
+  exit 1
+fi
 
-# Masked comparison: only map.tiles[*].region may differ (post-restore
-# region ordinals; the retail save format does not carry the counter).
+# Defense in depth: exact field-level comparison of the dumped states
+# (the digest equality already implies this; the walk names any field
+# that ever disagrees).
 python3 - "$TMPDIR_CKPT/B-final.json" "$TMPDIR_CKPT/C-final.json" <<'PYEOF'
 import json, sys
 a = json.load(open(sys.argv[1]))
 b = json.load(open(sys.argv[2]))
 diffs = []
 def walk(x, y, p):
-    if len(diffs) > 80:
+    if len(diffs) > 40:
         return
     if isinstance(x, dict) and isinstance(y, dict):
         for k in sorted(set(x) | set(y), key=str):
@@ -96,17 +105,12 @@ def walk(x, y, p):
             walk(u, v, p + "[" + str(i) + "]")
     else:
         if type(x) != type(y) or json.dumps(x) != json.dumps(y):
-            diffs.append(p + ": " + json.dumps(x)[:35] + " vs " + json.dumps(y)[:35])
+            diffs.append(p + ": " + json.dumps(x)[:40] + " vs " + json.dumps(y)[:40])
 walk(a, b, "$")
-ok = True
 for d in diffs:
-    if ".region" in d:
-        print("  region-ordinal diff (expected, save format):", d[:150])
-    else:
-        print("  UNEXPECTED DIFF:", d)
-        ok = False
-print("masked comparison: %d diffs, all region-ordinal: %s" % (len(diffs), ok))
-sys.exit(0 if ok else 1)
+    print("  DIFF:", d)
+print("exact comparison: %d diffs" % len(diffs))
+sys.exit(0 if not diffs else 1)
 PYEOF
 
 # Keep the dumps around for inspection (the trap removes $TMPDIR_CKPT).
