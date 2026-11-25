@@ -1,0 +1,897 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-25",
+  "scope": "Imperialism I single-player browser; manual intended behavior requires target-version reconciliation",
+  "requirements": [
+    {
+      "id": "MAN-SETUP",
+      "topic": "Game setup and difficulty",
+      "phase": "P1",
+      "required_information": "Nation, map/scenario, territory, difficulty and starting conditions",
+      "player_controls": "Choose nation/mode/difficulty; start or return",
+      "observable_outcome": "Correct player and readable starting state",
+      "task_ids": [
+        "M03",
+        "M07",
+        "M09"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        3,
+        6
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-HELP",
+      "topic": "Help, warnings and reports",
+      "phase": "P1",
+      "required_information": "Relevant warning, cause, consequence and report content",
+      "player_controls": "Open advice/history and inspect related state",
+      "observable_outcome": "Player can explain warning without raw logs",
+      "task_ids": [
+        "B06",
+        "M07",
+        "E15"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        7,
+        10
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TURN",
+      "topic": "Player orders and resolution order",
+      "phase": "P2",
+      "required_information": "Editable orders, pending decisions, phase timing and expected work",
+      "player_controls": "End Turn; answer genuine choices; review reports",
+      "observable_outcome": "Full economic turn completes without silent decisions",
+      "task_ids": [
+        "M07",
+        "E15"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        11,
+        12
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-PROVINCES",
+      "topic": "Countries, provinces, conquest and colonies",
+      "phase": "P3",
+      "required_information": "Tile/province/country/colony identity and known control",
+      "player_controls": "Inspect and choose correct geographic scale",
+      "observable_outcome": "Control changes propagate to readable economy/world state",
+      "task_ids": [
+        "M04",
+        "D01",
+        "D05",
+        "W06"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        13,
+        14
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-VICTORY",
+      "topic": "Council victory",
+      "phase": "P5",
+      "required_information": "Council goals, nominations/votes, control and final reason",
+      "player_controls": "Review election/progress and terminal results",
+      "observable_outcome": "Victory/defeat/time-limit recognized and reviewable",
+      "task_ids": [
+        "C02",
+        "C04"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        15,
+        15
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-SAVE",
+      "topic": "Saving and loading",
+      "phase": "P1",
+      "required_information": "Name, nation, turn/date, supported boundary and compatibility",
+      "player_controls": "Save/load at lawful lab boundary; reopen prepared start",
+      "observable_outcome": "Exact continuation and no silent fresh-game replacement",
+      "task_ids": [
+        "M08",
+        "C03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        17,
+        17
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-CAPITAL",
+      "topic": "Capital selection",
+      "phase": "P1",
+      "required_information": "Ownership, water/terrain, footprint, per-resource yield, healthy and maximum quantity-based food support",
+      "player_controls": "Inspect/compare/select; explicit confirm/cancel",
+      "observable_outcome": "Capital appears where chosen; location and local effects visible",
+      "task_ids": [
+        "M05",
+        "M06",
+        "M09"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        18,
+        18
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TERRAIN",
+      "topic": "Borders, terrain, towns and capital resources",
+      "phase": "P1",
+      "required_information": "Terrain, rivers/coast, visible resources, development, borders and structures",
+      "player_controls": "Inspect without issuing an order; toggle overlays",
+      "observable_outcome": "Underlying tile and appropriate unknowns remain readable",
+      "task_ids": [
+        "M02",
+        "M04"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        19,
+        20
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-NAVIGATION",
+      "topic": "Zoom, minimap and unit cycling",
+      "phase": "P1",
+      "required_information": "Local detail, overview extent, selected object and idle units",
+      "player_controls": "Pan/zoom/minimap/select/cycle/go to capital",
+      "observable_outcome": "Display and picking agree with core topology at every scale",
+      "task_ids": [
+        "M02",
+        "M03",
+        "M04"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        20,
+        21
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-ACTIONS",
+      "topic": "Contextual commands and selections",
+      "phase": "P2",
+      "required_information": "Selected unit, lawful target, mode, cost, work status and cancellation rule",
+      "player_controls": "Move/work/prospect/build; cancel/idle/sleep/done/disband as eligible",
+      "observable_outcome": "Intentional command with progress, result or clear rejection",
+      "task_ids": [
+        "B03",
+        "E08",
+        "E09"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        22,
+        24
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-CIVILIANS",
+      "topic": "Development and prospecting",
+      "phase": "P2",
+      "required_information": "Specialist capability, discovered resource, development level, tech and access",
+      "player_controls": "Prospect or improve appropriate site",
+      "observable_outcome": "Discovery/improvement affects visible and usable supply through real rules",
+      "task_ids": [
+        "E07",
+        "E08",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        25,
+        28
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-DEVELOPER",
+      "topic": "Developer and overseas development",
+      "phase": "P3",
+      "required_information": "Reward/uniqueness eligibility, embassy/land access, cost and resources",
+      "player_controls": "Receive lawful reward; purchase/develop eligible non-food overseas land",
+      "observable_outcome": "Real overseas profits/development; no University creation",
+      "task_ids": [
+        "B03",
+        "D06"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        28,
+        31
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-ARMY",
+      "topic": "Regiments and strategic land orders",
+      "phase": "P4",
+      "required_information": "Unit/province, mobile vs militia, health/experience, upgrades, route and war status",
+      "player_controls": "Select/organize/move/redeploy/attack/land/upgrade/retreat as eligible",
+      "observable_outcome": "Units, losses, control and recovery clearly located",
+      "task_ids": [
+        "W01",
+        "W02",
+        "W05",
+        "W06"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        32,
+        38
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-NAVY",
+      "topic": "Fleet and naval missions",
+      "phase": "P4",
+      "required_information": "Ships/fleets/admirals, sea zones, strength, aggression, mission and repair state",
+      "player_controls": "Organize/move/patrol/blockade/escort/landing decisions under actual rules",
+      "observable_outcome": "Mission and economic/combat effects visible",
+      "task_ids": [
+        "W03",
+        "W04",
+        "W05"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        38,
+        44
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-NETWORK",
+      "topic": "Transport connections",
+      "phase": "P2",
+      "required_information": "Gatherer, footprint, rail/water route, port-depot interaction and blockades",
+      "player_controls": "Build/connect/inspect routes and disrupted links",
+      "observable_outcome": "Additional usable resources or explained disconnection",
+      "task_ids": [
+        "E09",
+        "E10",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        44,
+        45
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TRANSPORT",
+      "topic": "Transport allocation and demand",
+      "phase": "P2",
+      "required_information": "Connected availability, desired/allocated quantities, stocks and shared capacity",
+      "player_controls": "Allocate/reduce commodities and raise capacity",
+      "observable_outcome": "Correct delivery/food/production consequences",
+      "task_ids": [
+        "E05",
+        "E10",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        46,
+        48
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TOWNS",
+      "topic": "Transported wealth and town industry",
+      "phase": "P3",
+      "required_information": "Provincial production/capacity, wealth resources, transport and development",
+      "player_controls": "Connect/develop/inspect provincial sources",
+      "observable_outcome": "Town output and gold/gems conversion distinguished from raw stock",
+      "task_ids": [
+        "D05",
+        "E01",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        49,
+        50
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-INDUSTRY",
+      "topic": "Industry, stock and production recipes",
+      "phase": "P2",
+      "required_information": "Warehouse, reservations, recipe, labor/capacity and timing",
+      "player_controls": "Set/reduce/revise production",
+      "observable_outcome": "Inputs and actual outputs reconcile at right boundary",
+      "task_ids": [
+        "E01",
+        "E02",
+        "E03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        50,
+        52
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TRAINING",
+      "topic": "Workers, training and migration",
+      "phase": "P2",
+      "required_information": "Skill bands, available/committed labor, training/migration costs and food",
+      "player_controls": "Train/migrate; free labor by changing competing orders",
+      "observable_outcome": "Actual workforce bands, health and labor change",
+      "task_ids": [
+        "E04",
+        "E06",
+        "E07"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        53,
+        53
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-FOOD",
+      "topic": "Food consumption, sickness and starvation",
+      "phase": "P2",
+      "required_information": "Food by type, transport, stock, canned reserves, preferences and forecast assumptions",
+      "player_controls": "Allocate/produce/buy canned food/change migration and related orders",
+      "observable_outcome": "Healthy/sick/starved outcomes distinct; no guaranteed uncertain trade",
+      "task_ids": [
+        "E05",
+        "E06",
+        "E10"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        53,
+        54
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-RECRUIT",
+      "topic": "Unit construction",
+      "phase": "P2",
+      "required_information": "Legitimate unlocked unit types, expert/army workforce costs, hull/material/cash constraints",
+      "player_controls": "Recruit/build legal units; disband where available",
+      "observable_outcome": "Specific new units or merchant capacity; workforce/material cost observed",
+      "task_ids": [
+        "B03",
+        "E07",
+        "W01",
+        "W03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        55,
+        57
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-BUILDINGS",
+      "topic": "Industrial construction and expansion",
+      "phase": "P2",
+      "required_information": "Unbuilt versus locked facility, recipe, costs and resulting capacity",
+      "player_controls": "Construct/expand/cancel under actual rules",
+      "observable_outcome": "Capacity becomes available; expenses and timing visible",
+      "task_ids": [
+        "E02",
+        "E03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        57,
+        59
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-RAILYARD",
+      "topic": "Transport-capacity production",
+      "phase": "P2",
+      "required_information": "Capacity addition recipe, lumber/steel/labor and nonpersistent order semantics",
+      "player_controls": "Order transport capacity",
+      "observable_outcome": "Actual capacity changes and next-turn order behavior explained",
+      "task_ids": [
+        "E10",
+        "E03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        60,
+        60
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TRADEPLAN",
+      "topic": "Trade planning and merchant shipping",
+      "phase": "P2",
+      "required_information": "Tradable catalog, permitted bid count, stock after reservations, prior price, relations and cargo",
+      "player_controls": "Set permitted bids/sale offers; choose eligible consulate/subsidy",
+      "observable_outcome": "Plans persist as intended; market access/cargo constraints visible",
+      "task_ids": [
+        "E12",
+        "E17"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        61,
+        66
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TRADEOFFERS",
+      "topic": "Live trade offers and market inspection",
+      "phase": "P2",
+      "required_information": "Seller, price, quantity, cash, remaining cargo and permitted market/stock context",
+      "player_controls": "Accept all/some; decline; stop offers for item; inspect while pending",
+      "observable_outcome": "Chosen transaction committed; unresolved choices preserved",
+      "task_ids": [
+        "E13"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        67,
+        69
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-DEALBOOK",
+      "topic": "Trade accounting and debt",
+      "phase": "P2",
+      "required_information": "Actual/missed deals, profits, upkeep, debt/interest and relevant account totals",
+      "player_controls": "Review pages/details without repeating transactions",
+      "observable_outcome": "Treasury/stock/cargo report reconciles; borrowing mechanism not invented",
+      "task_ids": [
+        "E14"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        69,
+        70
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-DIPLOMACY",
+      "topic": "Diplomatic information and orders",
+      "phase": "P3",
+      "required_information": "Exports, known relations, treaties, favored buyers, rivals and target eligibility",
+      "player_controls": "Consulates/embassies, aid/subsidies, pact/war/peace and empire proposals as legal",
+      "observable_outcome": "Costs, commitments, responses and development access visible",
+      "task_ids": [
+        "E17",
+        "D01",
+        "D02",
+        "D06"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        71,
+        79
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-INCOMING",
+      "topic": "Incoming diplomatic offers",
+      "phase": "P3",
+      "required_information": "Originator, proposal, relations, costs and acceptance/refusal consequences",
+      "player_controls": "Inspect world and answer pending offer",
+      "observable_outcome": "Correct political result; no silent walker decision",
+      "task_ids": [
+        "D03"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        80,
+        81
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-COMBAT",
+      "topic": "Battle resolution, reports and tactics",
+      "phase": "P5",
+      "required_information": "Resolution mode, deployment, initiative, range, health/morale and terrain",
+      "player_controls": "Choose strategic or supported tactical mode; deploy/move/fire/End Move/rally/sap/retreat/delegate",
+      "observable_outcome": "Opportunity fire, losses, forced surrender and campaign continuation understandable",
+      "task_ids": [
+        "W05",
+        "C01"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        82,
+        87
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TECH",
+      "topic": "Technology investment",
+      "phase": "P3",
+      "required_information": "Available/owned/purchasing technologies, costs, effects and timing",
+      "player_controls": "Invest/cancel before commitment; review history",
+      "observable_outcome": "Capability unlock affects actual legal actions at coherent boundary",
+      "task_ids": [
+        "E15",
+        "D04",
+        "D08"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        88,
+        90
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-SCENARIOS",
+      "topic": "Historical scenarios",
+      "phase": "P1",
+      "required_information": "Named historical situation, dates, nation and actual supported files",
+      "player_controls": "Choose/start/play appropriate scenario",
+      "observable_outcome": "Boot and continuing gameplay proven separately",
+      "task_ids": [
+        "B01",
+        "M09",
+        "D07",
+        "C04"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        91,
+        92
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-CIV",
+      "topic": "Civilian tutorial",
+      "phase": "P2",
+      "required_information": "Manual focused tutorial instructions and real scenario mapping",
+      "player_controls": "Agent exercises prospect/build/develop/cancel/disband",
+      "observable_outcome": "Focused regression only; normal integration still required",
+      "task_ids": [
+        "E08",
+        "E09",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        93,
+        97
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-ARMY",
+      "topic": "Military tutorial",
+      "phase": "P4",
+      "required_information": "Tutorial army situation and mobility restrictions",
+      "player_controls": "Agent rehearses scouting/attack/report/healing",
+      "observable_outcome": "Specific combat outcome observed; not a long campaign claim",
+      "task_ids": [
+        "W02",
+        "W05",
+        "W07"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        97,
+        99
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-NAVY",
+      "topic": "Naval tutorial",
+      "phase": "P4",
+      "required_information": "Tutorial fleet, aggression and sea-zone context",
+      "player_controls": "Agent rehearses patrol/blockade",
+      "observable_outcome": "Naval result with actual mission state",
+      "task_ids": [
+        "W04",
+        "W07"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        99,
+        100
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-TRANSPORT",
+      "topic": "Transport tutorial",
+      "phase": "P2",
+      "required_information": "Tutorial available/demanded quantities and capacity",
+      "player_controls": "Agent adjusts allocation",
+      "observable_outcome": "Deliveries and shortage effects verified",
+      "task_ids": [
+        "E10",
+        "E11"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        101,
+        102
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-INDUSTRY",
+      "topic": "Industry tutorial",
+      "phase": "P2",
+      "required_information": "Tutorial stock/capacity/workforce and recipes",
+      "player_controls": "Agent produces/expands/recruits legal Miner/trains/migrates",
+      "observable_outcome": "Actual changes verified; no generic Developer workaround",
+      "task_ids": [
+        "E02",
+        "E03",
+        "E06",
+        "E07"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        102,
+        105
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-TRADE",
+      "topic": "Trade tutorial",
+      "phase": "P2",
+      "required_information": "Tutorial bids/offers, market visibility and cargo",
+      "player_controls": "Agent answers real offers and reviews deals",
+      "observable_outcome": "Accepted/declined/partial outcomes correctly accounted",
+      "task_ids": [
+        "E12",
+        "E13",
+        "E14"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        105,
+        107
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-TUT-DIPLOMACY",
+      "topic": "Diplomacy tutorial",
+      "phase": "P3",
+      "required_information": "Tutorial minor exports/rivals/relationships",
+      "player_controls": "Agent establishes policy and sees status",
+      "observable_outcome": "Diplomatic effect observed; no forced counterpart acceptance",
+      "task_ids": [
+        "E17",
+        "D01",
+        "D02"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        108,
+        110
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-HOTKEYS",
+      "topic": "Screen and command shortcuts",
+      "phase": "P5",
+      "required_information": "Discoverable current controls and navigation",
+      "player_controls": "Use supported keyboard alternatives",
+      "observable_outcome": "Accessible controls without requiring exact1997 key binding",
+      "task_ids": [
+        "M07",
+        "C05"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        111,
+        111
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "MAN-STRATEGY",
+      "topic": "Strategy ideas",
+      "phase": "P2",
+      "required_information": "Relevant options and tradeoffs from several documented approaches",
+      "player_controls": "Player chooses strategy; agent diversifies fixtures",
+      "observable_outcome": "UI supports alternatives without hardcoding an optimal opening",
+      "task_ids": [
+        "E16",
+        "D07",
+        "W07",
+        "C04"
+      ],
+      "source": "MANUAL",
+      "printed_pages": [
+        112,
+        113
+      ],
+      "status": "requires local reconciliation",
+      "evidence_class": "documented intention; proposed UI/test acceptance"
+    },
+    {
+      "id": "LAB-PURITY",
+      "topic": "Pure and fair observations",
+      "phase": "P1",
+      "required_information": "State revision and allowed player knowledge",
+      "player_controls": "Inspect/poll/zoom/cancel without mutation",
+      "observable_outcome": "Same state/RNG/continuation regardless of observation frequency",
+      "task_ids": [
+        "M01",
+        "M04",
+        "D08",
+        "A01"
+      ],
+      "source": "U03 U10 U14 U17",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    },
+    {
+      "id": "LAB-LEGALITY",
+      "topic": "Shared player action restrictions",
+      "phase": "P0",
+      "required_information": "Phase, authority, original-facing eligibility and affordability",
+      "player_controls": "Use same legal actions through browser/API",
+      "observable_outcome": "Illegal internal primitives cannot become player cheats",
+      "task_ids": [
+        "B03",
+        "M01",
+        "A01"
+      ],
+      "source": "U06 U07",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    },
+    {
+      "id": "LAB-REPLAY",
+      "topic": "Exact lab checkpoints",
+      "phase": "P1",
+      "required_information": "Full runtime identity, content/build/schema and boundary",
+      "player_controls": "Save/restore through supported workflow",
+      "observable_outcome": "Exact future continuation including post-restore identities",
+      "task_ids": [
+        "B02",
+        "M08",
+        "C03",
+        "A02"
+      ],
+      "source": "LOCAL-REPORTS",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    },
+    {
+      "id": "LAB-REVIEW",
+      "topic": "Human testing readiness",
+      "phase": "P1",
+      "required_information": "Complete player goal and tested browser route",
+      "player_controls": "Human judges clarity/control/fidelity",
+      "observable_outcome": "No manual QA/micromanagement or machine-room steps",
+      "task_ids": [
+        "B07",
+        "M09",
+        "E16",
+        "D07",
+        "W07",
+        "C06"
+      ],
+      "source": "USER-SCREEN",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    },
+    {
+      "id": "LAB-ASSETS",
+      "topic": "Text and asset completeness",
+      "phase": "P0",
+      "required_information": "Actual labels, news/help catalog and scenario provenance",
+      "player_controls": "Read meaningful reports and see distinct symbols",
+      "observable_outcome": "Deterministic missing content is not called complete",
+      "task_ids": [
+        "B06",
+        "M07",
+        "C05"
+      ],
+      "source": "U15",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    },
+    {
+      "id": "LAB-FAILURES",
+      "topic": "Recoverable errors and stable session",
+      "phase": "P1",
+      "required_information": "What failed, what changed, recovery and compatibility",
+      "player_controls": "Retry safely or load supported save",
+      "observable_outcome": "No duplicate purchase or silent new-game reset",
+      "task_ids": [
+        "B02",
+        "M08",
+        "C03"
+      ],
+      "source": "LOCAL-REPORTS",
+      "status": "proposed acceptance requirement",
+      "evidence_class": "design recommendation from supplied problem and implementation evidence"
+    }
+  ]
+}

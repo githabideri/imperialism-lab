@@ -9,36 +9,47 @@
 <body>
 <header>
   <h1>Imperialism Lab</h1>
+  <span id="instance" class="badge" title="This instance"></span>
   <span id="status" class="status">connecting…</span>
-  <input id="token" type="password" placeholder="bearer token" spellcheck="false">
   <span id="meta"></span>
+  <input id="token" type="password" placeholder="bearer token" spellcheck="false">
+  <label class="chk"><input type="checkbox" id="diagtoggle"> diagnostics</label>
 </header>
 <main>
   <section id="mapwrap">
-    <canvas id="map" width="864" height="480"></canvas>
+    <div id="mapbar">
+      <button id="zoomout" type="button" title="Zoom out">−</button>
+      <button id="zoomin" type="button" title="Zoom in">+</button>
+      <button id="resetview" type="button" title="Show the whole map">whole map</button>
+      <button id="gotohome" type="button" title="Center on your nation">go to home</button>
+      <button id="gotocapital" type="button" title="Center on your capital">go to capital</button>
+      <span id="zoomlabel" class="muted"></span>
+    </div>
+    <div id="mapcanvas">
+      <canvas id="map"></canvas>
+      <div id="mapoverlays">
+        <canvas id="minimap" width="122" height="66" title="World overview — click to jump"></canvas>
+        <div id="legend">
+          <div id="legendcontent"></div>
+          <button id="legendtoggle" type="button">hide</button>
+        </div>
+      </div>
+    </div>
   </section>
   <aside id="panel">
-    <h2>Turn</h2>
-    <dl id="turninfo"></dl>
-    <h2>Capital site</h2>
-    <div id="sitebox"><span class="muted">…</span></div>
-    <h2>Current stop</h2>
-    <div id="stopbox"></div>
-    <h2>Actions</h2>
-    <div id="actions"></div>
-    <h2>Civilian movement</h2>
-    <div id="movebox">
-      <label>unit
-        <select id="moveunit"><option value="">—</option></select>
-      </label>
-      <span id="movehint">pick a unit, then click a destination tile on the map</span>
+    <h2>Your task</h2>
+    <div id="taskbox"><span class="muted">…</span></div>
+    <div id="taskdetail" class="diaghidden"></div>
+    <h2>Selected place</h2>
+    <div id="sitebox"><span class="muted">Click a tile on the map to inspect it.</span></div>
+    <h2>Home city — orders (quantity / limit)</h2>
+    <div id="cityorders" class="compact"></div>
+    <h2>Save &amp; load</h2>
+    <div id="savebox"><span class="muted">…</span></div>
+    <div id="setupwrap">
+      <h2>New game <span class="muted">(this instance only)</span></h2>
+      <div id="setupbox"><span class="muted">…</span></div>
     </div>
-<div id="panel2" class="panel">
-  <h2>home city orders (quantity / limit)</h2>
-  <div id="cityorders" class="compact"></div>
-  <button id="dealbook" type="button">deal book totals</button>
-  <button id="checkpoint" type="button">take checkpoint</button>
-</div>
     <h2>Events</h2>
     <ol id="events" reversed></ol>
   </aside>

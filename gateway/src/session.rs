@@ -9,7 +9,7 @@ use imperialism_formats::RetailAssets;
 use imperialism_core::{
     MajorNationId, PhaseCode, TurnStop,
     capital_site_report, confirm_capital_site, enter_strategic_map_without_capital_selection,
-    validate_capital_site_selection, CivilianOrderRejection, CivilianTileAction,
+    validate_capital_site_selection, CitySiteError, CivilianOrderRejection, CivilianTileAction,
     CivilianUnitId, GameState, TileId,
 };
 use serde_json::{Value, json};
@@ -20,18 +20,30 @@ use crate::observation::{self, phase_of};
 const EVENT_CAP: usize = 1024;
 const REPLAY_CAP: usize = 4096;
 
+fn env_str_or(key: &str, default: &str) -> String {
+    std::env::var(key).unwrap_or_else(|_| default.to_owned())
+}
+
+fn env_flag(key: &str) -> bool {
+    matches!(std::env::var(key).as_deref(), Ok("1") | Ok("true") | Ok("yes"))
+}
+
 #[derive(Clone)]
 pub struct GameSession {
-    human_nation: MajorNationId,
-    seed: u32,
     token: Arc<Mutex<String>>,
-    /// Retail string tables (name pools, headlines). Shared, read-only.
+    /// Retail string tables (name pools, headlines, news templates).
+    /// Shared, read-only.
     assets: Arc<RetailAssets>,
     core: Arc<Mutex<Core>>,
 }
 
 struct Core {
     state: GameState,
+    /// The player's nation in the current game. Lives inside the locked
+    /// core so a `new_game`/checkpoint-load can replace the whole session
+    /// identity atomically.
+    human: MajorNationId,
+    seed: u32,
     /// The last stop the turn driver returned (or `None` right after boot).
     /// The phase code lags the stop, so this is the fine-grained decision
     /// signal for observations.
@@ -109,7 +121,7 @@ pub fn provinces(&self) -> Value {
 /// quantity queries are pure computations over state, no RNG, no mutation.
 pub fn city_orders(&self) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-    let nation = self.human_nation;
+    let nation = c.human;
     // One shared snapshot for the ship-slot and university gates: both
     // read capability tables that only exist in the serialized state.
     let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
@@ -177,10 +189,18 @@ pub fn city_orders(&self) -> Value {
             "phase": crate::observation::phase_name(phase),
             "revision": c.revision,
         });
-        match validate_capital_site_selection(&c.state, self.human_nation, tile) {
+        match validate_capital_site_selection(&c.state, c.human, tile) {
             Err(e) => {
                 let mut doc = base(false);
-                doc["reason"] = json!(format!("{e:?}"));
+                // Player-facing sentence, not the engine's variant name
+                // (M07: no raw language in the player view); the raw code
+                // stays available in the diagnostics view.
+                doc["reason"] = json!(match &e {
+                    CitySiteError::NotOwned => "this tile is not under your nation's control",
+                    CitySiteError::UnsupportedTerrain => "this terrain cannot host a city",
+                    CitySiteError::InvalidHomeSite => "this tile is not a valid capital site",
+                });
+                doc["reason_code"] = json!(format!("{e:?}"));
                 Ok(doc)
             }
             Ok(site) => {
@@ -409,7 +429,7 @@ pub fn engineers(&self) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     // Serialize the human nation id with the same impl the snapshot uses,
     // so the comparison below is representation-exact.
-    let human = serde_json::to_value(self.human_nation.nation())
+    let human = serde_json::to_value(c.human.nation())
         .unwrap_or_else(|_| json!(null));
     let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
     let mut out = Vec::new();
@@ -477,12 +497,12 @@ pub fn engineers(&self) -> Value {
         assets: Arc<RetailAssets>,
     ) -> Self {
         Self {
-            human_nation,
-            seed,
             token: Arc::new(Mutex::new(String::new())),
             assets,
             core: Arc::new(Mutex::new(Core {
                 state,
+                human: human_nation,
+                seed,
                 last_stop: None,
                 poisoned: false,
                 revision: 0,
@@ -540,8 +560,8 @@ pub fn engineers(&self) -> Value {
         Ok(serde_json::json!({
             "version": 2,
             "phase": phase,
-            "human_nation": self.human_nation.get(),
-            "seed": self.seed,
+            "human_nation": core.human.get(),
+            "seed": core.seed,
             // Lab-checkpoint-only metadata (not part of the retail .imp
             // format): the live region-marker counter. The core's
             // next_region_marker_id is skip_serializing (retail saves
@@ -554,11 +574,298 @@ pub fn engineers(&self) -> Value {
     }
 
     pub fn human_nation(&self) -> MajorNationId {
-        self.human_nation
+        self.core.lock().unwrap_or_else(|e| e.into_inner()).human
     }
 
     pub fn seed(&self) -> u32 {
-        self.seed
+        self.core.lock().unwrap_or_else(|e| e.into_inner()).seed
+    }
+
+    /// GET /v1/games/local/newspaper — the rendered newspaper page for the
+    /// human nation (pure read; the stop stays pending until closed).
+    pub fn newspaper(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        crate::newspaper::build_newspaper(&c.state, c.human, &self.assets)
+    }
+
+    /// GET /v1/setup/options — the new-game form's vocabulary (retail
+    /// scenario inventory + random-mode choices). Static per asset tree.
+    pub fn setup_options(&self) -> Value {
+        crate::gamefactory::setup_options(&self.assets)
+    }
+
+    /// Whether this instance may create new games and load checkpoints from
+    /// the browser (the isolated test instance). Production keeps
+    /// `IMPERIALISM_SESSIONS` unset: its game is what it booted with, and a
+    /// restart restores the saved checkpoint instead of substituting a fresh
+    /// campaign.
+    pub fn sessions_enabled(&self) -> bool {
+        env_flag("IMPERIALISM_SESSIONS")
+    }
+
+    pub fn checkpoint_dir(&self) -> String {
+        env_str_or("IMPERIALISM_CHECKPOINT_DIR", "/var/lib/imperialism-lab/checkpoints")
+    }
+
+    /// POST /v1/games/local/new-game — replace the in-memory game with a
+    /// freshly created one (retail random start or a named scenario). The
+    /// game is built BEFORE the session is touched: a failed creation never
+    /// destroys the current game. Gated by IMPERIALISM_SESSIONS.
+    pub async fn new_game(&self, setup_json: &Value) -> (StatusCode, Value) {
+        if !self.sessions_enabled() {
+            return (
+                StatusCode::FORBIDDEN,
+                json!({"error": "sessions_disabled",
+                       "detail": "this instance is fixed to its boot configuration (the production game). New games and checkpoint loads live on the test instance."}),
+            );
+        }
+        let setup = match crate::gamefactory::GameSetup::from_json(setup_json) {
+            Ok(s) => s,
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "invalid_setup", "detail": e}),
+                )
+            }
+        };
+        let runtime_seed = setup_json["runtime_seed"]
+            .as_u64()
+            .map(|v| v as u32)
+            .unwrap_or(42);
+        let setup_desc = format!("{setup:?}");
+        let assets = self.assets.clone();
+        let created = tokio::task::spawn_blocking(move || {
+            crate::gamefactory::create_game(&assets, runtime_seed, &setup)
+        })
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "internal", "detail": e.to_string()})))
+        .and_then(|r| match r {
+            Ok(c) => Ok(c),
+            Err(e) => Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "game_creation_failed", "detail": e}),
+            )),
+        });
+        let created = match created {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        {
+            let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            c.state = created.state;
+            c.human = created.human;
+            c.seed = created.seed;
+            c.last_stop = None;
+            c.poisoned = false;
+            c.revision = 0;
+            c.events.clear();
+            c.seq = 0;
+            c.replay.clear();
+            c.replay_order.clear();
+            c.seq += 1;
+            let seq = c.seq;
+            c.events.push_back(json!({
+                "seq": seq,
+                "request_id": "",
+                "action": "new_game",
+                "body": json!({"setup": setup_desc}),
+                "stop_after": null,
+                "revision": 0,
+            }));
+        }
+        let phase = self
+            .state_value()
+            .ok()
+            .and_then(|v| v["turn"]["phase"].as_i64())
+            .unwrap_or(-1);
+        (
+            StatusCode::CREATED,
+            json!({
+                "created": true,
+                "revision": 0,
+                "human_nation": created.human.get(),
+                "seed": created.seed,
+                "phase": observation::phase_name(phase),
+            }),
+        )
+    }
+
+    /// GET /v1/games/local/checkpoints — the saved checkpoints in this
+    /// instance's checkpoint directory (newest first). Read-only listing.
+    pub fn list_checkpoints(&self) -> Value {
+        let dir = self.checkpoint_dir();
+        let mut out = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !name.ends_with(".json") || name.ends_with(".tmp") {
+                    continue;
+                }
+                let raw = match std::fs::read_to_string(&path) {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                };
+                let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+                    continue;
+                };
+                let turn = doc
+                    .pointer("/turn/economic_turn")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                out.push(json!({
+                    "name": name,
+                    "turn": turn,
+                    "phase": doc.get("phase"),
+                    "version": doc.get("version"),
+                    "human_nation": doc.get("human_nation"),
+                    "seed": doc.get("seed"),
+                    "size": raw.len(),
+                    "modified": entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
+                }));
+            }
+        }
+        out.sort_by(|a, b| b["modified"].as_u64().unwrap_or(0).cmp(&a["modified"].as_u64().unwrap_or(0)));
+        json!({"checkpoints": out, "count": out.len()})
+    }
+
+    /// POST /v1/games/local/checkpoints/load — restore a saved checkpoint
+    /// into this instance (the browser's load button). The checkpoint is
+    /// parsed and validated BEFORE the session is touched: a bad file never
+    /// destroys the current game. Gated by IMPERIALISM_SESSIONS.
+    pub fn load_checkpoint(&self, name: &str) -> (StatusCode, Value) {
+        if !self.sessions_enabled() {
+            return (
+                StatusCode::FORBIDDEN,
+                json!({"error": "sessions_disabled",
+                       "detail": "this instance is fixed to its boot configuration (the production game). Checkpoint loads live on the test instance."}),
+            );
+        }
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains("..")
+            || name.contains('\0')
+            || !name.ends_with(".json")
+        {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": "checkpoint name must be a plain .json file name"}),
+            );
+        }
+        let path = std::path::Path::new(&self.checkpoint_dir()).join(name);
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(r) => r,
+            Err(e) => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    json!({"error": "not_found", "detail": format!("checkpoint {name}: {e}")}),
+                )
+            }
+        };
+        let doc: Value = match serde_json::from_str(&raw) {
+            Ok(d) => d,
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_checkpoint", "detail": format!("{name}: {e}")}),
+                )
+            }
+        };
+        let version = doc.get("version").and_then(Value::as_u64).unwrap_or(1);
+        if !matches!(version, 1 | 2) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "unsupported_version", "detail": format!("{name}: version {version} (this build restores v2 exact-continuation checkpoints)")}),
+            );
+        }
+        if doc.get("phase").and_then(Value::as_i64) != Some(5) {
+            return (
+                StatusCode::CONFLICT,
+                json!({"error": "wrong_boundary", "detail": format!("{name}: not saved at the PlayerOrders boundary")}),
+            );
+        }
+        let mut state: GameState = match serde_json::from_value(doc.get("state").cloned().unwrap_or(Value::Null)) {
+            Ok(s) => s,
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_state", "detail": format!("{name}: {e} (the checkpoint was likely written by a different build)")}),
+                )
+            }
+        };
+        if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
+            state.set_region_marker_id(id as i32);
+        }
+        // The app re-injects the retail story-id catalog on every load
+        // (ui/load_save.rs); the serialized state does not carry it.
+        state.set_game_data(imperialism_core::GameData::from_news_story_ids(
+            self.assets.news_table().story_ids().to_vec(),
+        ));
+        let nation_u = match doc.get("human_nation").and_then(Value::as_u64) {
+            Some(n) => n as u8,
+            None => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_checkpoint", "detail": format!("{name}: missing human_nation")}),
+                )
+            }
+        };
+        let human = match MajorNationId::try_new(nation_u) {
+            Some(h) => h,
+            None => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_checkpoint", "detail": format!("{name}: nation {nation_u} out of range")}),
+                )
+            }
+        };
+        let seed = doc.get("seed").and_then(Value::as_u64).unwrap_or(42) as u32;
+        let econ = doc
+            .pointer("/turn/economic_turn")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        {
+            let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            c.state = state;
+            c.human = human;
+            c.seed = seed;
+            c.last_stop = None;
+            c.poisoned = false;
+            c.revision = 0;
+            c.events.clear();
+            c.seq = 0;
+            c.replay.clear();
+            c.replay_order.clear();
+            c.seq += 1;
+            let seq = c.seq;
+            c.events.push_back(json!({
+                "seq": seq,
+                "request_id": "",
+                "action": "load_checkpoint",
+                "body": json!({"name": name}),
+                "stop_after": null,
+                "revision": 0,
+            }));
+        }
+        eprintln!("imperialism-lab gateway: LOADED checkpoint {name} (human {}, turn {econ}, seed {seed})", human.get());
+        let phase = self
+            .state_value()
+            .ok()
+            .and_then(|v| v["turn"]["phase"].as_i64())
+            .unwrap_or(-1);
+        (
+            StatusCode::OK,
+            json!({
+                "loaded": name,
+                "revision": 0,
+                "human_nation": human.get(),
+                "turn": econ,
+                "seed": seed,
+                "phase": observation::phase_name(phase),
+            }),
+        )
     }
 
     pub fn revision(&self) -> u64 {
@@ -571,7 +878,7 @@ pub fn engineers(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        observation::build_observation(&c.state, c.revision, self.human_nation, c.last_stop.as_deref(), &self.assets)
+        observation::build_observation(&c.state, c.revision, c.human, c.last_stop.as_deref(), &self.assets)
     }
 
     /// Single-lock read of the serialized `turn` table (health route).
@@ -588,7 +895,7 @@ pub fn engineers(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        let h = c.state.deal_book_history(self.human_nation);
+        let h = c.state.deal_book_history(c.human);
         let t = &h.totals;
         json!({
             "totals": {
@@ -613,7 +920,7 @@ pub fn engineers(&self) -> Value {
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
-        crate::mapview::build_map_view(&snapshot, self.human_nation.get())
+        crate::mapview::build_map_view(&snapshot, c.human.get())
     }
 
     pub fn events_json(&self) -> Value {
@@ -631,7 +938,7 @@ pub fn engineers(&self) -> Value {
     /// serialized and no observation can interleave mid-mutation.
     pub async fn apply(&self, req: CommandRequest) -> (StatusCode, Value) {
         let req_id = req.request_id.clone();
-        let human = self.human_nation;
+        let human = self.human_nation();
         let core = self.core.clone();
         let assets = self.assets.clone();
         let out = tokio::task::spawn_blocking(move || {

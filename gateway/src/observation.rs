@@ -263,6 +263,136 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>) -> V
     Value::Null
 }
 
+/// Player-facing task model (M07): the current situation in player
+/// language. Raw phase/stop names stay available, but only inside the
+/// `diagnostics` block — the player sees what to do, not which engine
+/// phase code is running. Pure: derived from state, phase, last stop.
+/// Labels are presentation, not rules: no gameplay logic lives here.
+pub fn player_task(
+    phase: i64,
+    last_stop: Option<&str>,
+    pending_town_naming: bool,
+    revision: u64,
+) -> Value {
+    let (task, label, description) = if pending_town_naming {
+        (
+            "town_naming",
+            "Name your new town",
+            "A town you built just appeared on the map. Give it a name, then the turn continues.",
+        )
+    } else {
+        match last_stop {
+            Some("newspaper") => (
+                "newspaper",
+                "Read the newspaper",
+                "Your quarterly report is ready. Read it, then continue.",
+            ),
+            Some("deal_book") => (
+                "deal_book",
+                "Review the deal book",
+                "The results of this turn's trade activity are posted. Nothing is decided here; it is a record.",
+            ),
+            Some("trade_offer") => (
+                "trade_offer",
+                "A trade offer is waiting",
+                "A foreign trader wants to do business with you. Decide how much to trade; you can refuse.",
+            ),
+            Some("diplomacy_offer") => (
+                "diplomacy_offer",
+                "A diplomatic offer is waiting",
+                "Another power has a proposal for you. Review its terms, then accept or refuse.",
+            ),
+            Some("diplomacy_war_join") => (
+                "diplomacy_war_join",
+                "A power asks you to join a war",
+                "Accepting commits your nation to that conflict. Review the situation, then decide.",
+            ),
+            Some("technology_advance") => (
+                "technology_report",
+                "Review the technology report",
+                "New research is available. Review it, then continue.",
+            ),
+            Some("opening_cinematic") => (
+                "opening_cinematic",
+                "The campaign is beginning",
+                "Acknowledge the opening to start play.",
+            ),
+            Some("decade_cinematic") => (
+                "decade_cinematic",
+                "A new decade begins",
+                "The campaign has entered a new decade. Acknowledge it to continue.",
+            ),
+            Some("council_of_governors") => (
+                "council_of_governors",
+                "The council of governors is in session",
+                "Your government reports on the state of the nation. Review it, then continue.",
+            ),
+            Some("great_power_loss") => (
+                "great_power_loss",
+                "A great power has fallen",
+                "One of the great powers has been eliminated from the campaign. Take it in, then continue.",
+            ),
+            Some("post_combat_reports") => (
+                "post_combat_reports",
+                "Review the battle reports",
+                "The fighting is over. Review the outcomes, then continue.",
+            ),
+            Some("land_battle") => (
+                "land_battle",
+                "A land battle is ready to resolve",
+                "Your armies are engaged. Resolve the battle (this build resolves battles the way the original's Auto mode does; manual tactical control comes later).",
+            ),
+            Some("naval_battle") => (
+                "naval_battle",
+                "A naval battle is ready to resolve",
+                "Your fleets are engaged. Resolve the battle (this build resolves battles the way the original's Auto mode does; manual tactical control comes later).",
+            ),
+            Some("game_score") => (
+                "game_score",
+                "The campaign is ending",
+                "Review the final results.",
+            ),
+            Some("high_scores") => (
+                "high_scores",
+                "The final scores",
+                "Review the results, then continue.",
+            ),
+            Some("player_orders") | _ => {
+                if phase == 2 {
+                    (
+                        "capital_selection",
+                        "Choose your capital",
+                        "This is where your capital city will stand. Click any tile to inspect it (nothing is built until you confirm), compare sites, and establish your capital where you want it.",
+                    )
+                } else if phase == 5 || last_stop == Some("player_orders") {
+                    (
+                        "player_orders",
+                        "Your orders for the season",
+                        "Set your city's orders, move your workers, then end the turn when you are ready.",
+                    )
+                } else {
+                    (
+                        "campaign_in_progress",
+                        "The campaign is moving",
+                        "The world is playing itself for a moment. Nothing needs your decision right now.",
+                    )
+                }
+            }
+        }
+    };
+    json!({
+        "task": task,
+        "label": label,
+        "description": description,
+        "diagnostics": {
+            "phase": phase_name(phase),
+            "phase_code": phase,
+            "last_stop": last_stop,
+            "revision": revision,
+        },
+    })
+}
+
 /// The full /observation document. `state` must be borrowed under the
 /// session lock for the whole call (typed getters + one serialization).
 pub fn build_observation(
@@ -309,6 +439,7 @@ pub fn build_observation(
             "difficulty": turn["difficulty"],
             "scenario_map": turn["scenario_map"],
         },
+        "player_task": player_task(phase, last_stop, state.pending_town_naming().is_some(), revision),
         "pending_decision": pending_decision(state, phase, last_stop),
         "legal_actions": legal_actions(state, phase, last_stop),
         "last_stop": last_stop,

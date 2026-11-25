@@ -1,0 +1,17 @@
+#!/bin/bash
+# M03 new-game regression: setup options, byte-identical env-equivalent
+# game, scenario boot, player-readable rejects, non-mutation, and the
+# production instance's 403.
+set -u
+cd "$(dirname "$0")/.."
+for port in 8598; do
+  pid=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1
+done
+timeout 900 python3 agents/python/test_new_game.py 8598 > /tmp/newgame.out 2>&1
+A=$?
+tail -3 /tmp/newgame.out
+if [ "$A" -ne 0 ] || ! grep -q "NEW GAME PASS" /tmp/newgame.out; then
+  echo "NEW GAME TEST FAIL (exit $A)"; exit 1
+fi
+echo "NEW GAME TEST PASS"
