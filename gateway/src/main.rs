@@ -272,6 +272,27 @@ async fn map_view(
     Ok((StatusCode::OK, Json(session.map_view())))
 }
 
+/// `GET /v1/games/local/capital-preview?tile=N` — the retail place-city
+/// dialog as a pure inspection (validate + site report; no mutation,
+/// no RNG). Committing remains the separate `confirm_capital_site`
+/// command.
+async fn capital_preview(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<TileQuery>,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    match session.capital_preview(q.tile) {
+        Ok(v) => Ok((StatusCode::OK, Json(v))),
+        Err((status, body)) => Ok((status, Json(body))),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct TileQuery {
+    tile: u16,
+}
+
 async fn events(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -485,6 +506,7 @@ async fn main() {
         .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
         .route("/v1/games/local/map", get(map_view))
+        .route("/v1/games/local/capital-preview", get(capital_preview))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))
         .route("/v1/games/local/checkpoint", axum::routing::post(checkpoint))

@@ -304,6 +304,8 @@ pub fn build_observation(
             "phase": phase_name(phase),
             "active_nation": active,
             "active_nation_name": nation_name(active),
+            "human_nation": human.nation().get(),
+            "human_nation_name": nation_name(human.nation().get() as i64),
             "difficulty": turn["difficulty"],
             "scenario_map": turn["scenario_map"],
         },

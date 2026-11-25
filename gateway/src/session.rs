@@ -152,6 +152,52 @@ pub fn city_orders(&self) -> Value {
     json!({"orders": rows, "count": rows.len()})
 }
 
+    /// GET /v1/games/local/capital-preview?tile=N — the retail
+    /// `TPlaceCityDialog` flow as a pure inspection: validate the
+    /// candidate, then compute the site report. No mutation, no RNG
+    /// draw: any number of previews leaves the game bit-for-bit
+    /// unchanged; committing is the separate `confirm_capital_site`
+    /// command, which re-validates against the live state.
+    pub fn capital_preview(&self, tile: u16) -> Result<Value, (StatusCode, Value)> {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let tile = match TileId::try_new(tile) {
+            Some(t) => t,
+            None => {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": format!("tile {tile} out of range (0..6480)")}),
+                ))
+            }
+        };
+        let phase = phase_of(&c.state);
+        let base = |legal: bool| json!({
+            "tile": tile.get(),
+            "legal": legal,
+            "phase_code": phase,
+            "phase": crate::observation::phase_name(phase),
+            "revision": c.revision,
+        });
+        match validate_capital_site_selection(&c.state, self.human_nation, tile) {
+            Err(e) => {
+                let mut doc = base(false);
+                doc["reason"] = json!(format!("{e:?}"));
+                Ok(doc)
+            }
+            Ok(site) => {
+                let report = capital_site_report(&c.state, site);
+                let t = tile.get();
+                let mut doc = base(true);
+                doc["footprint"] = json!([t].into_iter().chain(hex_neighbors(t)).collect::<Vec<_>>());
+                doc["yields"] = serde_json::to_value(report.yields).unwrap_or(json!({}));
+                doc["total_food"] = json!(report.total_food);
+                doc["sustainable_population"] = json!(report.sustainable_population);
+                doc["visible_resource_count"] = json!(report.visible_resource_count());
+                doc["assumptions"] = json!("Local site estimate: the yields of this tile and its six neighbors under the current development and visibility. It is not a promise about later transport allocations, consumption, growth or events.");
+                Ok(doc)
+            }
+        }
+    }
+
 
 
 /// GET /v1/games/local/roster — unit counts by (type, owner nation) for the
@@ -567,7 +613,7 @@ pub fn engineers(&self) -> Value {
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
-        crate::mapview::build_map_view(&snapshot)
+        crate::mapview::build_map_view(&snapshot, self.human_nation.get())
     }
 
     pub fn events_json(&self) -> Value {
@@ -618,6 +664,32 @@ pub fn engineers(&self) -> Value {
 /// advanced slots hold `ship_type: "no_ship"` until technology unlocks a
 /// type into them. Reading the slot from the serialized state (the
 /// `nations.majors.<id>.city.orders.ships.<slot>` block).
+/// The six hex neighbors of a grid index (odd-row layout, 108x60,
+/// horizontal wrap) — a display-port of the core's `MapGeometry::
+/// neighbor` rules (map_geometry.rs). Used only to *show* the tiles
+/// behind a site report; the numbers themselves come from the core.
+fn hex_neighbors(i: u16) -> Vec<u16> {
+    const W: i32 = 108;
+    const H: i32 = 60;
+    let row = i as i32 / W;
+    let col = i as i32 % W;
+    let odd = row & 1 == 1;
+    let deltas: [(i32, i32); 6] = [
+        (-1, i32::from(odd)),
+        (0, 1),
+        (1, i32::from(odd)),
+        (1, if odd { 0 } else { -1 }),
+        (0, -1),
+        (-1, if odd { 0 } else { -1 }),
+    ];
+    deltas
+        .into_iter()
+        .map(|(dr, dc)| (row + dr, (col + dc).rem_euclid(W)))
+        .filter(|(r, _)| (0..H).contains(r))
+        .map(|(r, c)| (r * W + c) as u16)
+        .collect()
+}
+
 fn ship_slot_locked(snap: &Value, nation: u8, order: &str) -> bool {
     let Some(slot) = order.strip_prefix("ship:") else {
         return false;

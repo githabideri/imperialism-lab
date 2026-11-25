@@ -18,7 +18,20 @@ const state = {
   phase: null,
   civilians: [],
   moveUnit: null,
+  site: null,        // candidate tile under inspection (capital selection)
+  footprint: [],     // tiles behind the site report
+  capital: null,     // placed capital tile (for the marker + go-to)
+  pendingCapital: null,
 };
+
+function esc(x) {
+  return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
+function siteDefault() {
+  $("sitebox").innerHTML =
+    '<span class="muted">click a land tile to inspect the site. Nothing is built until you confirm.</span>';
+}
 if (state.token) $("token").value = state.token;
 $("token").addEventListener("change", () => {
   state.token = $("token").value.trim();
@@ -128,6 +141,25 @@ function drawMap() {
       ctx.fillRect(t.x * cw + cw / 2 - 1, t.y * ch + ch / 2 - 1, 2, 2);
     }
   }
+  if (state.footprint.length) {
+    ctx.strokeStyle = "#ffd24d";
+    ctx.lineWidth = 2;
+    for (const f of state.footprint) {
+      const t = tiles[f];
+      if (t) ctx.strokeRect(t.x * cw + 1, t.y * ch + 1, Math.max(cw - 2, 1), Math.max(ch - 2, 1));
+    }
+  }
+  if (state.capital != null && tiles[state.capital]) {
+    const t = tiles[state.capital];
+    const cx = t.x * cw + cw / 2, cy = t.y * ch + ch / 2;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 4, cy - 4, 8, 8);
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, cy); ctx.lineTo(cx + 4, cy);
+    ctx.moveTo(cx, cy - 4); ctx.lineTo(cx, cy + 4);
+    ctx.stroke();
+  }
 }
 
 $("map").addEventListener("click", (e) => {
@@ -138,13 +170,57 @@ $("map").addEventListener("click", (e) => {
   if (x < 0 || y < 0 || x >= state.map.width || y >= state.map.height) return;
   const tile = y * state.map.width + x;
   if (state.phase === "CapitalSelection") {
-    sendCommand("confirm_capital_site", { tile });
+    selectSite(tile);
     return;
   }
   if (state.moveUnit) {
     moveCivilian(state.moveUnit, tile);
   }
 });
+
+async function selectSite(tile) {
+  state.site = tile;
+  state.footprint = [];
+  const m = state.map;
+  const x = Math.floor(tile / m.width), y = tile % m.width;
+  $("sitebox").innerHTML = `<b>site ${tile} (${x}, ${y})</b> — checking…`;
+  drawMap();
+  let p;
+  try {
+    p = await api("/v1/games/local/capital-preview?tile=" + tile);
+  } catch (e) {
+    $("sitebox").innerHTML = `<b>site ${tile}</b> — preview failed: ${esc(e.message)}`;
+    return;
+  }
+  if (state.site !== tile) return; // superseded by a newer selection
+  if (!p.legal) {
+    $("sitebox").innerHTML =
+      `<b>site ${tile} (${x}, ${y}): cannot build here</b><br>${esc(p.reason)}<br>
+       <button id="sitecancel" type="button">cancel selection</button>`;
+  } else {
+    state.footprint = p.footprint;
+    const yields = Object.entries(p.yields || {})
+      .filter(([, v]) => v > 0).map(([k, v]) => k + " " + v).join(", ") || "none visible";
+    $("sitebox").innerHTML =
+      `<b>site ${tile} (${x}, ${y}): legal</b><br>
+       resources → ${esc(yields)}<br>
+       total food: <b>${p.total_food}</b> · sustainable population: <b>${p.sustainable_population}</b><br>
+       <span class="muted">${esc(p.assumptions)}</span><br>
+       <button id="siteconfirm" type="button">establish capital here</button>
+       <button id="sitecancel" type="button">cancel</button>`;
+    $("siteconfirm").onclick = () => {
+      state.pendingCapital = tile;
+      sendCommand("confirm_capital_site", { tile });
+    };
+  }
+  $("sitecancel").onclick = () => {
+    state.site = null;
+    state.footprint = [];
+    siteDefault();
+    drawMap();
+  };
+  drawMap();
+}
 
 async function moveCivilian(unit, tile) {
   const hint = $("movehint");
@@ -199,6 +275,7 @@ function renderTurn(obs) {
     ["season", (t.season ?? "") + " " + (t.year ?? "")],
     ["difficulty", t.difficulty],
     ["nation", t.active_nation_name + " (" + t.active_nation + ")"],
+    ["you", t.human_nation_name != null ? t.human_nation_name + " (" + t.human_nation + ")" : "—"],
     ["revision", obs.revision],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v ?? "—"}</dd>`).join("");
   $("meta").textContent = "s" + t.scenario_map + " · " + t.phase;
@@ -320,6 +397,29 @@ async function refresh() {
     state.map = map;
     renderCivilians(civ.civilians);
     renderTurn(obs);
+    if (state.pendingCapital && obs.turn.phase !== "CapitalSelection") {
+      state.capital = state.pendingCapital;
+      state.pendingCapital = null;
+      state.site = null;
+      state.footprint = [];
+      $("sitebox").innerHTML =
+        `<b>capital established at tile ${state.capital}</b> (marked on the map)` +
+        `<br><span class="muted">it starts with its own depot and port; transport and production follow from there.</span>`;
+    } else if (obs.turn.phase !== "CapitalSelection") {
+      if (state.capital == null) {
+        const t = map.tiles.find((t) => t.fortified && t.city && t.owner === obs.turn.human_nation);
+        if (t) state.capital = t.i;
+      }
+      if (state.capital != null) {
+        $("sitebox").innerHTML =
+          `<b>capital: tile ${state.capital}</b> (marked on the map)` +
+          `<button id="sitegoto" type="button">go to capital</button>`;
+        const g = $("sitegoto");
+        if (g) g.onclick = () => $("mapwrap").scrollIntoView({ behavior: "smooth" });
+      }
+    } else if (state.site == null) {
+      siteDefault();
+    }
     drawMap();
     renderEvents(ev);
     loadCityOrders();
