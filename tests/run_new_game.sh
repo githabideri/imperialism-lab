@@ -8,10 +8,12 @@ for port in 8598; do
   pid=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1
 done
-timeout 900 python3 agents/python/test_new_game.py 8598 > /tmp/newgame.out 2>&1
+OUT_newgame=$(mktemp /tmp/newgame.out.XXXXXX) || exit 1
+trap 'rm -f "$OUT_newgame"' EXIT
+timeout 900 python3 agents/python/test_new_game.py 8598 > "$OUT_newgame" 2>&1
 A=$?
-tail -3 /tmp/newgame.out
-if [ "$A" -ne 0 ] || ! grep -q "NEW GAME PASS" /tmp/newgame.out; then
+tail -3 "$OUT_newgame"
+if [ "$A" -ne 0 ] || ! grep -q "NEW GAME PASS" "$OUT_newgame"; then
   echo "NEW GAME TEST FAIL (exit $A)"; exit 1
 fi
 echo "NEW GAME TEST PASS"

@@ -35,26 +35,29 @@ run() {
   IMPERIALISM_LAB_PORT=$port python3 agents/python/test_checkpoint.py "$mode" "$@"
 }
 
-echo "=== checkpoint/restore test (ports 8601-8603) ==="
-for p in 8601 8602 8603; do
-  pid=$(ss -tln "sport = :$p" 2>/dev/null | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2 || true)
-  if [ -n "${pid:-}" ]; then
-    echo "  stale listener on :$p (pid $pid); killing" >&2
-    kill -9 "$pid" 2>/dev/null || true
-    sleep 1
+echo "=== checkpoint/restore test (ports 8621-8623) ==="
+# Pre-flight: 8621-8623 are this test's reserved ports. Anything else
+# listening there (a deployed instance, another test) is a collision we
+# must REFUSE, not absorb: the health check would otherwise pass against
+# the foreign process and the test's commands would corrupt it
+# (incident 2026-11-25: run against the live 8601 playtest instance).
+for p in 8621 8622 8623; do
+  if ss -tln 2>/dev/null | grep -q ":$p "; then
+    echo "FATAL: port $p is occupied; refusing to run (free it first)" >&2
+    exit 1
   fi
 done
 
-runA_out=$(run 8601 runA)
+runA_out=$(run 8621 runA)
 echo "$runA_out"
 ckpt=$(echo "$runA_out" | grep -o '/[^ ]*ckpt-turn[^ ]*\.json' | head -1)
 if [ -z "$ckpt" ]; then echo "FAIL: no checkpoint path in runA output" >&2; exit 1; fi
 cp "$ckpt" "$TMPDIR_CKPT/ckpt-used.json"
 
-runB_out=$(run 8602 runB --dump "$TMPDIR_CKPT/B-final.json")
+runB_out=$(run 8622 runB --dump "$TMPDIR_CKPT/B-final.json")
 echo "$runB_out"
 
-runC_out=$(run 8603 runC --verify-restore "$TMPDIR_CKPT/ckpt-used.json" --dump "$TMPDIR_CKPT/C-final.json")
+runC_out=$(run 8623 runC --verify-restore "$TMPDIR_CKPT/ckpt-used.json" --dump "$TMPDIR_CKPT/C-final.json")
 echo "$runC_out"
 
 digest() { echo "$1" | grep '^DIGEST' | awk '{print $2}'; }

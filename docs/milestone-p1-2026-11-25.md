@@ -169,3 +169,35 @@ Connected economy: food/workforce visibility, civilian development,
 transport and trade offers as player decisions; making the orders panel
 legible end-to-end (order names, constraint reasons); the P2 human
 card H2 ("make a small economy work") follows the same gate.
+
+## Addendum 2026-11-25 (evening) - independent verification + harness incident
+
+The lead session re-ran the full battery independently (as the
+imperialism user, fresh debug build, current source):
+
+- transport, city-economy, smoke, construction, nz-boot, scenario-boot,
+  patch verify: PASS, digests as recorded.
+- map-view, new-game, save/load: PASS after two harness fixes (below).
+- checkpoint: A == B == C (9a188a...), zero diffs - the exact-continuation
+  invariant holds in the current code.
+
+Two test-harness defects found and fixed (lab commit to follow):
+
+1. run_checkpoint.sh used ports 8601-8603, which collided with the
+   deployed test instance (8601). Its port scrub silently no-ops for a
+   non-root caller, and the python health check then passed against the
+   FOREIGN running process - the test's commands were executed against
+   the live 8601 playtest instance, replacing the game in it. The test
+   now uses reserved ports 8621-8623 and REFUSES to run if anything
+   else is listening there. (The affected 8601 game was a disposable
+   fresh playtest, not a player save; the production game on 8587 was
+   never touched. A non-root `ss -p` not showing pids is why the scrub
+   looked healthy while doing nothing.)
+2. The three new .sh wrappers wrote to fixed /tmp paths, which fail
+   when a root run created the file first (permission denied for the
+   service user) - they now use per-run mktemp files.
+
+Operational rule (in runtime-notes): build the debug binary from
+current source before running the checkpoint test; never run lab tests
+on ports that a deployed instance occupies; test scripts must refuse,
+not absorb, port collisions.
