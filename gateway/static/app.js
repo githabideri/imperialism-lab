@@ -690,8 +690,13 @@ function renderTask() {
     }
   }
   if (t.task === "capital_selection") {
+    // Complementary to the description above: you may inspect ANY tile
+    // (including foreign and water) and are told why a site is not
+    // buildable; the description already covers the inspect/establish
+    // split, so this hint adds only the "what happens if it is illegal"
+    // fact.
     box.insertAdjacentHTML("beforeend",
-      `<div class='hint'>Click any tile owned by your nation to inspect it. Compare sites, then establish your capital — nothing is built until you confirm.</div>`);
+      `<div class='hint'>Any tile can be inspected — foreign land and water included. Illegal sites say why; only your own land can be established.</div>`);
   }
   if (t.task === "player_orders") {
     const mv = $("moveunit");
@@ -1050,6 +1055,7 @@ function esc(x) {
 
 async function fullRefresh() {
   try {
+    $("mapoverlays").style.display = "";
     const obs = await api("/v1/games/local/observation");
     state.phase = obs.turn.phase;
     state.human = obs.turn.human_nation;
@@ -1069,7 +1075,39 @@ async function fullRefresh() {
     $("status").textContent = "ok · rev " + obs.revision;
   } catch (e) {
     $("status").textContent = e.status === 401 ? "token required" : "error: " + e.message;
+    if (e.status === 401 || !state.token) renderAuthGate();
   }
+}
+
+// The pre-auth state must say what it is waiting for. Without a token the
+// page is a bearer-gated shell; the panels used to sit at undecorated
+// "…" placeholders, which reads as a dead page (owner's phone, 2026-11-25).
+function renderAuthGate() {
+  const hasToken = !!$("token").value.trim();
+  const msg = hasToken
+    ? "The token was refused — check the “bearer token” field at the top of the page, then tap away. The game loads automatically."
+    : "Waiting for a token — paste the lab's bearer token into the “bearer token” field at the top of the page, then tap away. Everything below loads automatically.";
+  $("taskbox").innerHTML = `<span class='muted'>${msg}</span>`;
+  $("savebox").innerHTML = `<span class='muted'>${msg}</span>`;
+  $("setupbox").innerHTML = `<span class='muted'>${msg}</span>`;
+  $("mapoverlays").style.display = "none";
+  const c = $("map");
+  const dpr = window.devicePixelRatio || 1;
+  const ctx = c.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#8fa3b8";
+  ctx.font = `${14}px system-ui, sans-serif`;
+  ctx.textAlign = "left";
+  // Left-aligned at a fixed offset: the canvas is wider than a phone
+  // viewport (desktop layout overflow) and centering on it clipped the
+  // text; a fixed left anchor cannot.
+  const ly = c.clientHeight / 2;
+  ctx.fillText("Map waiting for the bearer token", 14, ly - 8);
+  ctx.fillText("(field at the top of the page)", 14, ly + 10);
+  ctx.textAlign = "start";
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 function renderHeader(obs) {
