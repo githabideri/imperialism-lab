@@ -58,7 +58,6 @@ r=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IM
   -d '{"action":"close_newspaper","args":{},"expected_revision":99,"request_id":"smoke-stale"}' \
   "$BASE/v1/games/local/commands")
 check "stale revision 409" "409" "$r"
-
 # 6. confirm a capital site on a tile owned by the human nation
 TILE=$(echo "$map" | python3 -c '
 import sys, json

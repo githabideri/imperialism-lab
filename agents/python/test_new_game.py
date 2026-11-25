@@ -122,6 +122,25 @@ def main():
               f"({', '.join('s' + str(i) for i in got_ids)}), "
               f"7 random nations, 5 difficulties")
 
+        # --- capital selection must be resolved before the turn advances -
+        # (2026-11-25: advancing with the selection pending strands the
+        # home marker on the generated candidate and the first
+        # finish_player_orders poisons the game; this Normal-difficulty
+        # fixture requires a site, so the advance is refused)
+        st_before, _ = call("/v1/games/local/state")
+        obs_before, _ = call("/v1/games/local/observation")
+        r, code = call("/v1/games/local/commands", {
+            "action": "advance", "args": {},
+            "request_id": "ng-advance-pending",
+        })
+        assert code == 409, ("advance while capital pending", code, r)
+        assert r.get("error") == "capital_selection_pending", r
+        st_after, _ = call("/v1/games/local/state")
+        obs_after, _ = call("/v1/games/local/observation")
+        assert digest(st_after) == digest(st_before), "pending advance mutated the game"
+        assert obs_after["revision"] == obs_before["revision"], "pending advance moved the revision"
+        print("advance while capital selection pending -> 409 (game intact)")
+
         # --- baseline: the environment-booted game -----------------------
         base_state, _ = call("/v1/games/local/state")
         d0 = digest(base_state)

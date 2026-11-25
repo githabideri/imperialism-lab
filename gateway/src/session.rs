@@ -48,6 +48,19 @@ struct Core {
     /// The phase code lags the stop, so this is the fine-grained decision
     /// signal for observations.
     last_stop: Option<String>,
+    /// True while the human capital is still to be chosen: set at new-game
+    /// time when the difficulty requires a capital site (retail's dialog
+    /// cannot be closed there), cleared by confirm/skip, and never set for
+    /// restored mid-game states. While open, `advance` is refused: the
+    /// core's advance_turn() is not a no-op in this state - it advances
+    /// the turn and leaves the home marker on the generated candidate
+    /// tile, so the first finish_player_orders panics in the
+    /// resource-yield rebuild and poisons the session (measured 2026-11-25
+    /// on the standard fixture: water candidate, session dead).
+    /// The observation shows "CapitalSelection" while the driver's phase
+    /// code has already moved on, so no phase-code test can catch this;
+    /// the flag is the gateway's own knowledge of the pending decision.
+    capital_selection_open: bool,
     /// Set after a core panic inside a battle resolver: the state is unknown
     /// from here on; further mutations are refused instead of risking another
     /// panic on corrupted state.
@@ -505,6 +518,9 @@ pub fn engineers(&self) -> Value {
         seed: u32,
         assets: Arc<RetailAssets>,
     ) -> Self {
+        let capital_selection_open = state_difficulty(&state)
+            .map(|d| imperialism_core::requires_capital_site_selection(d))
+            .unwrap_or(false);
         Self {
             token: Arc::new(Mutex::new(String::new())),
             assets,
@@ -513,6 +529,7 @@ pub fn engineers(&self) -> Value {
                 human: human_nation,
                 seed,
                 last_stop: None,
+                capital_selection_open,
                 poisoned: false,
                 revision: 0,
                 events: VecDeque::new(),
@@ -521,6 +538,13 @@ pub fn engineers(&self) -> Value {
                 replay: HashMap::new(),
             })),
         }
+    }
+
+    /// Sets the pending-capital-selection flag. Restores (checkpoint
+    /// loads, restored boots) close it: a mid-game state has already
+    /// resolved the selection, whatever the difficulty says.
+    pub fn set_capital_selection_open(&self, open: bool) {
+        self.core.lock().unwrap().capital_selection_open = open;
     }
 
     pub fn set_token(&mut self, token: String) {
@@ -676,6 +700,9 @@ pub fn engineers(&self) -> Value {
         {
             let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
             c.state = created.state;
+            c.capital_selection_open = state_difficulty(&c.state)
+                .map(|d| imperialism_core::requires_capital_site_selection(d))
+                .unwrap_or(false);
             c.human = created.human;
             c.seed = created.seed;
             c.last_stop = None;
@@ -862,6 +889,7 @@ pub fn engineers(&self) -> Value {
         {
             let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
             c.state = state;
+            c.capital_selection_open = false;
             c.human = human;
             c.seed = seed;
             c.last_stop = None;
@@ -1246,6 +1274,7 @@ fn run_action(
                 "visible_resource_count": report.visible_resource_count(),
             });
             let stop = confirm_capital_site(&mut c.state, site);
+            c.capital_selection_open = false;
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
@@ -1300,10 +1329,7 @@ fn run_action(
             // Retail: skipping capital selection exists only below Normal.
             // The upstream skip panics otherwise ("a town marker must remain
             // on nation-owned territory"), so gate it in the gateway.
-            let difficulty = serde_json::to_value(&c.state)
-                .ok()
-                .and_then(|v| v["turn"]["difficulty"].as_i64())
-                .and_then(|d| (d as u8).try_into().ok());
+            let difficulty = state_difficulty(&c.state);
             if let Some(diff) = difficulty {
                 if imperialism_core::requires_capital_site_selection(diff) {
                     return Err((
@@ -1314,6 +1340,7 @@ fn run_action(
             }
             let body = json!({});
             let stop = enter_strategic_map_without_capital_selection(&mut c.state, human);
+            c.capital_selection_open = false;
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
@@ -1635,6 +1662,16 @@ fn run_action(
             }
         }
         ActionKind::Advance => {
+            if c.capital_selection_open {
+                // (see the field's doc: the retail dialog cannot be
+                // closed at site-required difficulties; advancing with
+                // the selection pending poisons the game)
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "capital_selection_pending",
+                           "detail": "choose a capital site first (confirm_capital_site); this difficulty requires one before the turn can proceed"}),
+                ));
+            }
             let body = json!({});
             let stop = c.state.advance_turn();
             record(c, req, action, &body, &stop);
@@ -1657,6 +1694,26 @@ fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value,
     while c.events.len() > EVENT_CAP {
         c.events.pop_front();
     }
+}
+
+/// The serialized turn's difficulty. The core serializes it as a
+/// snake_case STRING (#[serde(rename_all = "snake_case")] on
+/// Difficulty) - an as_i64() read silently fails, which is how the old
+/// skip-capital difficulty gate died (measured 2026-11-25: skip was
+/// accepted at Normal, where the core's skip then panics).
+fn state_difficulty(state: &GameState) -> Option<imperialism_core::Difficulty> {
+    use imperialism_core::Difficulty as D;
+    serde_json::to_value(state)
+        .ok()
+        .and_then(|v| v["turn"]["difficulty"].as_str().map(str::to_owned))
+        .and_then(|s| match s.as_str() {
+            "introductory" => Some(D::Introductory),
+            "easy" => Some(D::Easy),
+            "normal" => Some(D::Normal),
+            "hard" => Some(D::Hard),
+            "nigh_on_impossible" => Some(D::NighOnImpossible),
+            _ => None,
+        })
 }
 
 /// Phase gate. Retail phase codes: 2 CapitalSelection, 3 PreMap, 4

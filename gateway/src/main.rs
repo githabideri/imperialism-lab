@@ -182,7 +182,14 @@ fn boot() -> GameSession {
 
     let phase = observation::phase_of(&state);
     eprintln!("imperialism-lab gateway: initial phase {}", phase_name(phase));
-    GameSession::booted(state, human, seed, std::sync::Arc::new(assets))
+    let session = GameSession::booted(state, human, seed, std::sync::Arc::new(assets));
+    if matches!(&setup, gamefactory::GameSetup::Checkpoint { .. }) {
+        // A restored mid-game state has already resolved capital
+        // selection; the constructor's difficulty-based default does not
+        // apply (the constructor cannot tell a fresh boot from a restore).
+        session.set_capital_selection_open(false);
+    }
+    session
 }
 
 /// Bearer-token gate. Health is public (liveness only); everything that reads
