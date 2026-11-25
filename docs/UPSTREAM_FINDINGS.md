@@ -270,24 +270,47 @@ The gateway's `IMPERIALISM_SCENARIO_ID` boot path exists and is
 exercised against tutorials; it will pick up s0/s1/s3 as soon as the
 core is fixed.
 
-## Capital placement never binds the province's city tile (measured 2026-11-24)
+## Capital placement never bound the province's city tile (fixed by patch 0002, 2026-11-24)
 
-`confirm_capital_site` calls `place_city`, which sets the tile's
-`PLACED_CITY_STATE` flag (0x37: base transport + recruitment-reserved +
-port + capital-fortification + city marker) and flood-fills the region —
-but it never sets `ProvinceState.city_tile`. The fort construction
-option requires the engineer's tile to be the province's registered
-city tile with fort headroom, so a freshly placed capital offers no
-"fort" (depot) option: measured in a fresh Normal random game the
-engineer at the capital reports an empty option list even though the
-starting fort cap is `FortLevelCap::One`. The original
-`TMapMgr::PlaceCity` reads the tile's pre-assigned `cityRecordIndex`
-and rebinds it (`SetTileSubtype`), i.e. retail city placement does
-update the city/province association. Consequence in the lab: the
-depot work order (the dialog's "fort" choice, which the original maps
-to `kUnitOrderBuildDepot`) cannot be issued from a freshly placed
-capital in the reconstruction; the depot completion path is covered
-by the tutorial scenario-script regression instead.
+`confirm_capital_site` called `place_city`, which only sets the tile's
+`PLACED_CITY_STATE` flag (0x37 = base transport + recruitment-reserved
++ port + depot + city marker) and flood-fills — it never bound
+`ProvinceState.city_tile`. Measured on a Normal random boot (seed 42,
+nation 2): choosing tile 1774 left the owning province's `city_tile`
+pointed at its generated candidate (1991), the chosen tile carried no
+fortification bit, and the engineer at the capital reported an empty
+construction option list. The original `TMapMgr::PlaceCity` reads the
+tile's pre-assigned `cityRecordIndex` and rebinds it via
+`SetTileSubtype` — retail city placement does update the
+city/province association.
+
+**Resolution (patch 0002).** The generation-time AI path
+(`place_ai_capital`) already ran the full `SetTileSubtype` bookkeeping
+against its generation buffer; the player path now runs the same
+bookkeeping against the live province table (reusing the generation
+path's functions, so there is one source of truth), plus the retail
+opening-harvest ring. Measured after the patch (same fixture): the
+placed capital's province `city_tile` == the chosen tile, the old
+candidate is retired (flags 0, grain edge), and the opening militia
+step finally takes effect for the human capital: fort level
+`none` -> `one`, the fortification bit on the placed tile, and the
+garrison (two regulars + one artillery) plus the opening militia. The
+fort/depot *construction* option stays absent at the capital until
+technology raises the fort cap above one — the original's rule, not a
+gap (the capital already carries port + depot from the `0x37` state
+and a level-1 fort). Depot completion as an engineer work order
+remains covered by the tutorial scenario-script regression.
+
+Note on the fort level: the decomp shows `fortLevel` is written only
+by the table reset and `BuildFort`'s `++fortLevel`. `BuildFort` is
+reached from two paths — the engineer's fort completion and the
+opening militia's per-province fortification — never from the
+city-placement dialog itself. In the lab's random fixture the human
+province starts at level `None` and reaches `One` during the opening
+turn once the city tile is consistent (pre-patch the militia step
+silently skipped the human capital — its city tile pointed at the old
+candidate, which had no base transport — which is exactly what the
+probes measured).
 
 ## The construction dialog's confusing mapping is the original's own (decomp-verified 2026-11-24)
 
@@ -303,3 +326,47 @@ with free neighbours; port on a coastal tile) reproduce this
 1:1 — the misleading names are the original game's, not a
 reconstruction artefact. Player-facing surfaces in the lab therefore
 describe the EFFECT of each choice, not just the button label.
+
+## Ship orders launch at the city phase; merchants are counts, not units (measured 2026-11-25)
+
+The city production pipeline resolves the Armory and Shipyard orders
+after the per-turn potential calculation
+(`city/production/pipeline.rs::produce_city_units`, the
+reconstruction of the retail `TShipOrder::LaunchShip`):
+
+- `set_city_order_quantity(nation, Ship(slot), q)` reserves the
+  order's full material cost in the city stockpile immediately
+  (`set_ship_quantity`: stockpile -= cost * delta) and commits the
+  quantity.
+- At the next `end_city_phase` / `produce_city_units` the slot
+  launches: the per-type city count
+  (`ship_order_count_by_type`) is increased by the quantity, the
+  order is cleared, the reserved materials are **not** refunded
+  (consumed), and a navy-growth pending is queued. Warship slots
+  additionally create navy unit objects (`insert_named_ship`,
+  docked at the city's home port zone); merchant slots do not —
+  merchants live only in the count table, which is exactly what the
+  original's trade-income and commerce-raid code consumes
+  (`city_industry.rs`).
+
+Measured on the Normal fixture: a Trader order (quantity 1) placed
+at the opening turn launches at the next city phase — the human
+fleet goes 2→3 traders, the order reads quantity 0 with the
+fabric/lumber still deducted (no refund). This is why a completed
+ship is observable as the `roster` endpoint's `ship_fleet` block,
+not as a fleet-table unit. The AI's separate ship-building task
+(`city_tasks.rs::execute_ship_building_task`) assembles materials
+over multiple turns before launching — that path belongs to the
+auto-nations and is not exercised for human cities.
+
+## The decade-cinematic / council chain closes unattended (measured 2026-11-25)
+
+At a decade boundary the quarter gate produces
+`TurnStop::DecadeCinematic` (a continuation, so a bare `advance`
+returns it forever); `close_opening_cinematic` handles both the
+opening and the decade cinematics and resumes into
+`CouncilOfGovernors`; `close_council_of_governors` clears and
+advances. Measured: a random game walked past its first boundary
+(1920s) with the fixed close chain and no human decision — the
+reconstruction's default-vote close is the retail dialog's close
+button.

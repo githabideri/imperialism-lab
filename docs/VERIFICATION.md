@@ -125,10 +125,11 @@ No panics, no process death across all commands.
 - The deal book is exposed as a **report** (totals + group counts);
   per-deal rows are not yet surfaced (the retail deal book is a report,
   not a negotiation interface).
-- City orders cover a 13-order subset (9 manufactured items + food
+- City orders covered a 13-order subset (9 manufactured items + food
   processing + power plant + transport capacity + population growth);
   civilian/military recruitment, ship, training and expansion orders are
-  engine-supported but not yet exposed.
+  engine-supported but were not yet exposed. (Superseded: the full
+  47-order vocabulary landed with the city-economy milestone; see below.)
 - Player-side depot/port construction, military deployment/orders, and
   research choices are not controllable yet.
 - Checkpoint/restore (M2) is not implemented; the serde-skipped fields
@@ -196,3 +197,69 @@ sequence). The runner executes the test twice on separate ports and
 requires identical digests. Status: PASS (digest `a83a0657159d217e`,
 both runs). Evidence class: measured on the reconstruction; the
 port path is decomp-verified as 1:1 with the original.
+
+## Capital placement fidelity (patch 0002, 2026-11-24)
+
+Probe (live gateway, Normal random seed 42, nation 2): before the
+patch, confirming the capital at tile 1774 left the owning province's
+`city_tile` at its generated candidate (1991), the chosen tile carried
+no fortification bit, and the engineer at the capital reported an
+empty construction option list. After patch 0002 (same fixture):
+`city_tile` == 1774, the old candidate is retired (flags 0, grain
+edge), the capital offers the fort/depot option, and the full depot
+cycle completes there with zero naming. The effect set is
+decomp-verified line-for-line against `TMapMgr::PlaceCity` /
+`SetTileSubtype`, reusing the reconstruction's own generation-time
+translation (`place_ai_capital`) — no new rule logic. The fort level
+is intentionally untouched: the decomp shows `PlaceCity` never writes
+it (only the table reset and `BuildFort` do).
+
+## City economy (recruitment / military / ships, 2026-11-24)
+
+`agents/python/test_city_economy.py` (+ `tests/run_city_economy.sh`,
+two-run digest comparison): boots the Normal random fixture, places
+the capital, reads all 47 city orders (quantity + the core's own
+limit + binding constraint), places the first viable recruitment
+order (civilian preferred, military fallback) and asserts the roster
+count of that kind grows across completed turns; then orders the
+first nonzero-limit ship slot. Ship outcomes are three-valued and all
+legitimate: completed (the fleet count grows), still in production
+(order live after the window), or dropped with the core's own
+binding constraint reported. Zero naming asserted.
+
+Measured: recruit `civilian_recruit:miner` 0→1 by turn 2; ship
+`ship:merchant_early_primary` (Trader) ordered quantity 1 at boot
+fleshes out at the next city phase — the city's merchant fleet goes
+2→3 traders, the order quantity is consumed with the reserved
+fabric/lumber spent (no refund): the original's `TShipOrder::
+LaunchShip` semantics (a completed order is a fleet count, not a
+navy unit; merchants are not in the fleet table). Two identical runs:
+identical digest `8dc663a2e6217ba5`. Evidence class: measured in the
+reconstruction; the limit/quantity/set API and the launch path are
+source-verified against the retail order dialog and the decompiled
+launch.
+
+## Browser playtest (agent-browser, live session, 2026-11-25)
+
+The production gateway was switched to the random fixture (Normal,
+Prussia, seed text 42, clock 0) and driven through the real browser
+UI: the status bar tracks the stop; a map click placed the capital
+(the owning province's city tile bound to the clicked tile, fort
+level one, the province named "Berac" by the game's own naming); the
+home-city panel's + control set a miner recruit (the row read 1/1)
+and the unit appeared in the roster after the completed turn
+(finish_player_orders → close_turn_deal_book → advance, all via the
+action box). Screenshot evidence: /tmp/imp_playtest_{1..5}.png on
+the agent host. The in-memory game at handoff: turn 2, PlayerOrders,
+capital 1774, 1 miner, 2 traders; a service restart resets it until
+checkpoint/restore exists.
+
+## Known gaps (not claimed)
+
+- The in-play state is not yet persistable (checkpoint/restore is the
+  next workstream); a gateway restart drops the current game.
+- Warships do create fleet units (`insert_named_ship`), but no warship
+  order was exercised in the fixture window (their slots are
+  technology-gated; the advanced slots report a sentinel limit of
+  10000 until enabled).
+

@@ -258,6 +258,51 @@ async fn civilians(
     Ok(Json(session.civilians()))
 }
 
+/// `GET /v1/games/local/provinces` — read-only province table view.
+async fn provinces(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.provinces()))
+}
+
+/// `GET /v1/games/local/city-orders` — full order vocabulary with limits.
+async fn city_orders(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.city_orders()))
+}
+
+/// `GET /v1/games/local/roster` — unit counts by type and owner.
+async fn roster(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.roster()))
+}
+
+/// `GET /v1/games/local/towns` — all town markers.
+async fn towns(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.towns()))
+}
+
+/// `GET /v1/games/local/port-zones` — ocean port zones.
+async fn port_zones(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.port_zones()))
+}
+
 /// `GET /v1/games/local/civilians/{unit}/action/{tile}` — the core's own
 /// classification of a (unit, destination) pair. `is_move` is the only case
 /// the `move_civilian` command will execute.
@@ -323,6 +368,11 @@ async fn main() {
         .route("/v1/observation/deal-book", get(deal_book))
         .route("/v1/games/local/engineers", get(engineers))
         .route("/v1/games/local/civilians", get(civilians))
+        .route("/v1/games/local/provinces", get(provinces))
+        .route("/v1/games/local/city-orders", get(city_orders))
+        .route("/v1/games/local/roster", get(roster))
+        .route("/v1/games/local/towns", get(towns))
+        .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/events", get(events))

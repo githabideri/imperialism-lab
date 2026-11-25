@@ -1,0 +1,194 @@
+diff --git a/rust/crates/imperialism-core/src/city_site.rs b/rust/crates/imperialism-core/src/city_site.rs
+index 6e5c5bab9..f1a828d0b 100644
+--- a/rust/crates/imperialism-core/src/city_site.rs
++++ b/rust/crates/imperialism-core/src/city_site.rs
+@@ -2,7 +2,8 @@
+ 
+ use crate::{
+     Difficulty, GameState, HexDirection, HexDirectionTable, MajorNationId, MapGeometry, MapMgr,
+-    NationId, ResourceKind, ResourceTable, STRATEGIC_MAP_HEIGHT, STRATEGIC_MAP_WIDTH, TerrainKind,
++    DevelopmentLevel, NationId, ResourceKind, ResourceTable, STRATEGIC_MAP_HEIGHT,
++    STRATEGIC_MAP_WIDTH, TerrainKind,
+     TileFlags, TileId, TileOwnerTag, all_resources,
+ };
+ 
+@@ -212,6 +213,83 @@ pub fn place_city(world: &mut MapMgr, tile: TileId, owner_nation: TileOwnerTag)
+     flood_fill_region_marker(world, tile, owner_nation);
+ }
+ 
++/// LAB PATCH 0002 (capital fidelity; lab repo patches/imperialism-decomp/0002):
++/// retail `TMapMgr::PlaceCity` runs `SetTileSubtype` before writing the 0x37
++/// state: the province's city tile is re-bound to the newly placed city, the
++/// previous marker tile is retired (flags cleared, edge-0 grain, gate
++/// recomputed), the new tile's gate subtype is written, and the city-marker
++/// bit is cleared from the province's remaining tiles. The generation-time
++/// AI path (`create_random_game::city_placement::place_ai_capital`) already
++/// performs this bookkeeping against its generation buffer; the player
++/// confirmation path never did, so a chosen capital was left unbound and
++/// every system keyed on `ProvinceState::city_tile` (fort/depot
++/// construction, army-order anchors, navy reachability, city production)
++/// kept using the generated candidate tile. The old-tile retirement and
++/// marker clearing below follow that AI path's translation of the
++/// decompiled `SetTileSubtype`.
++fn bind_capital_city_tile(world: &mut MapMgr, tile: TileId) {
++    let Some(province) = world[tile].province else {
++        return;
++    };
++    let old_tile = world.provinces[province].city_tile_mut().take();
++    if let Some(old) = old_tile {
++        if old != tile {
++            let old_index = usize::from(old.get());
++            world[old].flags = TileFlags::empty();
++            world[old].edge_resources[0] = Some(ResourceKind::Grain);
++            world[old].gate =
++                crate::create_random_game::map_render::resolve_region_tile_subtype_code(
++                    &world[old], old_index,
++                );
++        }
++    }
++    *world.provinces[province].city_tile_mut() = Some(tile);
++    let new_index = usize::from(tile.get());
++    world[tile].gate = crate::create_random_game::map_render::resolve_region_tile_subtype_code(
++        &world[tile], new_index,
++    );
++    for index in 0..world.tiles.len() {
++        let t_id = TileId::new(index as u16);
++        if t_id != tile && world[t_id].province == Some(province) {
++            world[t_id].flags.clear_city_marker();
++        }
++    }
++}
++
++/// LAB PATCH 0002 (harvest ring): retail `PlaceCity` also develops the
++/// surrounding grain/fruit ring to level 1 (the low nibble of the packed
++/// development byte) on same-region neighbors with a qualifying gate —
++/// the generation-time AI path does exactly this in `place_ai_capital`;
++/// the player path was missing it, so a freshly placed capital started
++/// without its opening harvest.
++fn develop_capital_harvest_ring(world: &mut MapMgr, tile: TileId) {
++    let origin = world[tile].region;
++    for neighbor in crate::create_random_game::city_placement::place_city_harvest_tiles(
++        usize::from(tile.get()),
++    )
++    .into_iter()
++    .flatten()
++    {
++        let neighbor = TileId::new(neighbor as u16);
++        if world[neighbor].region != origin {
++            continue;
++        }
++        let gate = world[neighbor].gate;
++        let qualifies = (0..24).contains(&gate)
++            && crate::create_random_game::city_placement::GATE_FLAG_QUALIFIES[gate as usize] != 0;
++        if !qualifies {
++            continue;
++        }
++        let eligible = world[neighbor]
++            .edge_resources
++            .iter()
++            .any(|edge| matches!(edge, Some(ResourceKind::Grain) | Some(ResourceKind::Fruit)));
++        if eligible {
++            world[neighbor].development.surface = DevelopmentLevel::new(1);
++        }
++    }
++}
++
+ /// Confirm the New City dialog: `PlaceCity`, then the opening-turn tail.
+ ///
+ /// Retail follows with `StartNextPhase()` through season advance, technology, and
+@@ -219,7 +297,13 @@ pub fn place_city(world: &mut MapMgr, tile: TileId, owner_nation: TileOwnerTag)
+ pub fn confirm_capital_site(state: &mut GameState, site: CapitalSite) -> crate::TurnStop {
+     let tile = site.tile();
+     let owner = TileOwnerTag::from_nation(site.nation().nation());
++    // LAB PATCH 0002: the retail PlaceCity order — SetTileSubtype
++    // bookkeeping first, then the 0x37 tile state and flood fill, then
++    // the opening harvest ring. (The fort level is untouched, as in the
++    // original: PlaceCity never advances it.)
++    bind_capital_city_tile(&mut state.map, tile);
+     place_city(&mut state.map, tile, owner);
++    develop_capital_harvest_ring(&mut state.map, tile);
+     bind_home_city_tile(state, site.nation(), tile);
+     state.advance_turn()
+ }
+diff --git a/rust/crates/imperialism-core/src/create_random_game/city_placement.rs b/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
+index 6b9d6b000..e75574e94 100644
+--- a/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
+@@ -6,7 +6,7 @@ pub(super) const RESOURCE_USES_HIGH_NIBBLE: [u8; 24] = [
+     0, 0, 0, 1, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0,
+ ];
+ /// `g_abGateFlagQualifies` — farmland auto-development gate check in `PlaceCity`.
+-pub(super) const GATE_FLAG_QUALIFIES: [u8; 24] = [
++pub(crate) const GATE_FLAG_QUALIFIES: [u8; 24] = [
+     0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+ ];
+ 
+@@ -574,7 +574,7 @@ pub(super) fn initialize_world_tile_neighbor_connection_mask_if_needed(
+     }
+ }
+ /// Harvest ring from `TMapMgr::PlaceCity` (directions 0..5 via hex-area deltas, 6 = self).
+-pub(super) fn place_city_harvest_tiles(tile_index: usize) -> [Option<usize>; 7] {
++pub(crate) fn place_city_harvest_tiles(tile_index: usize) -> [Option<usize>; 7] {
+     const COL_DELTA: [i32; 6] = [1, 2, 1, -1, -2, -1];
+     const ROW_DELTA: [i32; 6] = [-1, 0, 1, 1, 0, -1];
+     let mut out = [None; 7];
+diff --git a/rust/crates/imperialism-core/src/create_random_game/map_render.rs b/rust/crates/imperialism-core/src/create_random_game/map_render.rs
+index 7954167bc..ecf38137e 100644
+--- a/rust/crates/imperialism-core/src/create_random_game/map_render.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/map_render.rs
+@@ -135,7 +135,7 @@ pub(super) fn update_strategic_map_tile_icon_variant_state(
+     tiles[index].gate = resolve_region_tile_subtype_code(&tiles[index], index);
+ }
+ /// `TMapMgr::ResolveRegionTileSubtypeCodeForTileIndex` (0x00514210).
+-pub(super) fn resolve_region_tile_subtype_code(tile: &TileState, index: usize) -> i8 {
++pub(crate) fn resolve_region_tile_subtype_code(tile: &TileState, index: usize) -> i8 {
+     let edge0 = tile.edge_resources[0];
+     match tile.terrain {
+         TerrainKind::Plains => match edge0 {
+diff --git a/rust/crates/imperialism-core/src/create_random_game/mod.rs b/rust/crates/imperialism-core/src/create_random_game/mod.rs
+index 606a53f37..4ff3d0b6e 100644
+--- a/rust/crates/imperialism-core/src/create_random_game/mod.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/mod.rs
+@@ -3,9 +3,9 @@ use crate::*;
+ use enum_map::EnumMap;
+ use indexmap::IndexMap;
+ 
+-mod city_placement;
++pub(crate) mod city_placement;
+ mod map_post_pass;
+-mod map_render;
++pub(crate) mod map_render;
+ mod missions;
+ mod nation_setup;
+ mod sea_zones;
+diff --git a/rust/crates/imperialism-core/src/lib.rs b/rust/crates/imperialism-core/src/lib.rs
+index 6ed1ed91f..39cd5037a 100644
+--- a/rust/crates/imperialism-core/src/lib.rs
++++ b/rust/crates/imperialism-core/src/lib.rs
+@@ -14,7 +14,7 @@ mod city_transport_phase;
+ mod civilian_phase;
+ mod civilian_work;
+ mod combat_moves;
+-mod create_random_game;
++pub(crate) mod create_random_game;
+ mod deal_book;
+ /// Retail-substep entry points and map-generation traces for C++ integration
+ /// tests. Gameplay must not enable the `oracle` feature or call these APIs;
+diff --git a/rust/crates/imperialism-core/src/territory.rs b/rust/crates/imperialism-core/src/territory.rs
+index 569dcc792..760516276 100644
+--- a/rust/crates/imperialism-core/src/territory.rs
++++ b/rust/crates/imperialism-core/src/territory.rs
+@@ -234,6 +234,13 @@ impl ProvinceState {
+         self.city_tile
+     }
+ 
++    /// LAB PATCH 0002 accessor: re-bind the province's city tile (the
++    /// runtime equivalent of retail `SetTileSubtype`'s
++    /// `cityScoreTable[i].cityTileIndex = tile`).
++    pub(crate) fn city_tile_mut(&mut self) -> &mut Option<TileId> {
++        &mut self.city_tile
++    }
++
+     pub const fn resource_development_by_type(&self) -> &ResourceTable<i16> {
+         &self.resource_development_by_type
+     }

@@ -38,7 +38,7 @@ Assertions
 
 Usage: test_transport.py <port>   (the gateway binary is launched here)
 """
-import hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request
+import atexit, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8598
 BASE = f"http://127.0.0.1:{PORT}"
@@ -124,37 +124,85 @@ def boot():
     raise SystemExit("gateway did not come up")
 
 
+
+STOP_DISPATCH = {
+    # A pending interactive stop is a modal in the original game: the
+    # close/answer action is legal at whatever driver phase it appears in.
+    # Fixed, deterministic policies: accept diplomacy, decline war joins,
+    # decline trade offers, auto-resolve battles.
+    "newspaper": ("close_newspaper", {"music": False}),
+    "deal_book": ("close_turn_deal_book", {}),
+    "technology_advance": ("acknowledge_technology_report", {}),
+    "diplomacy_offer": ("answer_diplomacy_offer", {"accept": True}),
+    "diplomacy_war_join": ("answer_diplomacy_war_join", {"accept": False}),
+    "trade_offer": ("answer_trade_offer", {"quantity": 0, "stop_buying": True}),
+    "land_battle": ("auto_resolve_land_battle", {}),
+    "naval_battle": ("auto_resolve_naval_battle", {}),
+    "post_combat_reports": ("close_post_combat_reports", {}),
+    "great_power_loss": ("acknowledge_great_power_loss", {}),
+    "opening_cinematic": ("close_opening_cinematic", {}),
+    "decade_cinematic": ("close_opening_cinematic", {}),
+    "council_of_governors": ("close_council_of_governors", {}),
+    "game_score": ("close_game_score", {}),
+    "high_scores": ("close_high_scores", {}),
+    # TurnAlerts is a one-shot return of finish_player_orders (no
+    # continuation in the core): a bare advance closes it.
+    "turn_alerts": ("advance", {}),
+}
+
+END_STOPS = {
+    # Only the true session terminators. The council / score / high-score
+    # screens are closable mid-campaign (decade votes) and are dispatched
+    # above with a fixed default-vote policy.
+    "session_ended", "player_eliminated", "victory",
+}
+
+
+def close_pending_stop():
+    """Close the pending interactive stop with its own action. Returns
+    True if a stop was dispatched and accepted."""
+    o = obs()
+    stop = o.get("last_stop")
+    if stop in END_STOPS:
+        raise SystemExit(f"game ended at stop {stop} (phase "
+                         f"{o['turn']['phase']}, turn {o['turn']['economic_turn']})")
+    if stop in STOP_DISPATCH:
+        a, args = STOP_DISPATCH[stop]
+        r = post(a, **args)
+        return r.get("status") == "accepted"
+    return None
+
 def advance_one_turn():
-    """Run exactly one economic turn. If we are at PlayerOrders, close the
-    orders window (finish_player_orders) so the turn's processing —
-    including the civilian work that clears redeploy / completes
-    construction — runs; then walk the resulting interactive stops
-    (deal book, quarter gate, newspaper, ...) until we are back at
-    PlayerOrders. A bare `advance` parks the driver at PlayerOrders and
-    never runs that processing, which is why it is only used to close a
-    specific intermediate stop."""
+    """Run one full economic turn: finish_player_orders (if at
+    PlayerOrders — a bare advance parks the driver there and never runs
+    do_civilians / the gates) plus a dispatch-aware walk of the
+    interactive stops until back at PlayerOrders."""
     o = obs()
     if o["turn"]["phase"] == "PlayerOrders":
         post("finish_player_orders", turn_alerts=False)
-    for _ in range(20):
+    for _ in range(24):
         o = obs()
         if o["turn"]["phase"] == "PlayerOrders":
             return o
-        for act, args in (("close_newspaper", {"music": False}),
-                          ("close_turn_deal_book", {}),
-                          ("advance", {})):
-            if post(act, **args).get("status") == "accepted":
-                break
+        if close_pending_stop() is None:
+            if post("advance").get("status") != "accepted":
+                raise SystemExit(f"stuck: phase {o['turn']['phase']} "
+                                 f"stop {o.get('last_stop')}")
     raise SystemExit("could not complete the turn")
 
 
 def to_player_orders():
-    for _ in range(12):
+    for _ in range(24):
         o = obs()
         if o["turn"]["phase"] == "PlayerOrders":
             return o
-        post("advance")
+        if close_pending_stop() is None:
+            if post("advance").get("status") != "accepted":
+                raise SystemExit(f"stuck: phase {o['turn']['phase']} "
+                                 f"stop {o.get('last_stop')}")
     raise SystemExit("could not reach PlayerOrders")
+
+
 
 
 def engineers():
@@ -184,10 +232,11 @@ def water_near(i, tiles):
     return any(tiles[n]["terrain"] == "water" for n in hex_neighbors(i))
 
 
-def coastal_candidates(eng):
+def coastal_candidates(eng, prefer_base=True):
     """Owned, non-city, non-mountain/hill, water-adjacent (the original's
     exact hex scan), at least 150 tile-indexes from the origin.
-    Deterministic: sorted by tile index."""
+    Deterministic: base-transport tiles first (the reconstruction's
+    port-zone contract only registers zones for them), then index."""
     tiles = get("/v1/games/local/map")["tiles"]
     origin = loc_tile(eng.get("location"))
     out = []
@@ -200,7 +249,10 @@ def coastal_candidates(eng):
             continue
         if water_near(t["i"], tiles):
             out.append(t)
-    out.sort(key=lambda t: t["i"])
+    if prefer_base:
+        out.sort(key=lambda t: (0 if t.get("base") else 1, t["i"]))
+    else:
+        out.sort(key=lambda t: t["i"])
     return out
 
 
@@ -246,16 +298,17 @@ def main():
         eng = next(iter(engineers()))
         print(f"engineer {eng['unit']} at {eng.get('location')}")
 
-        # Best-effort depot check at the capital: if the fort option is
-        # not offered (the reconstruction never binds the province's
-        # city_tile on capital placement), document and skip.
+        # Best-effort depot check at the capital: the fort/depot option
+        # is absent while the fort level equals the fort cap (post-0002
+        # the capital starts at level one, the original's own opening-
+        # militia rule), so construction there waits for technology.
         fort = [x for x in eng["options"] if x["choice"] == "fort"]
         if fort:
             order_and_complete("fort", fort[0]["cost"], eng, "depot")
         else:
-            print("  (no fort/depot option at the capital: place_city does "
-                  "not bind the province city_tile — reconstruction gap; "
-                  "depot completion is covered by the tutorial regression)")
+            print("  (no fort/depot option at the capital: fort level "
+                  "already at cap — the original's rule; depot completion "
+                  "is covered by the tutorial regression)")
 
         # --- the port cycle: move to the coast, then build -------------
         site = None
@@ -298,8 +351,32 @@ def main():
         # --- final assertions ------------------------------------------
         assert not naming_events(), f"naming events: {naming_events()}"
         assert not NAMED, f"pending naming decisions: {NAMED}"
+
+        # Downstream effects of the completed port (the original rules
+        # predict all three): the nation gains a (nameless) port town
+        # marker at the tile, the ocean gains a port zone at the tile
+        # (the reconstruction's port-zone contract: only for tiles with
+        # base transport — retail port zones are map data), and the tile
+        # carries the PORT flag.
+        towns = get("/v1/games/local/towns")["towns"]
+        port_towns = [t for t in towns
+                      if t["tile"] == site["i"] and int(t["nation"]) == HUMAN]
+        assert port_towns, f"no port town marker at {site['i']}: {towns}"
+        assert all(t["name"] == "" for t in port_towns), \
+            f"port marker must be nameless: {port_towns}"
+        pz = {z["port_tile"] for z in get("/v1/games/local/port-zones")["port_zones"]}
+        if site.get("base"):
+            assert site["i"] in pz, f"no port zone at base-transport {site['i']}: {sorted(pz)}"
+            print(f"  port zone registered at {site['i']} (base transport)")
+        else:
+            assert site["i"] not in pz, \
+                f"unexpected port zone at non-base {site['i']}"
+            print(f"  (no port zone at {site['i']}: reconstruction contract — "
+                  f"zones register for base-transport tiles only)")
+
         ev = events()
-        print(f"PASS: {len(ev)} events, zero naming, port marker verified")
+        print(f"PASS: {len(ev)} events, zero naming, port marker verified, "
+              f"port town present, zone contract honored")
 
         o = obs()
         tiles = get("/v1/games/local/map")["tiles"]
@@ -310,6 +387,8 @@ def main():
             "revision": o["revision"],
             "depot_tiles": sorted(t["i"] for t in tiles if t["depot"]),
             "port_tiles": sorted(t["i"] for t in tiles if t["port"]),
+            "port_zones": sorted(pz),
+            "towns": sorted((t["tile"], t["name"], t["nation"]) for t in towns),
             "treasury": cash["treasury"],
             "naming": len(naming_events()),
             "actions": [e["action"] for e in ev],

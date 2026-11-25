@@ -140,6 +140,44 @@ A run is identified by the full tuple
 `(mode, scenario-index|seed-text, clock, nation, difficulty, runtime
 seed)`; checkpoints and paired comparisons must record it.
 
+## Capital placement (patch 0002, 2026-11-24)
+
+Retail `TMapMgr::PlaceCity` is more than a flag write. Before writing
+the `0x37` tile state it calls `SetTileSubtype`, which **re-binds the
+province's city tile** to the newly placed city (retiring the previous
+marker: flags cleared, edge-0 grain, gate recomputed; the city-marker
+bit cleared from the province's remaining tiles; the new tile's gate
+subtype written). It then flood-fills and develops the opening
+grain/fruit ring (same-region neighbors with a qualifying gate, low
+development nibble to 1) and registers the capital's port (a nameless
+port town marker — in the reconstruction the FrogCity rebind already
+encodes that marker). **The fort level is not touched by placement** —
+in the decomp the only writes are the table reset and `BuildFort`'s
+`++fortLevel` — so a capital's fort level comes from the generated map
+data.
+
+The reconstruction's generation-time AI path (`place_ai_capital`) did
+all of this against its generation buffer, but the player
+confirmation path only wrote flags and flood-filled: a chosen capital
+was left unbound (measured: province still pointing at the generated
+candidate after placement), so everything keyed on `ProvinceState.
+city_tile` used the wrong tile. Lab patch **0002** makes
+`confirm_capital_site` run the same bookkeeping (reusing the
+generation path's own translation — single source of truth).
+
+The opening turn then completes the picture: the militia step
+(`initial_militia`, the reconstruction of retail `TCountry::
+InitialMilitia`) garrisons each owned province and calls the
+equivalent of `TMapMgr::BuildFort` on it — advancing the fort level
+and setting the fortification bit on the province's city tile.
+Pre-0002 that step silently skipped the human capital (its city tile
+pointed at the old candidate, which had no base transport);
+post-0002 the placed capital ends the opening turn as a complete
+retail city: port + depot markers, level-1 fort, garrison (measured:
+2 regulars + 1 artillery for Normal), opening militia. The
+fort/depot construction option at the capital only appears once
+technology raises the fort cap above one — the original's rule.
+
 ## The turn machine
 
 - `GameState.turn.phase` is the retail `TSimMgr` phase code:
@@ -184,6 +222,36 @@ Practical corollaries: a moved civilian carries a `Redeploy`
 work order until the next completed turn (construction options are
 idle-only, so an engineer that just moved offers none until then);
 construction work orders only count down on completed turns.
+
+## City production and the ship fleet (measured 2026-11-25)
+
+City orders (all 47) are set per major nation against the capital
+city record. The core's `set_city_order_quantity` is the single
+source of truth for limits: it checks the core's own
+`city_order_limit` (maximum + binding constraint) and rejects what
+the city cannot afford (resources, workforce, treasury, capacity).
+Setting a recruit order deducts its recipe from the stockpile and
+the workforce; setting a ship order deducts the ship's full material
+cost.
+
+Production outcomes resolve on the completed turn: recruit orders
+turn into units in the unit tables (observable in the `roster`
+endpoint); ship orders launch at the next city phase — the per-type
+merchant fleet count on the city grows, the order is consumed with
+no refund (see `UPSTREAM_FINDINGS.md`). Warship slots create navy
+units; merchant slots do not, which is why the `roster` endpoint
+carries a separate `ship_fleet` block (per-type counts by nation).
+
+## The decade-cinematic / council chain (measured 2026-11-25)
+
+At each decade boundary the quarter gate stops at
+`DecadeCinematic`, which resumes (via the cinematic close) into the
+`CouncilOfGovernors` screen, which on close advances the driver.
+All three are continuations: a bare `advance` returns them without
+progressing. The gateway's stop dispatch closes them with the fixed
+default-vote policy, so autonomous walks (and the agent test
+walkers) pass the boundary unattended; a human playing in the
+browser sees the two screens and closes them.
 
 ## Determinism rules
 

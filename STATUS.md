@@ -139,3 +139,50 @@ restarted on the final binary.
 Remaining backlog (per the follow-up): content-scenario boot crash
 (sea-zone seed NegOverflow; separate workstream), robust checkpoints,
 then trade/diplomacy/military breadth.
+
+## 2026-11-24 (late night) — capital fidelity + city economy (ChatGPT
+## directive: "a functionally complete capital, then usable recruitment
+## and shipbuilding")
+
+- **Patch 0002 (capital placement fidelity)**: the player
+  confirmation path now runs the same `SetTileSubtype` bookkeeping the
+  generation-time AI path runs (reused, not duplicated): the province's
+  city tile is re-bound to the chosen tile, the old generated candidate
+  is retired, the city-marker bit is cleared from the province's other
+  tiles, the gate subtype is written, and the opening grain/fruit
+  harvest ring is developed. The fort level is untouched (retail
+  `PlaceCity` never writes it — decomp-verified; only `BuildFort`
+  increments it). Packaged as `0002-capital-placement-fidelity.patch`
+  (apply.sh now applies 0001+0002; verify.sh materializes the combined
+  expected diff in a throwaway worktree).
+- **Measured fix**: chosen capital's province `city_tile` now == the
+  chosen tile (was: stuck on the generated candidate); the opening
+  militia step now takes effect for the human capital (fort level
+  one, fortification bit on the placed tile, 2 regulars + 1 artillery
+  garrison, opening militia) — pre-patch it silently skipped the
+  unbound capital. The capital is a complete retail city from the
+  start (port + depot markers, level-1 fort); the fort/depot
+  construction option correctly stays hidden until the fort cap is
+  raised by technology.
+- **Full city-order vocabulary**: `set_city_order` now covers all 47
+  retail orders (9 items, 4 city-economy, 9 civilian recruits, 8
+  military recruits, 8 ship slots, 2 training, 7 facility expansions).
+  New read endpoints: `/v1/games/local/city-orders` (quantity + limit
+  + binding constraint per row), `/v1/games/local/roster` (unit counts
+  by type and owner for civilian/military/ships),
+  `/v1/games/local/towns` (all markers), `/v1/games/local/port-zones`
+  (the ocean's port zones), `/v1/games/local/provinces` (city tile
+  binding, fort level, development). All read-only, no RNG.
+- **Browser**: the home-city panel is now the full grouped vocabulary
+  with per-row − / value / + controls; the action-box select is
+  populated from the same data. labcli: `city-orders`,
+  `set-city-order`, `roster`.
+- **Tests**: `test_city_economy.py` (recruit outcome + ship outcome or
+  verified constraint, zero naming, two-run digest); `test_transport.py`
+  extended with downstream-effect assertions (nameless port town
+  marker at the tile, port zone at the tile) and now runs the depot
+  cycle at the capital (enabled by 0002).
+- Next (per the directive): the content-scenario (s0/s1/s3) sea-zone
+  boot crash as a tracked separate workstream, then robust
+  checkpoint/restore. The owner's browser playtest is the next
+  human-facing checkpoint.

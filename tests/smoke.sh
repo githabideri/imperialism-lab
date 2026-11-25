@@ -5,13 +5,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export IMPERIALISM_RETAIL_DIR="${IMPERIALISM_RETAIL_DIR:-/srv/imperialism/retail}"
-export IMPERIALISM_BIND="${IMPERIALISM_BIND:-127.0.0.1:8587}"
+# Test-only bind: never the production port (8587) — the service owns it.
+export IMPERIALISM_BIND="${IMPERIALISM_BIND:-127.0.0.1:8593}"
+pid=$(ss -tlnp 2>/dev/null | grep ":8593 " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2 || true)
+[ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1 || true
 export IMPERIALISM_SCENARIO_INDEX="${IMPERIALISM_SCENARIO_INDEX:-0}"
 export IMPERIALISM_LAB_TOKEN="${IMPERIALISM_LAB_TOKEN:-smoke-test-token}"
 export IMPERIALISM_SEED="${IMPERIALISM_SEED:-42}"
 BASE="http://${IMPERIALISM_BIND}"
 
-BIN="${BIN:-target/release/imperialism-lab-gateway}"
+BIN="${BIN:-gateway/target/release/imperialism-lab-gateway}"
 [ -x "$BIN" ] || { echo "build first: cargo build --release (workspace root)"; exit 1; }
 
 "$BIN" > /tmp/imperialism-lab-smoke.log 2>&1 &
@@ -119,6 +122,33 @@ case "$pnow" in
       "$BASE/v1/games/local/commands")
     check "set_city_order phase gate 409" "409" "$r6" ;;
 esac
+
+# 14. full city-order vocabulary read model (47 rows: quantity + limit + constraint)
+co=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/city-orders")
+nco2=$(echo "$co" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["orders"]))')
+check "city-orders rows" "47" "$nco2"
+haslimit=$(echo "$co" | python3 -c 'import sys,json;print(1 if all(set(o)>= {"order","quantity","limit","constraint"} for o in json.load(sys.stdin)["orders"]) else 0)')
+check "city-orders fields" "1" "$haslimit"
+
+# 15. roster read model (civilian / military / ships families)
+ro=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/roster")
+rokeys=$(echo "$ro" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if set(d)=={"civilian","military","ships","ship_fleet"} else 0)')
+check "roster families" "1" "$rokeys"
+
+# 16. towns read model (at least the human nation's home city marker)
+tw=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/towns")
+twc=$(echo "$tw" | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])')
+check "towns >= 1" "1" "$([ "$twc" -ge 1 ] && echo 1 || echo 0)"
+
+# 17. port-zones read model (well-formed array)
+pz=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/port-zones")
+pzk=$(echo "$pz" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if isinstance(d.get("port_zones"),list) and "count" in d else 0)')
+check "port-zones well-formed" "1" "$pzk"
+
+# 18. provinces read model (city tile binding + fort level per province)
+pv=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/provinces")
+pvk=$(echo "$pv" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if d["count"]>0 and all(set(p)>= {"province","city_tile","fort_level"} for p in d["provinces"]) else 0)')
+check "provinces well-formed" "1" "$pvk"
 
 echo "----------------------------------------"
 echo "smoke: $pass passed, $fail failed"

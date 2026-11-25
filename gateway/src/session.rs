@@ -77,6 +77,215 @@ pub fn civilians(&self) -> Value {
     json!({"civilians": out, "count": out.len()})
 }
 
+/// GET /v1/games/local/provinces — read-only view of the province table:
+/// the city-tile binding, fort level, owner and development stage. This is
+/// the verification surface for capital placement and the city economy.
+/// Read-only: no RNG, no mutation.
+pub fn provinces(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(arr) = snap["map"]["provinces"].as_array() {
+        for (i, p) in arr.iter().enumerate() {
+            out.push(json!({
+                "province": i,
+                "name": p["name"].as_str().unwrap_or(""),
+                "owner": p["owner"].as_u64(),
+                "city_tile": p["city_tile"].as_u64(),
+                // FortLevel serializes as a snake_case string ("none"/"one"/...);
+                // pass it through verbatim.
+                "fort_level": p.get("fort_level").cloned().unwrap_or(serde_json::Value::Null),
+                "development": p["development_stage"].as_u64(),
+                "linked_tile_count": p["linked_tiles"].as_array().map(|a| a.len()).unwrap_or(0),
+            }));
+        }
+    }
+    json!({"provinces": out, "count": out.len()})
+}
+
+/// GET /v1/games/local/city-orders — the full retail order vocabulary with
+/// each row's current quantity and the core's own legal limit (maximum
+/// producible count and which resource binds it). Read-only: the limit and
+/// quantity queries are pure computations over state, no RNG, no mutation.
+pub fn city_orders(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let nation = self.human_nation;
+    let mut rows: Vec<Value> = Vec::new();
+    for name in crate::commands::ALL_ORDER_NAMES {
+        let Some(id) = crate::commands::city_order_ref(name) else {
+            continue;
+        };
+        let limit = c.state.city_order_limit(nation, id);
+        rows.push(json!({
+            "order": name,
+            "quantity": c.state.city_order_quantity(nation, id),
+            "limit": limit.maximum,
+            "constraint": format!("{:?}", limit.constraint),
+        }));
+    }
+    json!({"orders": rows, "count": rows.len()})
+}
+
+/// GET /v1/games/local/roster — unit counts by (type, owner nation) for the
+/// three unit families. Read-only view over the authoritative unit tables;
+/// the outcome-verification surface for recruitment and shipbuilding.
+pub fn roster(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut civilian: serde_json::Map<String, Value> = serde_json::Map::new();
+    if let Some(units) = snap["civilian_units"].as_object() {
+        for u in units.values() {
+            let kind = u["unit_type"].as_str().unwrap_or("?").to_owned();
+            let owner = u["owner_nation"].as_u64().unwrap_or(0);
+            let cell = civilian
+                .entry(kind)
+                .or_insert_with(|| json!({}));
+            if let Some(obj) = cell.as_object_mut() {
+                let key = owner.to_string();
+                match obj.get_mut(&key) {
+                    Some(v) => {
+                        let n = v.as_u64().unwrap_or(0) + 1;
+                        *v = Value::from(n);
+                    }
+                    None => {
+                        obj.insert(key, Value::from(1));
+                    }
+                }
+            }
+        }
+    }
+    let mut military: serde_json::Map<String, Value> = serde_json::Map::new();
+    if let Some(units) = snap["military_units"].as_object() {
+        for u in units.values() {
+            let kind = u["unit_type"].as_str().unwrap_or("?").to_owned();
+            let owner = u["owner_nation"].as_u64().unwrap_or(0);
+            let cell = military
+                .entry(kind)
+                .or_insert_with(|| json!({}));
+            if let Some(obj) = cell.as_object_mut() {
+                let key = owner.to_string();
+                match obj.get_mut(&key) {
+                    Some(v) => {
+                        let n = v.as_u64().unwrap_or(0) + 1;
+                        *v = Value::from(n);
+                    }
+                    None => {
+                        obj.insert(key, Value::from(1));
+                    }
+                }
+            }
+        }
+    }
+    let mut ships: serde_json::Map<String, Value> = serde_json::Map::new();
+    if let Some(list) = snap["ships"].as_object() {
+        for s in list.values() {
+            let kind = s["ship_type"].as_str().unwrap_or("?").to_owned();
+            let owner = s["nation"].as_u64().unwrap_or(0);
+            let cell = ships.entry(kind).or_insert_with(|| json!({}));
+            if let Some(obj) = cell.as_object_mut() {
+                let key = owner.to_string();
+                match obj.get_mut(&key) {
+                    Some(v) => {
+                        let n = v.as_u64().unwrap_or(0) + 1;
+                        *v = Value::from(n);
+                    }
+                    None => {
+                        obj.insert(key, Value::from(1));
+                    }
+                }
+            }
+        }
+    }
+    // Merchant/other non-navy ships are not units in the fleet table: the
+    // original keeps them as per-type counts on the city (they power trade
+    // income, and commerce raids decrement the counts). Expose them so a
+    // completed ship order is observable. Serializes as an object keyed by
+    // snake_case ship-type name.
+    let mut ship_fleet: serde_json::Map<String, Value> = serde_json::Map::new();
+    if let Some(majors) = snap["nations"]["majors"].as_object() {
+        for (nation, m) in majors {
+            let mut per_type: serde_json::Map<String, Value> = serde_json::Map::new();
+            if let Some(obj) = m["city"]["ship_order_count_by_type"].as_object() {
+                for (name, count) in obj {
+                    let n = count.as_i64().unwrap_or(0);
+                    if n != 0 {
+                        per_type.insert(name.to_owned(), Value::from(n));
+                    }
+                }
+            } else if let Some(counts) = m["city"]["ship_order_count_by_type"].as_array() {
+                const SHIP_TYPES: [&str; 14] = [
+                    "no_ship", "trader", "indiaman", "frigate", "ship_of_the_line",
+                    "paddlewheeler", "clipper", "raider", "ironclad",
+                    "advanced_ironclad", "freighter", "armored_cruiser", "dreadnought",
+                    "battlecruiser",
+                ];
+                for (i, count) in counts.iter().enumerate() {
+                    let n = count.as_i64().unwrap_or(0);
+                    if n != 0 && i < SHIP_TYPES.len() {
+                        per_type.insert(SHIP_TYPES[i].to_owned(), Value::from(n));
+                    }
+                }
+            }
+            if !per_type.is_empty() {
+                ship_fleet.insert(nation.to_owned(), Value::Object(per_type));
+            }
+        }
+    }
+    json!({
+        "civilian": Value::Object(civilian),
+        "military": Value::Object(military),
+        "ships": Value::Object(ships),
+        "ship_fleet": Value::Object(ship_fleet),
+    })
+}
+
+/// GET /v1/games/local/towns — every town marker (capitals, depots, ports)
+/// with its tile, name, owner and marker state. Read-only; the marker-level
+/// verification surface for construction (the port/depot towns created by
+/// completed work appear here with an empty name).
+pub fn towns(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(majors) = snap["nations"]["majors"].as_object() {
+        for (nation, m) in majors {
+            if let Some(towns) = m["towns"].as_object() {
+                for (tile, t) in towns {
+                    out.push(json!({
+                        "nation": nation,
+                        "tile": tile.parse::<u64>().unwrap_or(0),
+                        "name": t["name"].as_str().unwrap_or(""),
+                        "enabled": t.get("enabled").and_then(|v| v.as_u64()).unwrap_or(0),
+                        "active": t["active"].as_bool().unwrap_or(false),
+                    }));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|v| v["tile"].as_u64().unwrap_or(0));
+    json!({"towns": out, "count": out.len()})
+}
+
+/// GET /v1/games/local/port-zones — the ocean's port zones (one per built
+/// port). Read-only; the downstream-effect verification surface for port
+/// construction (a completed port must register a port zone at its tile).
+pub fn port_zones(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(zones) = snap["ocean"]["zones"].as_array() {
+        for z in zones {
+            if let Some(pz) = z.get("PortZone") {
+                if let Some(tile) = pz["port_tile"].as_u64() {
+                    out.push(json!({"port_tile": tile}));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|v| v["port_tile"].as_u64().unwrap_or(0));
+    json!({"port_zones": out, "count": out.len()})
+}
+
 /// GET /v1/games/local/civilians/{unit}/action/{tile} — the core's own
 /// classification of a (unit, destination) pair (`civilian_tile_action`).
 /// Read-only. `is_move` is true only for `MoveUnit`, the single
@@ -630,6 +839,40 @@ fn run_action(
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
+        ActionKind::ClosePostCombatReports => {
+            let body = json!({});
+            let stop = c.state.close_post_combat_reports();
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::CloseCouncilOfGovernors => {
+            let body = json!({});
+            let stop = c.state.close_council_of_governors();
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::CloseGameScore => {
+            let body = json!({});
+            let stop = c.state.close_game_score();
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::CloseHighScores => {
+            let body = json!({});
+            let stop = c.state.close_high_scores();
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::AcknowledgeGreatPowerLoss => {
+            // The core clears the continuation only; the retail dialog's
+            // close button then advances the driver, so we do the same
+            // (mirrors close_post_combat_reports' clear-then-advance).
+            c.state.acknowledge_great_power_loss();
+            let body = json!({});
+            let stop = c.state.advance_turn();
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
         ActionKind::AutoResolveLandBattle => {
             let stop = c.state.auto_resolve_land_battle();
             let body = json!({});
@@ -646,7 +889,7 @@ fn run_action(
             let cid = crate::commands::city_order_ref(order).ok_or_else(|| {
                 (
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "validation", "detail": format!("unknown order `{order}` (v0 subset: item:{{fabric,lumber,paper,steel,fuel,clothing,furniture,hardware,arms}}, food_processing, power_plant, transport_capacity, population_growth)")}),
+                    json!({"error": "validation", "detail": format!("unknown order `{order}`; the full vocabulary is the `city-orders` endpoint")}),
                 )
             })?;
             let update = c.state.set_city_order_quantity(human, cid, *quantity);
@@ -840,12 +1083,31 @@ fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value,
 /// measured: diplomacy offers arrive while the phase still reads Trade).
 /// The per-arm pre-checks (offer actually present, session live) are the
 /// panic guards; the stop match is the semantic guard.
+/// A pending interactive stop overrides the driver phase: retail shows
+/// these as modal dialogs at whatever point the driver happens to be, and
+/// the player's close/answer action is legal then. The phase gate below
+/// still applies when no matching stop is pending.
 fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
     match action {
         ActionKind::AnswerDiplomacyOffer { .. } | ActionKind::AnswerDiplomacyWarJoin { .. } => {
             matches!(last_stop, Some("diplomacy_offer") | Some("diplomacy_war_join"))
         }
         ActionKind::AnswerTradeOffer { .. } => last_stop == Some("trade_offer"),
+        ActionKind::CloseNewspaper { .. } => last_stop == Some("newspaper"),
+        ActionKind::CloseTurnDealBook => last_stop == Some("deal_book"),
+        ActionKind::AcknowledgeTechnologyReport => last_stop == Some("technology_advance"),
+        ActionKind::CloseOpeningCinematic => {
+            // The core's close handles both the opening and decade
+            // cinematics (the decade one resumes into the council).
+            matches!(last_stop, Some("opening_cinematic") | Some("decade_cinematic"))
+        }
+        ActionKind::CloseCouncilOfGovernors => last_stop == Some("council_of_governors"),
+        ActionKind::CloseGameScore => last_stop == Some("game_score"),
+        ActionKind::CloseHighScores => last_stop == Some("high_scores"),
+        ActionKind::ClosePostCombatReports => last_stop == Some("post_combat_reports"),
+        ActionKind::AcknowledgeGreatPowerLoss => last_stop == Some("great_power_loss"),
+        ActionKind::AutoResolveLandBattle => last_stop == Some("land_battle"),
+        ActionKind::AutoResolveNavalBattle => last_stop == Some("naval_battle"),
         _ => false,
     }
 }
@@ -876,6 +1138,19 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         PhaseCode::MILITARY.retail() as i64,
         PhaseCode::COMBAT_MOVES.retail() as i64,
         PhaseCode::MILITARY_CLEANUP.retail() as i64,
+    ];
+    const POST_COMBAT: &[i64] = &[
+        PhaseCode::MILITARY_CLEANUP.retail() as i64,
+        PhaseCode::MILITARY.retail() as i64,
+    ];
+    const GREAT_POWER: &[i64] = &[PhaseCode::GREAT_POWER_PRESSURE.retail() as i64];
+    // End-of-session screens (council / score / high scores): the core
+    // stop-gates these; the phase list is a fallback for when the driver
+    // parks on one between phases.
+    const SESSION_END: &[i64] = &[
+        PhaseCode::SEASON_ADVANCE.retail() as i64,
+        PhaseCode::QUARTER_GATE.retail() as i64,
+        PhaseCode::ELIMINATION.retail() as i64,
     ];
     // The player sets home-city orders from the map during the strategic
     // (player orders) phase — that is where the retail city dialog lives.
@@ -918,6 +1193,11 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::CloseTurnDealBook => DEAL_BOOK,
         ActionKind::AcknowledgeTechnologyReport => TECHNOLOGY,
         ActionKind::AutoResolveLandBattle | ActionKind::AutoResolveNavalBattle => BATTLE,
+        ActionKind::ClosePostCombatReports => POST_COMBAT,
+        ActionKind::AcknowledgeGreatPowerLoss => GREAT_POWER,
+        ActionKind::CloseCouncilOfGovernors
+        | ActionKind::CloseGameScore
+        | ActionKind::CloseHighScores => SESSION_END,
         ActionKind::SetCityOrder { .. } => CITY_ORDERS,
         // The retail construction dialog is reached from the strategic
         // map during the player's orders (the internal driver phases are

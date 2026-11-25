@@ -23,22 +23,23 @@ Axes:
 | Turn machine (phases, stops, continuations) | yes | yes (`turn`, `last_stop`, `pending_decision`) | yes (`advance` + all stop answers) | yes | yes | mostly; **phase-code lag** measured repeatedly; deal-book/newspaper semantics still being pinned down |
 | Setup: scenario boot | yes | yes (health) | yes (env scenario/seed) | — | yes | yes (GOG tree: s0/s1/s3 content, s9–s15 tutorials; loader enumerates only 9..15) |
 | Setup: random game | yes (`generate_random_setup_preview`, `create_random_game`) | yes (health) | yes (`IMPERIALISM_MODE=random` env: seed text / clock / nation / difficulty / runtime seed) | — | yes (nz_boot, test_transport) | yes (Normal boots, capital placement, determinism digest 2026-11-24) |
-| Capital site selection | yes | yes | yes (confirm/skip) | yes (map click) | yes | yes (TPlaceCityDialog = info only, no naming) |
+| Capital site selection | yes | yes | yes (confirm/skip) | yes (map click) | yes | yes (TPlaceCityDialog = info only, no naming); **patch 0002**: placement re-binds the province city tile, retires the old candidate, and runs the opening-harvest ring — decomp-verified against `PlaceCity`/`SetTileSubtype`; the fort level is untouched by placement (retail data flow) |
 | Town naming (depot/port) | yes (mechanism retained; no path sets the flag) | n/a (no stop in normal play) | n/a (name/suggestion commands remain, dormant) | — | — | **strongly supported**: UI-free builders in both load and completion paths (TCivMgr::CompletedOrders), manual pp. 94–97, owner's retail experience; patch 0001; measured: scenario-init A/B (3 stops before / 0 after), engineer completion runs with 0 naming |
-| Depots & ports (construction) | yes | yes (`/v1/games/local/engineers`: options+costs; map flags) | yes (`engineer_construct`; the choice to work order mapping is the original's own, decomp verified: fort button means depot, rail button means fort, port means port) | yes (movement + options panel) | yes (test_transport: move, port, complete verified 2026-11-24) | yes (dialog mapping decomp verified; **gap**: a freshly placed capital offers no depot option because place_city never binds the province city_tile) |
-| Home-city production (item orders) | yes (`set_city_order_quantity` for all `CityOrderId`s) | yes (`city_orders`: quantity/limit/constraint for 13 v0 orders) | yes (13-order subset: 9 items + food processing + power plant + transport capacity + population growth) | yes (select+apply) | yes (simple_econ sets 3) | limit math source-verified; the *player dialog* phase placement measured (StrategicMap); per-item retail semantics inferred |
+| Depots & ports (construction) | yes | yes (`/v1/games/local/engineers`: options+costs; map flags) | yes (`engineer_construct`; the choice to work order mapping is the original's own, decomp verified: fort button means depot, rail button means fort, port means port) | yes (movement + options panel) | yes (test_transport: port cycle at the coast — engineer moved, port ordered, PORT marker + nameless port town + port-zone contract after completed turns; depot completion covered by the tutorial scenario regression) | yes (dialog mapping decomp verified; post 0002 the placed capital starts with fort level one at the cap, so the fort/depot *construction* option correctly stays hidden until technology raises the cap — the original's rule) |
+| Home-city production (item orders) | yes (`set_city_order_quantity` for all `CityOrderId`s) | yes (`/v1/games/local/city-orders`: all 47 rows — 9 items, 4 city-economy, 9 civilian recruits, 8 military recruits, 8 ship slots, 2 training, 7 expansions — each with quantity + limit + binding constraint) | yes (all 47; the core's own limit check rejects what cannot be produced) | yes (grouped panel with +/− controls) | yes (labcli city-orders / set-city-order; test_city_economy proves a real recruit + ship across completed turns) | limit/quantity math source-verified; production-outcome verified in the reconstruction (2026-11-24); per-item retail semantics inferred |
 | Civilian movement (strategic map) | yes (`civilian_tile_action` 12 classes; `issue_civilian_tile_order`; movement is immediate) | yes (`/v1/games/local/civilians` roster; per unit-tile action preview) | yes (`move_civilian`, restricted to the core's own MoveUnit classification; every other class is reported, never executed) | yes (unit select + map click) | yes (labcli civilians / civilian-action / move-civilian; test_transport) | yes (decomp HandleCivilianTileOrderAction; immediate move; redeploy order clears at turn completion, measured 2026-11-24) |
-| Civilian recruitment (city orders) | yes | **no** | **no** (v0 subset excludes recruit/ship/training/expansion) | — | — | inferred |
-| Military recruitment (city orders) | yes | **no** | **no** | — | — | inferred |
-| Ship construction orders | yes | **no** | **no** | — | — | inferred |
-| Training / facility expansion orders | yes | **no** | **no** | — | — | inferred |
+| Civilian recruitment (city orders) | yes | **yes (2026-11-24: full roster via city-orders + /civilians)** | **yes** (civilian_recruit:* for all 9 kinds; production outcome verified) | yes | yes | inferred (the order/limit API is source-verified; the per-kind retail recipe semantics inferred) |
+| Military recruitment (city orders) | yes | yes (/roster: counts by kind and owner) | yes (military_recruit:* for all 8 categories; the test recruits the first kind with a nonzero limit) | yes | yes | inferred (same as civilian) |
+| Ship construction orders | yes | yes (/roster: fleet units + `ship_fleet` per-type city counts; /port-zones) | yes (ship:* for all 8 slots; outcome: completion (fleet count grows), live order, or the core's own constraint — measured: a Trader order launches at the next city phase, no refund) | yes | yes | partially: the launch path (TShipOrder::LaunchShip: count, clear, no navy unit for merchants) is decomp-verified; the multi-turn material-assembly of the AI task path is not exercised for human cities |
+| Workforce training | yes | yes (/roster; training orders with limits) | yes (training:medium / training:high; not yet outcome-tested across turns) | yes | yes | inferred |
+| Facility expansion orders | yes | yes (expansion rows in city-orders) | yes (all 7 expansions; not yet outcome-tested) | yes | yes | inferred |
 | Transport capacity & logistics | yes (order + capacities) | partial (transport_capacity order; `economy.capacities` in serialized state) | yes (transport_capacity order) | yes | yes | partial |
 | Trade: market & prices | yes | partial (serialized `market`) | **no** | — | — | inferred |
 | Trade: offers (Offer Sheet) | yes | yes (`pending_decision` in diplomacy phases; trade stop detected) | partial (answer works when a live session exists; **sessionless offers → clean 409**, measured on the tutorial) | yes (decline) | yes (decline) | **fidelity gap found**: sessionless offers are not answerable via the reconstructed API — open question on the retail path |
 | Deal book (report) | yes | yes (`/v1/observation/deal-book`: totals + group counts) | **no (by design — it is a report, not a negotiation interface)** | yes (totals) | yes (read) | yes (reconstructed TDealBook is a report) |
 | Diplomacy: offers & war-joins | yes | yes | yes (accept/reject both) | yes | yes (accept offers / refuse war-joins) | mostly; retail policy behavior (who offers what) inferred |
 | Diplomacy: enemy selection (classic AI) | yes | **no** | **no** | — | — | **uninstrumented** (M5: trace `do_select_enemy` before any replacement) |
-| Military: deployment & orders | yes | partial (unit counts in serialized state) | **no** | — | — | inferred |
+| Military: deployment & orders | yes | partial (unit counts in serialized state; /roster) | **no** (recruitment only; deployment/attack orders are the next breadth step) | — | partial (recruit) | inferred |
 | Battles: land | yes (full tactical sim incl. auto-resolve) | yes (stop) | yes (`auto_resolve_land_battle`, retail Auto) | yes (button) | yes | auto path source-verified; manual tactical control absent |
 | Battles: naval | yes (auto-resolve) | yes (stop) | yes (`auto_resolve_naval_battle`) | yes (button) | yes | auto path source-verified |
 | Technology | yes | partial (serialized) | yes (acknowledge the report only; **no research choices**) | yes | yes | report display inferred |
@@ -47,18 +48,25 @@ Axes:
 | Persistence (checkpoint/restore) | partial (serde incl. RNG; several fields `#[serde(skip)]`) | — | **no (M2 work in progress)** | — | — | n/a (lab facility, not a retail feature) |
 | Multi-agent control (other nations) | — (one human per game in core) | — | **no (M7, deferred)** | — | — | n/a |
 
-## Read of the matrix (updated 2026-11-24, transport cycle)
+## Read of the matrix (updated 2026-11-25, city-economy milestone closed)
 
-- The lab now covers the **turn-flow spine well**, **home-city
-  production partially** (13 of the full `CityOrderId` vocabulary), and
-  as of the transport milestone **civilian movement and port
-  construction end to end** (move, order, complete, map and economy
-  verified, deterministic, zero naming).
-- The largest controllable gaps: **depot construction from a fresh
-  capital (blocked by the place_city/city_tile gap), civilian/military
-  recruit and ship orders, research choices, and all military
-  commands** — these are where "meaningful strategy" currently thins
-  out.
+- The lab now covers the **turn-flow spine well** (including the
+  decade-cinematic/council chain, measured past the 1920s boundary
+  with no human input), **home-city production across the full
+  47-order vocabulary** (recruitment outcome verified end to end;
+  shipbuilding verified as a launch with a growing fleet count),
+  **civilian movement**, and **port construction end to end** in a
+  Normal random game (post patch 0002 the placed capital is a
+  complete retail city: bound province, port+depot markers, level-1
+  fort + garrison from the opening militia step, opening harvest
+  ring). The owner's browser playtest (capital by map click, recruit
+  by panel control, turn via action box) ran against this exact
+  surface.
+- The largest controllable gaps: **military deployment and attack
+  orders, research choices, and naval task-force commands** — these are
+  where "meaningful strategy" currently thins out. The sea-zone boot
+  crash (content scenarios s0/s1/s3) is a tracked, separate fidelity
+  defect.
 - The largest verification debt: the **trade-offer session gap** and
   **in-game town naming** (both measured anomalies, both with a clean
   gateway behavior; the retail truth is open).

@@ -39,6 +39,79 @@ async function api(path, body) {
   return j;
 }
 
+// Full retail city-order vocabulary (grouped for the select and panel).
+const ORDER_GROUPS = [
+  ["Production", /^item:/],
+  ["City economy", /^(food_processing|power_plant|transport_capacity|population_growth)/],
+  ["Civilian specialists", /^civilian_recruit:/],
+  ["Military recruitment", /^military_recruit:/],
+  ["Shipbuilding", /^ship:/],
+  ["Workforce training", /^training:/],
+  ["Facility expansion", /^expansion:/],
+];
+const ALL_ORDERS = [
+  "item:fabric","item:lumber","item:paper","item:steel","item:fuel",
+  "item:clothing","item:furniture","item:hardware","item:arms",
+  "food_processing","power_plant","transport_capacity","population_growth",
+  "civilian_recruit:miner","civilian_recruit:prospector","civilian_recruit:farmer",
+  "civilian_recruit:forester","civilian_recruit:engineer","civilian_recruit:rancher",
+  "civilian_recruit:fisherman","civilian_recruit:developer","civilian_recruit:driller",
+  "military_recruit:light_infantry","military_recruit:regular_infantry",
+  "military_recruit:heavy_infantry","military_recruit:light_cavalry",
+  "military_recruit:heavy_cavalry","military_recruit:light_artillery",
+  "military_recruit:heavy_artillery","military_recruit:demolitionist",
+  "ship:merchant_early_primary","ship:merchant_early_secondary",
+  "ship:merchant_advanced_primary","ship:merchant_advanced_secondary",
+  "ship:warship_early_primary","ship:warship_early_secondary",
+  "ship:warship_advanced_primary","ship:warship_advanced_secondary",
+  "training:medium","training:high",
+  "expansion:textile_mill","expansion:clothing_factory","expansion:steel_mill",
+  "expansion:metalworks","expansion:lumber_mill","expansion:furniture_factory",
+  "expansion:oil_refinery",
+];
+
+let cityOrderCache = null;
+
+async function loadCityOrders() {
+  try {
+    const j = await api("/v1/games/local/city-orders");
+    cityOrderCache = j.orders || [];
+  } catch (e) {
+    if (e.status !== 401) cityOrderCache = null;
+    return;
+  }
+  const el = $("cityorders");
+  if (!el) return;
+  el.innerHTML = "";
+  for (const [label, re] of ORDER_GROUPS) {
+    const rows = cityOrderCache.filter((o) => re.test(o.order));
+    if (!rows.length) continue;
+    const h = document.createElement("h4");
+    h.textContent = label;
+    el.appendChild(h);
+    for (const o of rows) {
+      const li = document.createElement("li");
+      const nm = document.createElement("span");
+      nm.className = "order-name";
+      nm.textContent = o.order;
+      nm.title = "constraint: " + o.constraint;
+      const b1 = document.createElement("button");
+      b1.textContent = "−";
+      b1.onclick = () =>
+        sendCommand("set_city_order", { order: o.order, quantity: Math.max(0, o.quantity - 1) });
+      const val = document.createElement("span");
+      val.className = "order-val";
+      val.textContent = o.quantity + (o.limit === 0 ? " (max " + o.limit + ", " + o.constraint + ")" : " / " + o.limit);
+      const b2 = document.createElement("button");
+      b2.textContent = "+";
+      b2.onclick = () =>
+        sendCommand("set_city_order", { order: o.order, quantity: o.quantity + 1 });
+      li.append(nm, b1, val, b2);
+      el.appendChild(li);
+    }
+  }
+}
+
 function drawMap() {
   const c = $("map"), ctx = c.getContext("2d");
   ctx.clearRect(0, 0, c.width, c.height);
@@ -172,7 +245,9 @@ function renderTurn(obs) {
       btn.title = a.effect || "";
       box.appendChild(btn);
       const sel = document.createElement("select");
-      for (const name of ["item:fabric","item:lumber","item:paper","item:steel","item:fuel","item:clothing","item:furniture","item:hardware","item:arms","food_processing","power_plant","transport_capacity","population_growth"]) {
+      const rows = cityOrderCache && cityOrderCache.length ? cityOrderCache : null;
+      const names = rows ? rows.map((o) => o.order) : ALL_ORDERS;
+      for (const name of names) {
         const opt = document.createElement("option");
         opt.value = name;
         opt.textContent = name;
@@ -193,13 +268,6 @@ function renderTurn(obs) {
       btn.onclick = () => sendCommand(a.action, {});
       box.appendChild(btn);
     }
-  }
-  // Read-only city-order readout (quantities vs. retail limits).
-  const co = $("cityorders");
-  if (co) {
-    co.innerHTML = (obs.city_orders || [])
-      .map((o2) => `<li>${o2.order}: ${o2.quantity}/${o2.maximum} (${o2.constraint})</li>`)
-      .join("");
   }
   // Deal book summary on demand (read-only report).
   const db = $("dealbook");
@@ -240,6 +308,7 @@ async function refresh() {
     renderTurn(obs);
     drawMap();
     renderEvents(ev);
+    loadCityOrders();
     $("status").textContent = "ok · rev " + obs.revision;
   } catch (e) {
     $("status").textContent = e.status === 401 ? "token required" : "error: " + e.message;

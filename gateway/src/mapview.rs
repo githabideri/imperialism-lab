@@ -25,9 +25,14 @@ pub fn build_map_view(snapshot: &Value) -> Value {
                 "terrain": t["terrain"].as_str().unwrap_or("unknown"),
                 "owner": t["owner_nation"].as_i64(),
                 "province": t["province"].as_i64(),
-                "city": t["flags"].as_str().map(|f| f.contains("PLACED_CITY")).unwrap_or(false),
+                "city": t["flags"].as_str().map(|f| f.contains("CITY_MARKER")).unwrap_or(false),
                 "depot": t["flags"].as_str().map(|f| f.contains("DEPOT")).unwrap_or(false),
                 "port": t["flags"].as_str().map(|f| f.contains("PORT")).unwrap_or(false),
+                "fortified": t["flags"]
+                    .as_str()
+                    .map(|f| f.contains("PROVINCE_CAPITAL_FORTIFICATION"))
+                    .unwrap_or(false),
+                "base": t["flags"].as_str().map(|f| f.contains("BASE_TRANSPORT")).unwrap_or(false),
             })
         })
         .collect();

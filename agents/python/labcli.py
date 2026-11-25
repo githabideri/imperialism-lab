@@ -140,6 +140,22 @@ def main():
                   "args": {"unit": int(rest[0]), "tile": int(rest[1])},
                   "request_id": str(uuid.uuid4())})
         print(json.dumps(r, indent=2))
+    elif cmd == "city-orders":
+        c = call("/v1/games/local/city-orders")
+        for o in c["orders"]:
+            flag = f" (max {o['limit']}, {o['constraint']})" if o["limit"] == 0 else f" / {o['limit']}"
+            print(f"{o['order']}: {o['quantity']}{flag}")
+    elif cmd == "set-city-order":
+        if len(rest) < 2:
+            print("usage: set-city-order <order> <quantity>")
+            sys.exit(2)
+        r = call("/v1/games/local/commands",
+                 {"action": "set_city_order",
+                  "args": {"order": rest[0], "quantity": int(rest[1])},
+                  "request_id": str(uuid.uuid4())})
+        print(json.dumps(r, indent=2))
+    elif cmd == "roster":
+        print(json.dumps(call("/v1/games/local/roster"), indent=2))
     elif cmd == "play-turns":
         n = int(rest[0]) if rest else 1
         town_counter = 0

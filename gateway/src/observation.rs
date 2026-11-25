@@ -104,6 +104,24 @@ fn stop_actions(state: &GameState, last_stop: Option<&str>) -> Vec<Value> {
         Some("deal_book") => {
             out.push(json!({"action": "close_turn_deal_book", "args": {}}));
         }
+        Some("post_combat_reports") => {
+            out.push(json!({"action": "close_post_combat_reports", "args": {}}));
+        }
+        Some("great_power_loss") => {
+            out.push(json!({"action": "acknowledge_great_power_loss", "args": {}}));
+        }
+        Some("decade_cinematic") | Some("opening_cinematic") => {
+            out.push(json!({"action": "close_opening_cinematic", "args": {}}));
+        }
+        Some("council_of_governors") => {
+            out.push(json!({"action": "close_council_of_governors", "args": {}}));
+        }
+        Some("game_score") => {
+            out.push(json!({"action": "close_game_score", "args": {}}));
+        }
+        Some("high_scores") => {
+            out.push(json!({"action": "close_high_scores", "args": {}}));
+        }
         Some("player_orders") => {
             out.push(json!({
                 "action": "finish_player_orders",

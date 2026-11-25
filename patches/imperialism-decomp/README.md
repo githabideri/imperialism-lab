@@ -56,12 +56,71 @@ explicit suggestion request, which nothing triggers anymore in normal
 play).
 
 **Application.** From a pristine checkout at the pin:
-`./apply.sh [checkout-dir]`. The script refuses any HEAD other than
-the pin and any dirty working tree. **Verification** of a running
-checkout: `./verify.sh [checkout-dir]` — the uncommitted diff must be
-byte-identical to the committed patch. **Reverting** to pristine:
+`./apply.sh [checkout-dir]`. The script applies 0001 then 0002 (they
+refuse any HEAD other than the pin and any dirty working tree).
+**Verification** of a running checkout: `./verify.sh [checkout-dir]` —
+the uncommitted diff must be byte-identical to the combined patches
+(materialized in a throwaway worktree). **Reverting** to pristine:
 `git -C <checkout> checkout -- .`. A core release rebuild after
-changing the patch takes roughly 30 minutes on the lab's 4-vCPU box.
+changing a patch takes roughly 30 minutes on the lab's 4-vCPU box.
+
+## 0002-capital-placement-fidelity
+
+`city_site.rs` (two new helpers + the `confirm_capital_site` call
+sequence), `territory.rs` (one `pub(crate)` accessor), and three
+visibility bumps so the player path can reuse the generation-time
+bookkeeping (module declarations in `lib.rs` /
+`create_random_game/mod.rs`; `GATE_FLAG_QUALIFIES`,
+`place_city_harvest_tiles`, `resolve_region_tile_subtype_code`).
+
+**What it changes.** Retail `TMapMgr::PlaceCity` first calls
+`SetTileSubtype(cityRecordIndex, tile)` — which re-binds the province's
+city tile to the newly placed city, retires the previous marker tile
+(flags cleared, edge-0 grain, gate recomputed), writes the new tile's
+gate subtype, clears the city-marker bit from the province's remaining
+tiles, and rebuilds tile links — before writing the `0x37` flag state
+and flood-filling. The reconstruction's **generation-time AI path**
+(`place_ai_capital`) already performed all of this against its
+generation buffer; the **player confirmation path never did** — it only
+wrote the flags and flood-filled. Measured consequence (Normal random
+boot, seed 42, choosing tile 1774 while the province's generated
+candidate was 1991): after `confirm_capital_site` the province's
+`city_tile` still pointed at 1991, so every system keyed on
+`ProvinceState.city_tile` (fort/depot construction, army-order anchors,
+navy reachability, city production) kept using the wrong tile — and a
+fort completion could never set the capital's fortification bit because
+it resolves the fort onto the unbound (wrong) tile. The patch makes the
+player path run the same bookkeeping the AI path runs, plus the
+retail `PlaceCity` opening-harvest step (same-region grain/fruit ring
+decomposed to level 1 — also present in `place_ai_capital`, absent from
+the player path).
+
+**What it does not change.** The fort level: the original `PlaceCity`
+never advances `fortLevel` (the decomp shows only the table reset and
+`BuildFort`'s `++fortLevel` as writes), so the patch leaves it
+untouched. The fort level of a placed capital therefore still comes
+from the generated map data, exactly as in retail. Scenario loading,
+the Introductory/Easy no-selection path (`enter_strategic_map_without_
+capital_selection`), the AI generation path, naming behavior (patch
+0001), and all economy/turn mechanics are untouched.
+
+Evidence class: **decomp-verified** — the effect set mirrors the
+reconstructed `TMapMgr::PlaceCity` / `SetTileSubtype` line for line,
+reusing the reconstruction's own already-verified generation-time
+translation of the same functions (single source of truth, no new rule
+logic). The unbound-capital behavior it fixes was measured on the live
+reconstruction (probes: province `city_tile` 1991 after placing 1774,
+no fortification bit on the placed tile).
+
+**Verification.** `tests/run_transport.sh` (Normal random game: the
+placed capital ends the opening turn as a complete retail city —
+port + depot markers, level-1 fort from the opening militia step,
+garrison; the port cycle runs to completion on the coast with port-
+town and port-zone downstream assertions; a fort/depot construction
+order is only expected once the fort cap is raised) and
+`tests/run_city_economy.sh` (recruitment/shipbuilding outcomes
+through completed turns). Both require identical outcome digests
+across two identical boots.
 
 ## Process
 

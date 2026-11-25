@@ -12,8 +12,13 @@ main { display: flex; gap: 12px; padding: 12px; align-items: flex-start; }
 #panel h2, #panel2 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #9aa; margin: 14px 0 6px; }
 #panel h2:first-child, #panel2 h2:first-child { margin-top: 0; }
 #panel2 { flex: 1 1 30%; min-width: 220px; max-height: calc(100vh - 70px); overflow-y: auto; background: #1d2026; border: 1px solid #2a2e36; border-radius: 6px; padding: 12px; }
-#panel2 ul.compact { list-style: none; margin: 0; padding: 0; }
-#panel2 ul.compact li { font-size: 12px; color: #cdd; padding: 2px 0; font-family: monospace; }
+#panel2 #cityorders.compact { margin: 0; padding: 0; }
+#panel2 #cityorders.compact h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa; margin: 10px 0 3px; }
+#panel2 #cityorders.compact h4:first-child { margin-top: 0; }
+#panel2 #cityorders.compact li { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cdd; padding: 2px 0; font-family: monospace; }
+#panel2 #cityorders.compact li .order-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel2 #cityorders.compact li .order-val { color: #9fc; }
+#panel2 #cityorders.compact li button { padding: 0 7px; line-height: 1.4; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; }
 #panel2 button { margin-top: 10px; }
 #panel h2:first-child { margin-top: 0; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
