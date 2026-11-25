@@ -82,6 +82,11 @@ pub enum ActionKind {
     /// creates the town marker silently (see patches/imperialism-decomp/
     /// 0001 — no naming stop).
     EngineerConstruct { unit: i32, choice: String },
+    /// `TCivMgr::HandleCivilianTileOrderAction`, restricted by the gateway to
+    /// the core's own `CivilianTileAction::MoveUnit` classification (anything
+    /// else — prospecting, development, rail, purchase — is reported, never
+    /// silently executed).
+    MoveCivilian { unit: i32, tile: u32 },
 }
 
 impl ActionKind {
@@ -103,6 +108,7 @@ impl ActionKind {
             Self::AutoResolveNavalBattle => "auto_resolve_naval_battle",
             Self::SetCityOrder { .. } => "set_city_order",
             Self::EngineerConstruct { .. } => "engineer_construct",
+            Self::MoveCivilian { .. } => "move_civilian",
         }
     }
 }
@@ -232,6 +238,20 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     .ok_or("args.quantity is required")?;
                 let quantity = i16::try_from(raw).map_err(|_| "quantity out of range".to_string())?;
                 Ok(Self::SetCityOrder { order, quantity })
+            }
+            "move_civilian" => {
+                let unit = a
+                    .get("unit")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.unit is required (civilian unit id)")?;
+                let tile = a
+                    .get("tile")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.tile is required (tile index 0..6480)")?;
+                Ok(Self::MoveCivilian {
+                    unit: i32::try_from(unit).map_err(|e| e.to_string())?,
+                    tile: u32::try_from(tile).map_err(|_| "tile out of range (0..6480)".to_string())?,
+                })
             }
             other => Err(format!("unknown action '{other}'")),
         }

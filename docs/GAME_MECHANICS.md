@@ -167,6 +167,24 @@ seed)`; checkpoints and paired comparisons must record it.
   all *other* actions are gated to their legal phases and a
   wrong-phase call is a clean 409, never an upstream panic.
 
+## Turn machine: the parking behavior (measured 2026-11-24)
+
+The driver parks at the `PlayerOrders` stop, and a bare `advance`
+from there is accepted but does NOT progress the turn: the phase
+stays `PlayerOrders` and no turn processing runs (measured: six
+consecutive advances, no change). The per-turn processing —
+`do_civilians` (clears `Redeploy` orders, counts down
+construction work, runs AI civilians), the quarter/season gates, the
+newspaper — only runs when the turn actually completes. In the lab
+that means: `finish_player_orders` starts the cycle, then the
+resulting interactive stops (deal book, quarter gate, newspaper,
+season advance, ...) must be closed one by one until the driver
+returns to `PlayerOrders`; that round trip is one economic turn.
+Practical corollaries: a moved civilian carries a `Redeploy`
+work order until the next completed turn (construction options are
+idle-only, so an engineer that just moved offers none until then);
+construction work orders only count down on completed turns.
+
 ## Determinism rules
 
 - A game is identified by (scenario index, human nation, `seed`); the

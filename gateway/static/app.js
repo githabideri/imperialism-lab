@@ -16,6 +16,8 @@ const state = {
   token: localStorage.getItem("imp-token") || "",
   map: null,
   phase: null,
+  civilians: [],
+  moveUnit: null,
 };
 if (state.token) $("token").value = state.token;
 $("token").addEventListener("change", () => {
@@ -56,13 +58,55 @@ function drawMap() {
 }
 
 $("map").addEventListener("click", (e) => {
-  if (!state.map || state.phase !== "CapitalSelection") return;
+  if (!state.map) return;
   const r = $("map").getBoundingClientRect();
   const x = Math.floor(((e.clientX - r.left) / r.width) * state.map.width);
   const y = Math.floor(((e.clientY - r.top) / r.height) * state.map.height);
   if (x < 0 || y < 0 || x >= state.map.width || y >= state.map.height) return;
-  sendCommand("confirm_capital_site", { tile: y * state.map.width + x });
+  const tile = y * state.map.width + x;
+  if (state.phase === "CapitalSelection") {
+    sendCommand("confirm_capital_site", { tile });
+    return;
+  }
+  if (state.moveUnit) {
+    moveCivilian(state.moveUnit, tile);
+  }
 });
+
+async function moveCivilian(unit, tile) {
+  const hint = $("movehint");
+  try {
+    const a = await api(`/v1/games/local/civilians/${unit}/action/${tile}`);
+    if (!a.is_move) {
+      hint.textContent = `tile ${tile}: not a move — ${a.detail || a.action} (no unit moved)`;
+      return;
+    }
+    const r = await api("/v1/games/local/commands", {
+      action: "move_civilian",
+      args: { unit, tile },
+      request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+    });
+    hint.textContent = `unit ${unit} moved to tile ${tile} (rev ${r.revision})`;
+  } catch (err) {
+    const d = (err.j && err.j.detail) ? err.j.detail
+      : (err.j && err.j.phase) ? (err.j.error + " in phase " + err.j.phase)
+      : err.message;
+    hint.textContent = `move failed: ${d}`;
+  }
+  refresh();
+}
+
+function renderCivilians(list) {
+  state.civilians = list || [];
+  const sel = $("moveunit");
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">—</option>' + state.civilians
+    .map((c) => `<option value="${c.unit}">${c.unit} ${c.type} (${c.x},${c.y}) o${c.owner} ${c.order}</option>`)
+    .join("");
+  sel.value = cur;
+  state.moveUnit = sel.value === "" ? null : parseInt(sel.value, 10);
+}
 
 function sendCommand(action, args) {
   const req = {
@@ -184,13 +228,15 @@ function renderEvents(ev) {
 
 async function refresh() {
   try {
-    const [obs, map, ev] = await Promise.all([
+    const [obs, map, ev, civ] = await Promise.all([
       api("/v1/games/local/observation"),
       api("/v1/games/local/map"),
       api("/v1/games/local/events"),
+      api("/v1/games/local/civilians").catch(() => ({ civilians: [] })),
     ]);
     state.phase = obs.turn.phase;
     state.map = map;
+    renderCivilians(civ.civilians);
     renderTurn(obs);
     drawMap();
     renderEvents(ev);
@@ -209,6 +255,10 @@ async function health() {
   }
 }
 
+$("moveunit").addEventListener("change", () => {
+  state.moveUnit = $("moveunit").value === "" ? null : parseInt($("moveunit").value, 10);
+  $("movehint").textContent = state.moveUnit ? `unit ${state.moveUnit}: click a destination tile on the map` : "pick a unit, then click a destination tile on the map";
+});
 refresh();
 health();
 setInterval(refresh, 3000);

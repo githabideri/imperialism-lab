@@ -269,3 +269,37 @@ upstream fix is to match the original's conversion for that field.
 The gateway's `IMPERIALISM_SCENARIO_ID` boot path exists and is
 exercised against tutorials; it will pick up s0/s1/s3 as soon as the
 core is fixed.
+
+## Capital placement never binds the province's city tile (measured 2026-11-24)
+
+`confirm_capital_site` calls `place_city`, which sets the tile's
+`PLACED_CITY_STATE` flag (0x37: base transport + recruitment-reserved +
+port + capital-fortification + city marker) and flood-fills the region —
+but it never sets `ProvinceState.city_tile`. The fort construction
+option requires the engineer's tile to be the province's registered
+city tile with fort headroom, so a freshly placed capital offers no
+"fort" (depot) option: measured in a fresh Normal random game the
+engineer at the capital reports an empty option list even though the
+starting fort cap is `FortLevelCap::One`. The original
+`TMapMgr::PlaceCity` reads the tile's pre-assigned `cityRecordIndex`
+and rebinds it (`SetTileSubtype`), i.e. retail city placement does
+update the city/province association. Consequence in the lab: the
+depot work order (the dialog's "fort" choice, which the original maps
+to `kUnitOrderBuildDepot`) cannot be issued from a freshly placed
+capital in the reconstruction; the depot completion path is covered
+by the tutorial scenario-script regression instead.
+
+## The construction dialog's confusing mapping is the original's own (decomp-verified 2026-11-24)
+
+`TCivMgr::HandleEngineerConstructionAction` (the pinned decomp):
+dialog button **fort** (cost `g_awEngineerFortBuildCostByLevel`) sets
+`kUnitOrderBuildDepot`; button **rail** (flat 2000) sets
+`kUnitOrderBuildFort`; button **port** (3000) sets
+`kUnitOrderBuildPort`. The reconstruction's
+`queue_engineer_construction` (Fort→BuildDepot, Rail→BuildFort,
+Port→BuildPort) and its option presentation (fort option only on a
+city tile with fort headroom; rail option 2000 on a depot-free tile
+with free neighbours; port on a coastal tile) reproduce this
+1:1 — the misleading names are the original game's, not a
+reconstruction artefact. Player-facing surfaces in the lab therefore
+describe the EFFECT of each choice, not just the button label.

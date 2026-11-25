@@ -18,7 +18,7 @@ mod observation;
 mod session;
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{header, header::HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::get,
@@ -250,6 +250,29 @@ async fn engineers(
     Ok(Json(session.engineers()))
 }
 
+async fn civilians(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.civilians()))
+}
+
+/// `GET /v1/games/local/civilians/{unit}/action/{tile}` — the core's own
+/// classification of a (unit, destination) pair. `is_move` is the only case
+/// the `move_civilian` command will execute.
+async fn civilian_action(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    Path((unit, tile)): Path<(i32, u32)>,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    match session.civilian_action(unit, tile) {
+        Ok((_rev, body)) => Ok(Json(body)),
+        Err((_rev, err)) => Err((StatusCode::UNPROCESSABLE_ENTITY, Json(err)).into_response()),
+    }
+}
+
 async fn command(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -299,6 +322,8 @@ async fn main() {
         .route("/v1/games/local/observation", get(observation))
         .route("/v1/observation/deal-book", get(deal_book))
         .route("/v1/games/local/engineers", get(engineers))
+        .route("/v1/games/local/civilians", get(civilians))
+        .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))

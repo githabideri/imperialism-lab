@@ -122,6 +122,24 @@ def main():
         if "__rev__" in kv:
             body["expected_revision"] = kv.pop("__rev__")
         print(json.dumps(call("/v1/games/local/commands", body), indent=2))
+    elif cmd == "civilians":
+        c = call("/v1/games/local/civilians")
+        print(json.dumps(c, indent=2))
+    elif cmd == "civilian-action":
+        if len(rest) < 2:
+            print("usage: civilian-action <unit> <tile>")
+            sys.exit(2)
+        a = call(f"/v1/games/local/civilians/{rest[0]}/action/{rest[1]}")
+        print(json.dumps(a, indent=2))
+    elif cmd == "move-civilian":
+        if len(rest) < 2:
+            print("usage: move-civilian <unit> <tile>")
+            sys.exit(2)
+        r = call("/v1/games/local/commands",
+                 {"action": "move_civilian",
+                  "args": {"unit": int(rest[0]), "tile": int(rest[1])},
+                  "request_id": str(uuid.uuid4())})
+        print(json.dumps(r, indent=2))
     elif cmd == "play-turns":
         n = int(rest[0]) if rest else 1
         town_counter = 0

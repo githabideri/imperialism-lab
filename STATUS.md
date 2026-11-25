@@ -88,3 +88,54 @@ panic at boot** in the pinned core (`sea_zones.rs:444`
 TryFromIntError NegOverflow on a fresh-map sea zone) — an upstream
 bug independent of the naming patch; the raw-id boot path is in place
 for when it is fixed.
+
+## 2026-11-24 (night) — transport-development milestone (ChatGPT follow-up)
+
+The milestone ChatGPT specified is met: **an engineer was moved,
+ordered to build infrastructure, completed the work, and the resulting
+transport and economic state was verified** — in a Normal random game,
+deterministically, with zero TownNaming.
+
+- **Civilian movement is now a first-class surface.** New gateway
+  routes: `GET /v1/games/local/civilians` (full roster: stable id,
+  type, owner, tile, order), `GET /v1/games/local/civilians/{unit}/
+  action/{tile}` (the core's own 12-class `civilian_tile_action`
+  classification), and the `move_civilian` command, which executes
+  **only** the `MoveUnit` class — every other class (prospect,
+  develop, rail-direction, purchase, select) is reported with a
+  plain-language explanation and never executed, per the implementation
+  trap ChatGPT flagged. Minor-owned units are refused up front
+  (panic-prone diplomatic paths). Movement is immediate in this engine
+  (same turn); the resulting `Redeploy` order clears only when a turn
+  actually completes (measured: a bare `advance` parks the driver at
+  PlayerOrders and runs no processing — only `finish_player_orders`
+  plus the stop walk completes a turn). Browser: unit select + map
+  click with action-preview feedback. Python: `labcli
+  civilians/civilian-action/move-civilian`.
+- **Port cycle measured end to end** (seed 42, Normal, Prussia):
+  engineer moved to a coastal owned tile (the original's exact
+  hex sea-scan for water adjacency), the port option appeared once the
+  redeploy cleared (cost 3000), ordered — available cash 12000 -> 9000
+  (exact delta) — and the PORT marker (activeFlags bit 4) appeared on
+  the tile after 3 completed turns. Two identical runs produce the
+  identical SHA-256 outcome digest (`a83a0657159d217e`).
+- **Two findings** (docs/UPSTREAM_FINDINGS): (1) the confusing
+  construction-dialog mapping (fort button creates the depot work
+  order, rail button creates the fort) is **the original's own** —
+  decomp-verified 1:1, so the reconstruction is faithful and the lab's
+  surfaces describe effects, not labels; (2) `place_city` sets the
+  city flag but never binds the province's `city_tile`, so a freshly
+  placed capital offers no depot/fort option (the original's
+  PlaceCity re-binds the city record) — depot completion stays covered
+  by the tutorial scenario-script regression.
+- **`/v1/games/local/engineers` now reports the nation's cash**
+  (treasury, diplomacy budget base, available = treasury + budget/10,
+  matching the construction check).
+
+All regressions pass: tutorial construction, no-naming boots (Normal +
+Introductory), smoke 17/17, patch 0001 integrity OK. Production
+restarted on the final binary.
+
+Remaining backlog (per the follow-up): content-scenario boot crash
+(sea-zone seed NegOverflow; separate workstream), robust checkpoints,
+then trade/diplomacy/military breadth.

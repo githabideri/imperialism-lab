@@ -181,3 +181,18 @@ No panics, no process death across all commands.
 - Land/naval battle stops, town-naming UI beyond a plain name, and
   diplomacy offer inspection beyond the offer prompt are not wired.
 - No checkpoints (M2): process restart = fresh scenario.
+
+## Transport-development cycle (2026-11-24, night)
+
+`agents/python/test_transport.py` (+ `tests/run_transport.sh`): boots a
+Normal random game (seed text 42, clock 0, Prussia, runtime seed 42),
+places the capital, moves the engineer to a MOVE-eligible coastal
+owned tile (the core's own classification), orders the port (asserts
+the available-cash delta equals 3000 exactly), runs full turns until
+the PORT marker appears on the tile, asserts zero naming events and
+zero pending naming decisions, and prints a SHA-256 digest of the
+outcome (turn/phase/revision/depot+port tiles/treasury/naming/event
+sequence). The runner executes the test twice on separate ports and
+requires identical digests. Status: PASS (digest `a83a0657159d217e`,
+both runs). Evidence class: measured on the reconstruction; the
+port path is decomp-verified as 1:1 with the original.

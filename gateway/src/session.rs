@@ -9,7 +9,8 @@ use imperialism_formats::RetailAssets;
 use imperialism_core::{
     MajorNationId, PhaseCode, TurnStop,
     capital_site_report, confirm_capital_site, enter_strategic_map_without_capital_selection,
-    validate_capital_site_selection, GameState, TileId,
+    validate_capital_site_selection, CivilianOrderRejection, CivilianTileAction,
+    CivilianUnitId, GameState, TileId,
 };
 use serde_json::{Value, json};
 
@@ -47,6 +48,75 @@ struct Core {
 }
 
 impl GameSession {
+
+/// GET /v1/games/local/civilians — every civilian unit the snapshot carries
+/// (stable id, type, owner, tile, order). The `engineers` view is this roster
+/// filtered to the human nation's engineers with the construction option
+/// list; this one is the movement roster.
+pub fn civilians(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(units) = snap["civilian_units"].as_object() {
+        for (k, u) in units {
+            let tile = u["location"]["OnMap"].as_u64().unwrap_or(0);
+            let x = tile % crate::mapview::WIDTH as u64;
+            let y = tile / crate::mapview::WIDTH as u64;
+            out.push(json!({
+                "unit": k,
+                "type": u["unit_type"].as_str().unwrap_or("?"),
+                "owner": u["owner_nation"].as_u64().unwrap_or(0),
+                "tile": tile,
+                "x": x,
+                "y": y,
+                "order": u["order"].as_str().unwrap_or("?"),
+            }));
+        }
+    }
+    out.sort_by_key(|v| v["unit"].as_str().unwrap_or("").to_owned());
+    json!({"civilians": out, "count": out.len()})
+}
+
+/// GET /v1/games/local/civilians/{unit}/action/{tile} — the core's own
+/// classification of a (unit, destination) pair (`civilian_tile_action`).
+/// Read-only. `is_move` is true only for `MoveUnit`, the single
+/// classification the `move_civilian` command executes.
+pub fn civilian_action(&self, unit: i32, tile: u32) -> Result<(u64, Value), (u64, Value)> {
+    let tile16 = u16::try_from(tile)
+        .map_err(|e| (0, json!({"error": "validation", "detail": format!("tile out of range: {e:?}")})))?;
+    let tid = TileId::try_new(tile16)
+        .ok_or_else(|| (0, json!({"error": "validation", "detail": "tile out of range (0..6480)"})))?;
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let uid = CivilianUnitId::from_serialized(unit);
+    let action = c.state.civilian_tile_action(uid, tid);
+    Ok((
+        c.revision,
+        json!({
+            "unit": unit,
+            "tile": tile,
+            "action": Self::tile_action_name(action),
+            "is_move": action == CivilianTileAction::MoveUnit,
+            "revision": c.revision,
+        }),
+    ))
+}
+
+fn tile_action_name(a: CivilianTileAction) -> &'static str {
+    match a {
+        CivilianTileAction::None => "none",
+        CivilianTileAction::Blocked => "blocked",
+        CivilianTileAction::SelectUnit => "select_unit",
+        CivilianTileAction::MoveUnit => "move_unit",
+        CivilianTileAction::EngineerSameTile => "engineer_same_tile",
+        CivilianTileAction::EngineerDirection14 => "engineer_direction_14",
+        CivilianTileAction::EngineerDirection03 => "engineer_direction_03",
+        CivilianTileAction::EngineerDirection25 => "engineer_direction_25",
+        CivilianTileAction::Prospect => "prospect",
+        CivilianTileAction::DevelopResource => "develop_resource",
+        CivilianTileAction::ShowOrderReport => "show_order_report",
+        CivilianTileAction::PurchaseLand => "purchase_land",
+    }
+}
 
 /// GET /v1/games/local/engineers — the human nation's engineers with the
 /// construction options their current position offers (the contents of
@@ -95,7 +165,27 @@ pub fn engineers(&self) -> Value {
             }));
         }
     }
-    json!({"engineers": out})
+    // The construction dialog's cash: the original checks
+    // treasury + diplomacyBudgetBase/100 for the order (the reconstruction
+    // uses /10 for the civilian-work checks); both numbers are reported so
+    // agents can reason about what the player could actually pay.
+    let major = snap
+        .get("nations")
+        .and_then(|n| n.get("majors"))
+        .and_then(|m| m.get(human.to_string().as_str()));
+    let treasury = major
+        .and_then(|m| m.get("common"))
+        .and_then(|c| c.get("treasury"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let diplo = major
+        .and_then(|m| m.get("economy"))
+        .and_then(|e| e.get("diplomacy_budget_base"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    json!({"engineers": out, "cash": {"treasury": treasury,
+                                      "diplomacy_budget_base": diplo,
+                                      "available": (treasury + diplo / 10).max(0)}})
 }
     pub fn booted(
         state: GameState,
@@ -609,6 +699,111 @@ fn run_action(
                 )),
             }
         }
+        ActionKind::MoveCivilian { unit, tile } => {
+            let tile16 = u16::try_from(*tile).map_err(|_| {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+                )
+            })?;
+            let tid = TileId::try_new(tile16).ok_or_else(|| {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+                )
+            })?;
+            let uid = imperialism_core::CivilianUnitId::from_serialized(*unit);
+            // A minor-owned unit takes diplomatic-mission code paths that can
+            // panic in the reconstruction; movement supports major nations.
+            // (The unit's owner is read from the serialized state: the live
+            // struct's fields are crate-private.)
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            let unit_value = snap["civilian_units"].get(&unit.to_string()).cloned();
+            match unit_value {
+                None => {
+                    return Err((
+                        StatusCode::CONFLICT,
+                        json!({"error": "no_such_unit", "detail": format!("unit {unit} not in the state")}),
+                    ))
+                }
+                Some(uv) => {
+                    match uv.get("owner_nation").and_then(|v| v.as_u64()) {
+                        Some(o) if o < 8 => {}
+                        Some(_) => {
+                            return Err((
+                                StatusCode::CONFLICT,
+                                json!({"error": "unsupported_unit",
+                                       "detail": "movement supports major-nation units (0-6) only"}),
+                            ))
+                        }
+                        None => {
+                            return Err((
+                                StatusCode::CONFLICT,
+                                json!({"error": "no_such_unit", "detail": format!("unit {unit} has no owner in the state")}),
+                            ))
+                        }
+                    }
+                }
+            }
+            // The core's own classification of (unit, destination). Only
+            // `MoveUnit` is executed; every other class (prospecting,
+            // development, rail, purchase, selection) is reported.
+            let pre = c.state.civilian_tile_action(uid, tid);
+            if pre != CivilianTileAction::MoveUnit {
+                let detail = match pre {
+                    CivilianTileAction::SelectUnit => "a friendly civilian is on that tile (selection, not movement)",
+                    CivilianTileAction::ShowOrderReport => "a working friendly civilian is on that tile (order report, not movement)",
+                    CivilianTileAction::EngineerSameTile => "that is the engineer's own tile; use engineer_construct for the construction dialog",
+                    CivilianTileAction::EngineerDirection14
+                    | CivilianTileAction::EngineerDirection03
+                    | CivilianTileAction::EngineerDirection25 => "that adjacent tile would start rail construction, not a move",
+                    CivilianTileAction::Prospect => "a prospector on that tile would start prospecting, not a move",
+                    CivilianTileAction::DevelopResource => "a developer on that tile would start resource development, not a move",
+                    CivilianTileAction::PurchaseLand => "a developer on that tile would purchase the land, not a move",
+                    _ => "the core does not classify that destination as a move",
+                };
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "not_a_move",
+                           "tile_action": GameSession::tile_action_name(pre),
+                           "detail": detail}),
+                ));
+            }
+            match c.state.issue_civilian_tile_order(uid, tid) {
+                Ok(_) => {
+                    let body = json!({"unit": unit, "tile": tile16, "result": "moved",
+                                      "note": "movement is immediate in this engine (same turn); the turn does not advance"});
+                    // No advance_turn: retail continues player orders after a
+                    // move. The event keeps the driver's current stop so the
+                    // stop-driven gates are not clobbered.
+                    c.seq += 1;
+                    c.events.push_back(json!({
+                        "seq": c.seq,
+                        "request_id": req.request_id,
+                        "action": "move_civilian",
+                        "body": body,
+                        "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                        "revision": c.revision + 1,
+                    }));
+                    while c.events.len() > EVENT_CAP {
+                        c.events.pop_front();
+                    }
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                Err(CivilianOrderRejection::Blocked) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "move_blocked", "detail": "the core refuses that destination"}),
+                )),
+                Err(CivilianOrderRejection::InsufficientFunds) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "insufficient_funds"}),
+                )),
+                Err(other) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "rejected", "detail": format!("{other:?}")}),
+                )),
+            }
+        }
         ActionKind::Advance => {
             let body = json!({});
             let stop = c.state.advance_turn();
@@ -728,7 +923,25 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         // map during the player's orders (the internal driver phases are
         // tolerated too, mirroring city orders).
         ActionKind::EngineerConstruct { .. } => ENGINEER_CONSTRUCTION,
+        ActionKind::MoveCivilian { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::Advance => ADVANCEABLE,
+    }
+}
+
+/// Inverse of `stop_name`, for the non-advancing `move_civilian` arm: the
+/// action must return the driver's current stop so the stop-driven gates
+/// are not clobbered. Unrecognized names fall back to the orders window.
+fn stop_from_name(name: Option<&str>) -> TurnStop {
+    match name {
+        Some("town_naming") => TurnStop::TownNaming,
+        Some("diplomacy_offer") => TurnStop::DiplomacyOffer,
+        Some("diplomacy_war_join") => TurnStop::DiplomacyWarJoin,
+        Some("trade_offer") => TurnStop::TradeOffer,
+        Some("land_battle") => TurnStop::LandBattle,
+        Some("naval_battle") => TurnStop::NavalBattle,
+        Some("deal_book") => TurnStop::DealBook,
+        Some("technology_advance") => TurnStop::TechnologyAdvance,
+        _ => TurnStop::PlayerOrders,
     }
 }
 
