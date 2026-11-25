@@ -97,12 +97,17 @@ obs3=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/game
 nco=$(echo "$obs3" | python3 -c 'import sys,json;print(len(json.load(sys.stdin).get("city_orders") or []))')
 check "observation city_orders" "13" "$nco"
 
-# 11. deal-book report endpoint
+# 11. deal-book report endpoint (P2: carries the player-language deals block)
 rdb=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/observation/deal-book")
-has_t=$(echo "$rdb" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if "totals" in d and "sold_groups" in d else 0)')
+has_t=$(echo "$rdb" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if "totals" in d and "sold_groups" in d and "deals" in d and "sold" in d["deals"] and "bought" in d["deals"] and "totals" in d["deals"] else 0)')
 check "deal-book report" "1" "$has_t"
 
-# 12. battle resolvers are phase-gated (409 outside battle phases)
+# 12. city-economy report endpoint (P2: pure player-language view)
+reco=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/city-economy")
+has_e=$(echo "$reco" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if d.get("population") and d.get("food") and d.get("warehouse") and d.get("money") and d.get("production_plan") is not None else 0)')
+check "city-economy report" "1" "$has_e"
+
+# 13. battle resolvers are phase-gated (409 outside battle phases)
 pnow=$(echo "$obs3" | python3 -c 'import sys,json;print(json.load(sys.stdin)["turn"]["phase"])')
 case "$pnow" in
   Military|CombatMoves|MilitaryCleanup) echo "SKIP: in a battle phase, cannot test the gate" ;;

@@ -16,6 +16,7 @@
 //! required behind Serve.
 
 mod commands;
+mod economy;
 mod gamefactory;
 mod mapview;
 mod newspaper;
@@ -306,6 +307,18 @@ async fn city_orders(
     Ok(Json(session.city_orders()))
 }
 
+/// `GET /v1/games/local/city-economy` — the home city in player
+/// language: people, food, warehouse, money, in-progress work and the
+/// production plan. Pure read (the food forecast is the core's own pure
+/// PretendToEat, ported into economy.rs).
+async fn city_economy(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(crate::economy::city_economy(&session)))
+}
+
 /// `GET /v1/games/local/roster` — unit counts by type and owner.
 async fn roster(
     State(session): State<GameSession>,
@@ -530,6 +543,7 @@ async fn main() {
         .route("/v1/games/local/civilians", get(civilians))
         .route("/v1/games/local/provinces", get(provinces))
         .route("/v1/games/local/city-orders", get(city_orders))
+        .route("/v1/games/local/city-economy", get(city_economy))
         .route("/v1/games/local/roster", get(roster))
         .route("/v1/games/local/towns", get(towns))
         .route("/v1/games/local/port-zones", get(port_zones))

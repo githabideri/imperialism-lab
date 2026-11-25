@@ -661,10 +661,25 @@ const TASK_BUTTONS = {
     ["Review the deal book", () => showDealBook()],
     ["Close the deal book (and continue)", () => sendCommand("close_turn_deal_book", {})],
   ],
-  trade_offer: () => [
-    ["Refuse the offer", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: false })],
-    ["Refuse and stop buying this good", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: true })],
-  ],
+  trade_offer: () => {
+    const o = (state.pending && state.pending.kind === "trade_offer") ? state.pending : null;
+    if (o) {
+      return [
+        ["Buy all " + o.amount + " " + o.commodity + " (" + o.total_cost + " cash)",
+          () => sendCommand("answer_trade_offer", { quantity: o.amount, stop_buying: false })],
+        ["Buy a smaller amount…", () => {
+          const n = parseInt(prompt("How many " + o.commodity + " to buy? (max " + o.amount + ", cash " + o.buyer_cash + ")", String(o.amount)), 10);
+          if (n >= 1 && n <= o.amount) sendCommand("answer_trade_offer", { quantity: n, stop_buying: false });
+        }],
+        ["Decline the offer", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: false })],
+        ["Decline and stop buying " + o.commodity + " from now on", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: true })],
+      ];
+    }
+    return [
+      ["Refuse the offer", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: false })],
+      ["Refuse and stop buying this good", () => sendCommand("answer_trade_offer", { quantity: 0, stop_buying: true })],
+    ];
+  },
   diplomacy_offer: () => [
     ["Accept", () => sendCommand("answer_diplomacy_offer", { accept: true })],
     ["Refuse", () => sendCommand("answer_diplomacy_offer", { accept: false })],
@@ -698,6 +713,16 @@ function renderTask() {
   const t = state.task;
   if (!t) { box.innerHTML = "<span class='muted'>…</span>"; return; }
   let html = `<b style='font-size:15px'>${esc(t.label)}</b><br>${esc(t.description)}`;
+  // The trade offer card (P2): the offer sheet with the numbers a
+  // decision needs — who sells what, at what price against the market,
+  // and whether the buyer can pay.
+  if (t.task === "trade_offer" && state.pending && state.pending.kind === "trade_offer") {
+    const o = state.pending;
+    const vsMarket = o.market_price === o.unit_price ? "at market price" : (o.unit_price < o.market_price ? "below market (" + o.market_price + ") — a good price" : "above market (" + o.market_price + ")");
+    const afford = o.buyer_cash >= o.total_cost ? "you can pay in full" : "your cash (" + o.buyer_cash + ") does not cover the full amount";
+    html += `<div class='tradecard'><b>${esc(o.seller)}</b> offers <b>${o.amount} ${esc(o.commodity)}</b> at <b>${o.unit_price}</b> each (${vsMarket})<br>` +
+      `<span class='muted'>buyer: ${esc(o.buyer)} · total ${o.total_cost} cash · ${afford}</span></div>`;
+  }
   box.innerHTML = html;
   const makers = TASK_BUTTONS[t.task];
   if (makers) {
@@ -765,11 +790,24 @@ function renderNewspaper() {
 async function showDealBook() {
   try {
     const j = await api("/v1/observation/deal-book");
-    const t = j.totals || {};
+    const t = (j.deals && j.deals.totals) || {};
+    const d = j.deals || { sold: [], bought: [] };
+    const rows = (side, list) => {
+      if (!list.length) return `<div class='econ-sec'><b>${side}</b></div><div class='econ-note'>nothing this turn</div>`;
+      let h = `<div class='econ-sec'><b>${side}</b></div>`;
+      for (const g of list) {
+        h += `<div class='econ-list'><b>${esc(g.commodity)}</b>` +
+          (g.aid ? " (aid)" : ` <span class='muted'>market ${g.market_price}</span>`) +
+          (g.deals || []).map((x) =>
+            `<br>&nbsp;&nbsp;${esc(x.counterparty)} — ${x.executed ? "bought" : "requested"} ${x.amount} at ${x.unit_price}`).join("") +
+          `</div>`;
+      }
+      return h;
+    };
     $("sitebox").innerHTML =
-      `<b>Deal book</b> (record of this turn's trade activity)<br>` +
-      Object.entries(t).map(([k, v]) => `<span class='muted'>${k}:</span> ${v}`).join("<br>") +
-      `<br>groups sold: ${j.sold_groups ?? 0} · groups bought: ${j.bought_groups ?? 0}`;
+      `<b>Deal book</b> (the record of this turn's trade activity)<br>` +
+      rows("Sold", d.sold) + rows("Bought", d.bought) +
+      `<br><span class='muted'>military expenses ${t.military_expenses} · aid given ${t.aid_given} · budget pool ${t.budget_pool} · remaining ${t.remaining}</span>`;
   } catch (e) {
     $("sitebox").innerHTML = "deal book error: " + esc(e.message);
   }
@@ -1080,20 +1118,93 @@ async function loadCityOrders() {
       const li = document.createElement("li");
       const nm = document.createElement("span");
       nm.className = "order-name";
-      nm.textContent = o.order;
-      nm.title = "constraint: " + o.constraint;
+      nm.textContent = o.label || o.order;
+      nm.title = (o.description ? o.description + " — " : "") + "constraint: " + (o.constraint_phrase || o.constraint);
       const b1 = document.createElement("button");
       b1.textContent = "−";
       b1.onclick = () => sendCommand("set_city_order", { order: o.order, quantity: Math.max(0, o.quantity - 1) });
       const val = document.createElement("span");
       val.className = "order-val";
-      val.textContent = o.quantity + (o.limit === 0 ? " (max " + o.limit + ", " + o.constraint + ")" : " / " + o.limit);
+      if (o.limit === 0) {
+        val.textContent = o.quantity + " (blocked: " + (o.constraint_phrase || o.constraint) + ")";
+      } else {
+        val.textContent = o.quantity + " / " + o.limit;
+      }
       const b2 = document.createElement("button");
       b2.textContent = "+";
       b2.onclick = () => sendCommand("set_city_order", { order: o.order, quantity: o.quantity + 1 });
       li.append(nm, b1, val, b2);
       el.appendChild(li);
     }
+  }
+}
+
+// ---- city economy (P2) ----------------------------------------------------
+
+// The home city in player language: people, food, warehouse, money,
+// in-progress work, the production plan. Pure read endpoint.
+async function loadEconomy() {
+  const box = $("economybox");
+  if (!box) return;
+  try {
+    const j = await api("/v1/games/local/city-economy");
+    if (!j || !j.population) { box.innerHTML = "<span class='muted'>no city yet</span>"; return; }
+    const p = j.population, f = j.food;
+    let h = "";
+    h += `<div class='econ-sec'><b>${esc(j.city || "Home city")}</b> — ${p.count} citizens, ` +
+      `${p.workers.low} low / ${p.workers.medium} medium / ${p.workers.high} high-skill workers` +
+      (p.workers_in_training && (p.workers_in_training.low || p.workers_in_training.medium || p.workers_in_training.high)
+        ? ` (${p.workers_in_training.low + p.workers_in_training.medium + p.workers_in_training.high} in training)` : "") +
+      ` · power ${p.power_available}</div>`;
+    // Food: what is on the shelf, what the people need, what is coming,
+    // and the game's own forecast for the coming turn.
+    const gap = (k, need, plan, stock) => {
+      const diff = plan - need;
+      return `<tr><td>${k}</td><td>${stock}</td><td>${need}</td><td>${plan} ${diff < 0 ? "<span class='bad'>(short " + (-diff) + ")</span>" : ""}</td></tr>`;
+    };
+    h += `<div class='econ-sec'><b>Food</b> — on the shelf, what the people need this turn, and what is planned to arrive</div>` +
+      `<table class='econ-tab'><tr><th>source</th><th>stored</th><th>needed</th><th>planned</th></tr>` +
+      gap("grain", f.needs_this_turn.grain, f.planned_supply.grain, f.stock.grain) +
+      gap("fruit", f.needs_this_turn.fruit, f.planned_supply.fruit, f.stock.fruit) +
+      gap("fish + livestock", f.needs_this_turn.animal, f.planned_supply.fish + f.planned_supply.livestock, f.stock.fish + f.stock.livestock) +
+      gap("canned", "—", "—", f.stock.canned) +
+      `</table>`;
+    if (f.forecast.starving > 0) {
+      h += `<div class='econ-warn'>${f.forecast.starving} workers will go <b>hungry</b> this turn unless the supply changes.` +
+        (f.forecast.substituted_workers > 0 ? ` ${f.forecast.substituted_workers} more would subsist on food they are used to. ` : "") +
+        `Grow more, build the cannery, or trade.</div>`;
+    } else if (f.forecast.substituted_workers > 0) {
+      h += `<div class='econ-note'>No one starves; ${f.forecast.substituted_workers} worker(s) subsist on a mix of foods.</div>`;
+    }
+    // Warehouse (the city's stock) and the reservations the industries
+    // hold on it.
+    const wh = Object.entries(j.warehouse || {}).filter(([, v]) => v !== 0);
+    if (wh.length) h += `<div class='econ-sec'><b>Warehouse</b></div><div class='econ-list'>` +
+      wh.map(([k, v]) => `${esc(k)}: ${v}`).join(" · ") + `</div>`;
+    const rv = Object.entries(j.reservations || {});
+    if (rv.length) h += `<div class='econ-note'>reserved by industries: ${rv.map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div>`;
+    // Money, as the construction dialog sees it.
+    h += `<div class='econ-sec'><b>Cash</b> — treasury ${j.money.treasury}, usable ${j.money.available} (the diplomacy budget shares it)</div>`;
+    // Production plan: what the economy expects to hold, versus what it
+    // holds now — the incoming resources the player can plan around.
+    if (j.production_plan && j.production_plan.length) {
+      h += `<div class='econ-sec'><b>Production plan</b> (held now → expected)</div><div class='econ-list'>` +
+        j.production_plan.map((r) => `${esc(r.commodity)}: ${r.current} → ${r.planned}` +
+          (r.change > 0 ? ` <span class='good'>+${r.change}</span>` : r.change < 0 ? ` <span class='bad'>${r.change}</span>` : ""))
+          .join(" · ") + `</div>`;
+    }
+    // In-progress work: construction, shipbuilding, recruits.
+    if (j.tasks && j.tasks.length) {
+      h += `<div class='econ-sec'><b>In progress</b></div><div class='econ-list'>` +
+        j.tasks.map((t) => `work on an order: ${esc(t.requested)} requested, ${t.remaining} effort left` +
+          (t.operation && t.operation.choice ? ` (${esc(t.operation.choice)})` : "")).join(" · ") + `</div>`;
+    }
+    if (j.transport.order_quantity > 0) {
+      h += `<div class='econ-note'>transport order: ${j.transport.order_quantity} unit(s) moving resources to the city</div>`;
+    }
+    box.innerHTML = h;
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>economy view unavailable (${esc(e.message || e.status)})</span>`;
   }
 }
 
@@ -1189,6 +1300,7 @@ async function fullRefresh() {
     const civ = await api("/v1/games/local/civilians").catch(() => ({ civilians: [] }));
     state.civilians = civ.civilians || [];
     loadCityOrders();
+    loadEconomy();
     refreshSaveBox();
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;

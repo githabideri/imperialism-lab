@@ -154,11 +154,15 @@ pub fn city_orders(&self) -> Value {
         } else {
             (limit.maximum, format!("{:?}", limit.constraint))
         };
+        let (label, description) = crate::economy::order_card(name);
         rows.push(json!({
             "order": name,
+            "label": label,
+            "description": description,
             "quantity": c.state.city_order_quantity(nation, id),
             "limit": limit,
             "constraint": constraint,
+            "constraint_phrase": crate::economy::constraint_phrase(&constraint),
         }));
     }
     json!({"orders": rows, "count": rows.len()})
@@ -577,6 +581,14 @@ pub fn engineers(&self) -> Value {
         self.core.lock().unwrap_or_else(|e| e.into_inner()).human
     }
 
+    /// The state as a JSON value (the single representation the whole
+    /// gateway reads from). Shared by the presentation modules so they
+    /// never touch the lock directly.
+    pub(crate) fn state_snapshot(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}))
+    }
+
     pub fn seed(&self) -> u32 {
         self.core.lock().unwrap_or_else(|e| e.into_inner()).seed
     }
@@ -897,6 +909,14 @@ pub fn engineers(&self) -> Value {
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         let h = c.state.deal_book_history(c.human);
         let t = &h.totals;
+        let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+        let majors = snap
+            .get("nations")
+            .and_then(|n| n.get("majors"))
+            .and_then(|m| m.as_object())
+            .cloned()
+            .unwrap_or_default();
+        let view = crate::economy::deal_book_view(&h, &majors);
         json!({
             "totals": {
                 "budget_pool_base": t.budget_pool_base,
@@ -911,6 +931,9 @@ pub fn engineers(&self) -> Value {
             },
             "sold_groups": h.sold.len(),
             "bought_groups": h.bought.len(),
+            // Player-language view (P2): executed and missed trades with
+            // names, amounts and prices.
+            "deals": view,
         })
     }
 

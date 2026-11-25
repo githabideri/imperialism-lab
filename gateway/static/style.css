@@ -73,8 +73,10 @@ body.showdiag .diaghidden { display: block; }
 #cityorders.compact h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa; margin: 10px 0 3px; }
 #cityorders.compact h4:first-child { margin-top: 0; }
 #cityorders.compact li { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #cdd; padding: 2px 0; font-family: ui-monospace, monospace; }
-#cityorders.compact li .order-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#cityorders.compact li .order-val { color: #9fc; white-space: nowrap; }
+#cityorders.compact li .order-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the blocked-reason value wraps inside its own cell instead of
+   crushing the name to zero on phones (2026-11-25). */
+#cityorders.compact li .order-val { flex: 1 1 auto; min-width: 0; color: #9fc; white-space: normal; }
 #cityorders.compact li button { min-width: 34px; min-height: 32px; padding: 0 8px; background: #243; color: #dfe; border: 1px solid #355; border-radius: 4px; cursor: pointer; font-size: 14px; }
 
 #savebox { font-size: 14px; }
@@ -106,6 +108,23 @@ body.showdiag .diaghidden { display: block; }
 
 /* very narrow phones: deliberate header arrangement — title row, then
    token row, then the game-state line full width (nothing ellipsized). */
+/* city economy panel (P2): how the home city lives — people, food,
+   warehouse, money, the production plan, in-progress work. */
+#economybox .econ-sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa; margin: 9px 0 3px; }
+#economybox .econ-sec:first-child { margin-top: 0; }
+#economybox .econ-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; font-family: ui-monospace, monospace; }
+#economybox .econ-tab th { text-align: left; color: #9aa; font-weight: 600; padding: 1px 6px 1px 0; }
+#economybox .econ-tab td { padding: 1px 6px 1px 0; color: #cdd; }
+#economybox .econ-list { font-size: 12.5px; color: #cdd; line-height: 1.5; }
+#economybox .econ-note { font-size: 12px; color: #9aa; margin: 3px 0; }
+#economybox .econ-warn { font-size: 13px; color: #fca; background: #33231a; border: 1px solid #5a3d2a; border-radius: 4px; padding: 6px 9px; margin: 6px 0; }
+#economybox .good { color: #9fc; }
+#economybox .bad { color: #f9a; }
+
+/* the trade offer card (P2): the numbers a buy/decline decision needs */
+.tradecard { background: #16211c; border: 1px solid #2c443a; border-radius: 4px; padding: 8px 10px; margin: 8px 0; font-size: 13.5px; }
+.tradecard .muted { font-size: 12px; }
+
 @media (max-width: 480px) {
   #meta { order: 5; flex: 1 1 100%; text-align: left; }
   #token { order: 3; flex: 1 1 auto; width: auto; }

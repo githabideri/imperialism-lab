@@ -248,7 +248,7 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>) -> Valu
 
 /// Pending-decision readout for the current stop (the caller sees the offer
 /// and chooses — the gateway never blind-auto-accepts).
-fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>) -> Value {
+fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, human: MajorNationId, v: &Value) -> Value {
     if let Some((nation, tile)) = state.pending_town_naming() {
         return json!({"kind": "town_naming", "nation": nation.get(), "tile": tile.get()});
     }
@@ -258,6 +258,57 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>) -> V
         }
         if let Some(wj) = state.current_diplomacy_war_join() {
             return serde_json::to_value(&wj).unwrap_or(Value::Null);
+        }
+    }
+    // Trade offer (P2): the offer sheet as a real player decision —
+    // who sells what, at what price, versus the market, and what the
+    // buyer can actually afford.
+    if phase == 7 || last_stop == Some("trade_offer") {
+        if let Some(offer) = state.pending_trade_offer() {
+            let res_name = serde_json::to_value(offer.commodity.resource())
+                .ok()
+                .and_then(|x| x.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "?".into());
+            let market_price = v["market"]["rows"]
+                .get(res_name.as_str())
+                .and_then(|r| r.get("price"))
+                .and_then(|p| p.as_i64())
+                .unwrap_or(i64::from(offer.price));
+            let major = v
+                .get("nations")
+                .and_then(|n| n.get("majors"))
+                .and_then(|m| m.get(human.get().to_string().as_str()));
+            let cash = major
+                .and_then(|m| m.get("common"))
+                .and_then(|c| c.get("treasury"))
+                .and_then(|x| x.as_i64())
+                .unwrap_or(0)
+                + major
+                    .and_then(|m| m.get("economy"))
+                    .and_then(|e| e.get("diplomacy_budget_base"))
+                    .and_then(|x| x.as_i64())
+                    .map(|b| b / 10)
+                    .unwrap_or(0);
+            let name_of = |n: u8| {
+                if n < 7 {
+                    nation_name(n as i64).to_owned()
+                } else if n < 23 {
+                    format!("minor state {}", n - 6)
+                } else {
+                    format!("nation {}", n)
+                }
+            };
+            return json!({
+                "kind": "trade_offer",
+                "buyer": name_of(offer.buyer.get()),
+                "seller": name_of(offer.seller.get()),
+                "commodity": crate::economy::commodity_name(&res_name),
+                "amount": offer.amount,
+                "unit_price": offer.price,
+                "market_price": market_price,
+                "total_cost": i64::from(offer.amount) * i64::from(offer.price),
+                "buyer_cash": cash,
+            });
         }
     }
     Value::Null
@@ -440,7 +491,7 @@ pub fn build_observation(
             "scenario_map": turn["scenario_map"],
         },
         "player_task": player_task(phase, last_stop, state.pending_town_naming().is_some(), revision),
-        "pending_decision": pending_decision(state, phase, last_stop),
+        "pending_decision": pending_decision(state, phase, last_stop, human, &v),
         "legal_actions": legal_actions(state, phase, last_stop),
         "last_stop": last_stop,
         "city_orders": city_orders(state, human),
