@@ -181,7 +181,7 @@ No panics, no process death across all commands.
   closes them); per-deal inspection/accept is not exposed yet.
 - Land/naval battle stops, town-naming UI beyond a plain name, and
   diplomacy offer inspection beyond the offer prompt are not wired.
-- No checkpoints (M2): process restart = fresh scenario.
+- Checkpoints now exist (M2): see the checkpoint/restore section below.
 
 ## Transport-development cycle (2026-11-24, night)
 
@@ -256,8 +256,8 @@ checkpoint/restore exists.
 
 ## Known gaps (not claimed)
 
-- The in-play state is not yet persistable (checkpoint/restore is the
-  next workstream); a gateway restart drops the current game.
+- A gateway restart still drops the in-memory game (restore is a boot
+  mode, not a hot reload); see the checkpoint/restore section below.
 - Warships do create fleet units (`insert_named_ship`), but no warship
   order was exercised in the fixture window (their slots are
   technology-gated; the advanced slots report a sentinel limit of
@@ -286,3 +286,44 @@ Known gap: the flood-fill re-labeling pass after the densification
 (`MergeSmallCityRegionsAndCompactIds`) uses a runtime-seeded order;
 the port keeps a stable first-seen numbering instead. This affects
 only internal zone ordinals, not observable gameplay.
+
+## Checkpoint / restore (2026-11-25)
+
+`agents/python/test_checkpoint.py` + `tests/run_checkpoint.sh` (ports
+8601-8603), release binary. Protocol: fixture = Normal random game
+(Prussia, seed text 42, clock 0, runtime seed 42).
+
+- **runA**: fresh boot, 3 scripted turns (capital, then a
+  `civilian_recruit:developer` order while the limit allows), take a
+  checkpoint at economic turn 4, play 3 more turns, digest the final
+  state.
+- **runB**: fresh boot, 6 uninterrupted scripted turns, digest.
+- **runC**: boot from runA's checkpoint file (`IMPERIALISM_CHECKPOINT`),
+  first verify the live state equals the checkpoint document bit-for-
+  bit, then 3 scripted turns, digest.
+
+Assertions and results (release):
+
+1. **Non-invasive**: digest A == digest B ==
+   `4c50093afa638cadcd4ddd854aaf5077831021f5aba8f141479e834ee5e5bea7`
+   (turn 7). Taking a checkpoint changes nothing in the source game.
+2. **Exact restore**: the freshly restored live state equals the
+   checkpoint document bit-for-bit (full `GameState` JSON, including
+   the RNG; the checkpoint is a pure `serde` serialization at a
+   PlayerOrders boundary).
+3. **Faithful continuation**: digest C differs from B **only** in
+   `map.tiles[*].region` (11 tiles in this run: two newly created
+   regions carrying ordinals 1/2 in the restored game vs 8/9 in the
+   uninterrupted one). Cause: the core's `next_region_marker_id`
+   (retail `g_nNextRegionMarkerId`) is `#[serde(skip_serializing]]`
+   by design - the retail save format does not carry the counter, so
+   any loaded game restarts it at 1 (see UPSTREAM_FINDINGS). This is
+   the same class of cosmetic-ordinal deviation as the 0003 sea-zone
+   note; owners/terrain/borders/units are identical.
+
+The digest is over the full `/v1/games/local/state` document
+(canonical JSON, sorted keys). Checkpoints: `POST
+/v1/games/local/checkpoint` (PlayerOrders boundary only; atomic write
+to `IMPERIALISM_CHECKPOINT_DIR`, default
+`/var/lib/imperialism-lab/checkpoints`); restore: boot the gateway
+with `IMPERIALISM_CHECKPOINT=<file>` (mode/seed env ignored).

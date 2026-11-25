@@ -22,12 +22,13 @@ WALKABLE = ("Diplomacy", "Trade", "SeasonAdvance", "Civilians", "Military",
             "MilitaryCleanup", "ReturnToMap", "CityAndTransport")
 
 
-def call(path, body=None):
-    req = urllib.request.Request(BASE + path, method="POST" if body else "GET")
+def call(path, body=None, method=None):
+    m = method or ("POST" if body is not None else "GET")
+    req = urllib.request.Request(BASE + path, method=m)
     req.add_header("content-type", "application/json")
     if TOKEN:
         req.add_header("authorization", "Bearer " + TOKEN)
-    data = json.dumps(body).encode() if body is not None else None
+    data = json.dumps(body).encode() if isinstance(body, (dict, list)) else body
     try:
         with urllib.request.urlopen(req, data) as r:
             return json.loads(r.read())
@@ -99,6 +100,9 @@ def main():
                               "owner_counts": dict(Counter(t["owner"] for t in m["tiles"]))}))
         else:
             print(json.dumps(m))
+    elif cmd == "checkpoint":
+        r = call("/v1/games/local/checkpoint", method="POST")
+        print(json.dumps(r, indent=2))
     elif cmd == "events":
         print(json.dumps(call("/v1/games/local/events"), indent=2))
     elif cmd == "command":

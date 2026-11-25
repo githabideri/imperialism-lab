@@ -428,6 +428,51 @@ pub fn engineers(&self) -> Value {
         self.token.lock().unwrap().clone()
     }
 
+    /// The full serialized game state (debug/determinism evidence; the
+    /// bearer gate is the caller's responsibility).
+    pub fn state_value(&self) -> Result<serde_json::Value, String> {
+        let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::to_value(&core.state).map_err(|e| e.to_string())
+    }
+
+    /// Serialize the current game at a stable boundary for restore after a
+    /// restart: the driver must be idle at PlayerOrders with no pending
+    /// interactive stop (the point the retail turn machine rests between
+    /// turns). The RNG state is part of the serialized state, so a restored
+    /// game reproduces the uninterrupted continuation exactly.
+    pub fn checkpoint_document(&self) -> Result<serde_json::Value, String> {
+        let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        if core.poisoned {
+            return Err("session poisoned (core panic): no checkpoint possible".into());
+        }
+        let phase = observation::phase_of(&core.state);
+        if phase != 5 {
+            return Err(format!(
+                "checkpoint requires the PlayerOrders boundary (current phase {}); walk the turn to completion first",
+                observation::phase_name(phase)
+            ));
+        }
+        match core.last_stop.as_deref() {
+            None | Some("player_orders") => {}
+            Some(stop) => {
+                return Err(format!(
+                    "checkpoint requires no pending interactive stop (pending: {stop})"
+                ))
+            }
+        }
+        let state_value = serde_json::to_value(&core.state)
+            .map_err(|e| format!("serialize state: {e}"))?;
+        let turn = state_value.get("turn").cloned().unwrap_or(serde_json::Value::Null);
+        Ok(serde_json::json!({
+            "version": 1,
+            "phase": phase,
+            "human_nation": self.human_nation.get(),
+            "seed": self.seed,
+            "turn": turn,
+            "state": state_value,
+        }))
+    }
+
     pub fn human_nation(&self) -> MajorNationId {
         self.human_nation
     }

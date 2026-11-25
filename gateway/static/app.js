@@ -284,6 +284,20 @@ function renderTurn(obs) {
       }
     };
   }
+  // Checkpoint: snapshot the full game state at the PlayerOrders boundary.
+  const ck = $("checkpoint");
+  if (ck && !ck._wired) {
+    ck._wired = true;
+    ck.onclick = async () => {
+      try {
+        const j = await api("/v1/games/local/checkpoint", {});
+        $("stopbox").textContent = "checkpoint written: " + j.path +
+          " (turn " + j.turn + ", " + j.size + " bytes)";
+      } catch (e) {
+        $("stopbox").textContent = "checkpoint error: " + e.message;
+      }
+    };
+  }
 }
 
 function renderEvents(ev) {

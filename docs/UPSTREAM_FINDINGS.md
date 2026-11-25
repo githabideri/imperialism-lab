@@ -87,7 +87,19 @@ PostCombatReports, DecadeCinematic.
 
 - Tactical battle stops (LandBattle/NavalBattle) are not handled by the
   gateway yet; a turn that reaches one parks until a handler lands (M1).
-- No checkpoint/restore yet (M2): restart = fresh scenario.
+- **Checkpoint/restore is possible because the core keeps the full
+  simulation state serializable** (`GameState` derives `Serialize` /
+  `Deserialize`, including `rng: RngState`), and the retail save
+  format itself is a full-state serialization. One field is
+  deliberately `#[serde(skip_serializing]]`: `MapMgr.next_region_
+  marker_id` (retail `g_nNextRegionMarkerId` - "not saved; a freshly
+  loaded process starts at 1"). Consequence (measured): a game
+  restored from a checkpoint diverges from the uninterrupted original
+  **only** in the ordinals of regions *created after the restore*
+  (new regions are numbered from 1 upward instead of continuing the
+  original counter). Region ordinals are internal grouping ids; tile
+  ownership, terrain, borders, units and the RNG are all identical.
+  This is exactly what retail does when loading any mid-game save.
 - Upstream license unresolved: this repo stays private.'
 
 ## 2026-11-24 evening: TownNaming investigation (ChatGPT amendment, evidence per hierarchy)

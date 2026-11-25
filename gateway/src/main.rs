@@ -6,6 +6,9 @@
 //!   IMPERIALISM_SCENARIO_INDEX (default 0)
 //!   IMPERIALISM_LAB_TOKEN     (required; bearer secret)
 //!   IMPERIALISM_SEED          (default 42)
+//!   IMPERIALISM_CHECKPOINT    (restore: path of a checkpoint file; in that
+//!                               case the mode/seed env vars are ignored)
+//!   IMPERIALISM_CHECKPOINT_DIR (default /var/lib/imperialism-lab/checkpoints)
 //!
 //! Security model (plan invariants): loopback bind, mandatory bearer token on
 //! every mutating or state-reading route, no anonymous mutations, no Funnel.
@@ -40,9 +43,46 @@ fn boot() -> GameSession {
     let assets = imperialism_formats::RetailAssets::open(&retail_dir)
         .unwrap_or_else(|e| panic!("RetailAssets::open({retail_dir}) failed: {e:?}"));
     let mode = env_str("IMPERIALISM_MODE", "scenario");
-    let seed: u32 = env_str("IMPERIALISM_SEED", "42").parse().unwrap_or(42);
+    let mut seed: u32 = env_str("IMPERIALISM_SEED", "42").parse().unwrap_or(42);
 
-    let (state, human) = if mode == "random" {
+    use serde_json::Value;
+
+    let ckpt_path = env_str("IMPERIALISM_CHECKPOINT", "").trim().to_owned();
+    let (state, human) = if !ckpt_path.is_empty()
+    {
+        let path = ckpt_path.clone();
+        // Restore from a checkpoint file (a state serialized at the
+        // PlayerOrders boundary by POST /v1/games/local/checkpoint).
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("checkpoint {path}: {e}"));
+        let doc: Value =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("checkpoint {path}: bad json: {e}"));
+        if doc.get("version").and_then(Value::as_u64) != Some(1) {
+            panic!("checkpoint {path}: unsupported version");
+        }
+        if doc.get("phase").and_then(Value::as_i64) != Some(5) {
+            panic!("checkpoint {path}: not saved at a PlayerOrders boundary");
+        }
+        let state: imperialism_core::GameState =
+            serde_json::from_value(doc.get("state").cloned().unwrap_or(Value::Null))
+                .unwrap_or_else(|e| panic!("checkpoint {path}: bad state: {e}"));
+        let nation_u = doc
+            .get("human_nation")
+            .and_then(Value::as_u64)
+            .expect("checkpoint human_nation");
+        let human = imperialism_core::MajorNationId::try_new(nation_u as u8)
+            .unwrap_or_else(|| panic!("checkpoint {path}: bad nation {nation_u}"));
+        seed = doc.get("seed").and_then(Value::as_u64).unwrap_or(42) as u32;
+        let econ = doc
+            .pointer("/turn/economic_turn")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        eprintln!(
+            "imperialism-lab gateway: RESTORED from {path} (human {}, turn {econ}, seed {seed})",
+            human.get()
+        );
+        (state, human)
+    } else if mode == "random" {
         // The reproducible random-game fixture: retail's random start
         // (wrapping topology; the sea-zone marker CRT is derived from a
         // fixed clock exactly as the retail setup screen does, so runs are
@@ -318,6 +358,70 @@ async fn civilian_action(
     }
 }
 
+/// Take a checkpoint of the current game at a stable boundary. Writes the
+/// serialized state (plus session identity) atomically into
+/// $IMPERIALISM_CHECKPOINT_DIR and reports the path; booting with
+/// IMPERIALISM_CHECKPOINT=<path> restores exactly this point.
+/// Read-only: SHA-256 over the full serialized game state (stable field
+/// order from serde). Determinism/restore evidence compares digests; the
+/// bearer gate applies.
+/// Read-only debug/determinism endpoint: the full serialized game state
+/// (bearer-gated like every state read). Tests hash the value (canonical
+/// re-serialization) to compare runs and restores.
+async fn state_digest(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    let value = session
+        .state_value()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": format!("state serialize: {e}")}))).into_response())?;
+    Ok((StatusCode::OK, Json(value)))
+}
+
+async fn checkpoint(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    let doc = session
+        .checkpoint_document()
+        .map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error": e}))).into_response())?;
+    let dir = env_str("IMPERIALISM_CHECKPOINT_DIR", "/var/lib/imperialism-lab/checkpoints");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": format!("checkpoint dir {dir}: {e}")})),
+        )
+            .into_response()
+    })?;
+    let turn = doc
+        .get("turn")
+        .and_then(|t| t.get("economic_turn"))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = format!("{dir}/ckpt-turn{turn}-{ts}.json");
+    let raw = serde_json::to_vec_pretty(&doc).expect("checkpoint serialize");
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, &raw)
+        .and_then(|_| std::fs::rename(&tmp, &path))
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": format!("write {path}: {e}")})),
+            )
+                .into_response()
+        })?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({"path": path, "turn": turn, "size": raw.len()})),
+    ))
+}
+
 async fn command(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -377,6 +481,8 @@ async fn main() {
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))
+        .route("/v1/games/local/checkpoint", axum::routing::post(checkpoint))
+        .route("/v1/games/local/state", get(state_digest))
         .with_state(session);
 
     let listener = tokio::net::TcpListener::bind(&bind)
