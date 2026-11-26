@@ -1,0 +1,4003 @@
+{
+  "format": "imperialism-lab-replay/v1",
+  "created": 1795727751,
+  "fixture": {
+    "mode": "random",
+    "nation": 4,
+    "seed_text": "2026",
+    "clock": 0,
+    "difficulty": "normal"
+  },
+  "build": {
+    "lab_commit": "4ce5c69958e3a7abf487be73e966fc246392fec7",
+    "upstream_commit": "a46830297f984167c4e0bfb9633030b284476e19",
+    "patches": [
+      "0001-depot-port-naming-fidelity.patch",
+      "0002-capital-placement-fidelity.patch",
+      "0003-scenario-sea-zone-densify.patch",
+      "0004-region-marker-checkpoint.patch",
+      "0005-interior-planning-checkpoint.patch",
+      "0006-eliminated-major-guards.patch",
+      "0007-shipid-key-deserialize.patch"
+    ],
+    "binary_sha256": "56004a82e42aa1acd79b3721ff57eafe46845a71332951bbb707675525922e31",
+    "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+  },
+  "initial": {
+    "state_sha256": "dc968079a46848d4d38f5f408dd83fe6e59716bc964b1f7521d839b8b74e9db4",
+    "revision": 0,
+    "economic_turn": 0,
+    "phase": "CapitalSelection"
+  },
+  "commands": [
+    {
+      "seq": 1,
+      "ts": 0.719,
+      "action": "confirm_capital_site",
+      "args": {
+        "tile": 405
+      },
+      "request_id": "confirm_capital_site-5ccc187aeef0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 2,
+      "ts": 0.96,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-79c0e2773e48",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 3,
+      "ts": 1.164,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-5337d860db5a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 4,
+      "ts": 1.207,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-0b60950bb919",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 5,
+      "ts": 1.248,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-9d5274d7aa9f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 6,
+      "ts": 1.292,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-e63034cb8692",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 7,
+      "ts": 1.404,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b2a5e8e844ec",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 8,
+      "ts": 1.614,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c6d6cdbef5cf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 9,
+      "ts": 1.85,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-4e1ff0117462",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 10,
+      "ts": 2.087,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-34d92493f13e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 11,
+      "ts": 2.133,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-9cedc27b406e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 12,
+      "ts": 2.185,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-e5d77f8c353a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 13,
+      "ts": 2.233,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-b8e646993e3f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 14,
+      "ts": 2.33,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c2d71646b2e3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 15,
+      "ts": 2.565,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a1e29367e696",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 16,
+      "ts": 2.784,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-4dea2b4ff243",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 17,
+      "ts": 2.999,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-36cfa077a283",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 18,
+      "ts": 3.041,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-cc5f5a7307bc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 19,
+      "ts": 3.085,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-1c184ae3268e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 20,
+      "ts": 3.127,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-97b1030b9285",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 21,
+      "ts": 3.218,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-310dfd596ae8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 22,
+      "ts": 3.443,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-54ae77137e5f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 23,
+      "ts": 3.646,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-bd31d303e658",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 24,
+      "ts": 3.855,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-bc50ab88605c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 25,
+      "ts": 3.896,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-42cc5f3e721f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 26,
+      "ts": 3.937,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-37bebe6612bb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 27,
+      "ts": 3.978,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-bc1353214469",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 28,
+      "ts": 4.062,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-bcd06906c7c5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 29,
+      "ts": 4.262,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-e7c8acb62667",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 30,
+      "ts": 4.481,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b663a5dfbf0a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 31,
+      "ts": 4.687,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-82caf93fa729",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 32,
+      "ts": 4.728,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7c184ce30437",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 33,
+      "ts": 4.772,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-6436a532fb01",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 34,
+      "ts": 4.813,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-69d7cc82d803",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 35,
+      "ts": 4.9,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e0223f448ba3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 36,
+      "ts": 5.104,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-b1b570017b15",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 37,
+      "ts": 5.324,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-44f0cd84ebc2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 38,
+      "ts": 5.544,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-81d565615bb4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 39,
+      "ts": 5.583,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-aa9a5c9bfa76",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 40,
+      "ts": 5.625,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-d1ba94fe4df1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 41,
+      "ts": 5.668,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-d8457d45d1c8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 42,
+      "ts": 5.756,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-4bff5f9c3aaf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 43,
+      "ts": 5.979,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-dc9f2a067374",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 44,
+      "ts": 6.209,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-176211c1bb40",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 45,
+      "ts": 6.439,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-58618354c88f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 46,
+      "ts": 6.487,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-f5e3f97ada84",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 47,
+      "ts": 6.533,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-8f1452db0326",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 48,
+      "ts": 6.58,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-a64bbec361cf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 49,
+      "ts": 6.704,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b6e7d0117315",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 50,
+      "ts": 6.934,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-e0b60498a5d7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 51,
+      "ts": 7.153,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f5bf95d0ed2b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 52,
+      "ts": 7.385,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-d7353d067c82",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 53,
+      "ts": 7.43,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-c939a2cf4abd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 54,
+      "ts": 7.471,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-469d9aec1d15",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 55,
+      "ts": 7.511,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-211c75de3dbf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 56,
+      "ts": 7.597,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-dabbe34c3265",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 57,
+      "ts": 7.811,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-9b02f2fa6ca5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 58,
+      "ts": 8.021,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-5fd527ca2e0c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 59,
+      "ts": 8.236,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-c9d0a78cf206",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 60,
+      "ts": 8.281,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-427a03f3b75f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 61,
+      "ts": 8.326,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-0c0c71777c6b",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 62,
+      "ts": 8.379,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-d5781e3e55af",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 63,
+      "ts": 8.474,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-0d8db666c00c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 64,
+      "ts": 8.677,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-736f62493748",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 65,
+      "ts": 8.899,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-0452027e82cf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 66,
+      "ts": 9.106,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-049f8dbf97e7",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 67,
+      "ts": 9.147,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-2689c5b7388c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 68,
+      "ts": 9.189,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-4980f849a761",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 69,
+      "ts": 9.23,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-74a53c2f0756",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 70,
+      "ts": 9.317,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-5c9c7eeb57a7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 71,
+      "ts": 9.535,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-314f7704a453",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 72,
+      "ts": 9.753,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-575698d62f2e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 73,
+      "ts": 9.974,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-be38b1345785",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 74,
+      "ts": 10.015,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-ab8b4d75b1e2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 75,
+      "ts": 10.057,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-ec17533064e9",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 76,
+      "ts": 10.101,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-3c5b3cbf70aa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 77,
+      "ts": 10.186,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-7275a5c890db",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 78,
+      "ts": 10.403,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-abe8adaa0ced",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 79,
+      "ts": 10.608,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1e8cee1ce8ea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 80,
+      "ts": 10.816,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-17d34e4f8d3e",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 81,
+      "ts": 10.859,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7523c8bf5988",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 82,
+      "ts": 10.901,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-d8029d34fa9f",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 83,
+      "ts": 10.942,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-140739ca2e52",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 84,
+      "ts": 11.03,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-fcdf32b7169b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 85,
+      "ts": 11.242,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-4795d3a29db6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 86,
+      "ts": 11.469,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-6d787eebe759",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 87,
+      "ts": 11.678,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-519ff77d9db3",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 88,
+      "ts": 11.72,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5b4a781659c3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 89,
+      "ts": 11.762,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-cdc6ab95f4cc",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 90,
+      "ts": 11.803,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-a69d6b6b9698",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 91,
+      "ts": 11.896,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d01bb3898090",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 92,
+      "ts": 12.111,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8cf228fe016f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 93,
+      "ts": 12.316,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-7ad381c7b473",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 94,
+      "ts": 12.535,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-4941495a1861",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 95,
+      "ts": 12.577,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-46eb59377b11",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 96,
+      "ts": 12.617,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-37e51becad1f",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 97,
+      "ts": 12.658,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5598f9c15a70",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 98,
+      "ts": 12.747,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-0bfc6e05b313",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 99,
+      "ts": 12.961,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-59c793771a28",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 100,
+      "ts": 13.181,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-ca1db3de7638",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 101,
+      "ts": 13.404,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-57eddc9f6719",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 102,
+      "ts": 13.451,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-95fdf9e3dd46",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 103,
+      "ts": 13.495,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-3d8c8b9e0319",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 104,
+      "ts": 13.538,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-100e159aa8ba",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 105,
+      "ts": 13.628,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-f473426715dd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 106,
+      "ts": 13.839,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-23bbf2ae28ed",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 107,
+      "ts": 14.047,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-45a52af6de83",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 108,
+      "ts": 14.268,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-60c171106e3f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 109,
+      "ts": 14.315,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5643ed624efd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 110,
+      "ts": 14.364,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-9ad75c4eb6d8",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 111,
+      "ts": 14.413,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7b1e69763774",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 112,
+      "ts": 14.507,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-64bb8211d08b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 113,
+      "ts": 14.724,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a66004307a40",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 114,
+      "ts": 14.943,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f5eeb03a9e8a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 115,
+      "ts": 15.159,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-14fd84de3d2b",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 116,
+      "ts": 15.201,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5e2ae563bd20",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 117,
+      "ts": 15.244,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-207a6783c6c1",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 118,
+      "ts": 15.287,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-c6cdff13cd4b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 119,
+      "ts": 15.389,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-5e9e3feaa0f5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 120,
+      "ts": 15.627,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a2103ce16ae7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 121,
+      "ts": 15.87,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8503a5a76391",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 122,
+      "ts": 16.103,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-fba6f76d2105",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 123,
+      "ts": 16.149,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5447d0e52b94",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 124,
+      "ts": 16.195,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-880cfd295d02",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 125,
+      "ts": 16.243,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-ee1c39294432",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 126,
+      "ts": 16.337,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-34ebcdb1fea2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 127,
+      "ts": 16.569,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-bb2fed0f21f4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 128,
+      "ts": 16.792,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b5e710d6ceb3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 129,
+      "ts": 17.013,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-0bba5d81be45",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 130,
+      "ts": 17.06,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-b30109b2d96f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 131,
+      "ts": 17.107,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-198ffc9dc256",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 132,
+      "ts": 17.151,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7fd32c6c3452",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 133,
+      "ts": 17.244,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-62c87a2e1364",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 134,
+      "ts": 17.467,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-1db481d4bb36",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 135,
+      "ts": 17.675,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-79cb09043c0f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 136,
+      "ts": 17.888,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-17767d3f5959",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 137,
+      "ts": 17.929,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-e1e20a493280",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 138,
+      "ts": 17.971,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-f010351773af",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 139,
+      "ts": 18.013,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-43714fb3ac99",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 140,
+      "ts": 18.101,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-822830144af7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 141,
+      "ts": 18.305,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-11c8361b2a25",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 142,
+      "ts": 18.524,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-771fd0a95bed",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 143,
+      "ts": 18.746,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-ee72b68ba8de",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 144,
+      "ts": 18.791,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-4d9a2bf4f1b4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 145,
+      "ts": 18.838,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-753ed0644300",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 146,
+      "ts": 18.887,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-2589a5ee9ed2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 147,
+      "ts": 18.991,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-dcc451210e3a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 148,
+      "ts": 19.206,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-82eec21d405d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 149,
+      "ts": 19.432,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-3156b473dbd2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 150,
+      "ts": 19.653,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-267775a80129",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 151,
+      "ts": 19.698,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-e994eae05968",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 152,
+      "ts": 19.741,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-2c80f3ed849b",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 153,
+      "ts": 19.786,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-476b99b3c828",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 154,
+      "ts": 19.881,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c5257d24c292",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 155,
+      "ts": 20.103,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8a67dbbbc5e5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 156,
+      "ts": 20.347,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-0e9e743995fd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 157,
+      "ts": 20.568,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-4a119c27fa34",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 158,
+      "ts": 20.609,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-0bed59706723",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 159,
+      "ts": 20.654,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-04b777e7555f",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 160,
+      "ts": 20.7,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-d5d7f9424db7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 161,
+      "ts": 20.792,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-14cfaf522fa0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 162,
+      "ts": 20.998,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-ad48d77c30c4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 163,
+      "ts": 21.204,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-85635f1c3ac5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 164,
+      "ts": 21.422,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-53e89b64e3c4",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 165,
+      "ts": 21.464,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7de137ee55bf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 166,
+      "ts": 21.505,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-f5a46047d895",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 167,
+      "ts": 21.547,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-9eeafabf9009",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 168,
+      "ts": 21.635,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-70e9d19862a5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 169,
+      "ts": 21.849,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a25b6d4e1f86",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 170,
+      "ts": 22.07,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-96037cf28526",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 171,
+      "ts": 22.287,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-1897ac520174",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 172,
+      "ts": 22.328,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-1d64ce50c360",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 173,
+      "ts": 22.381,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-8808301157f6",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 174,
+      "ts": 22.423,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-e972bcd9eebd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 175,
+      "ts": 22.511,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-342fe83d0455",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 176,
+      "ts": 22.718,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c5c33627cb41",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 177,
+      "ts": 22.929,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-81fb1445fe76",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 178,
+      "ts": 23.138,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-cca3eccf6eac",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 179,
+      "ts": 23.178,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5908fbfae863",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 180,
+      "ts": 23.225,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-9ee998eca3d4",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 181,
+      "ts": 23.27,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-1b87d24d7e6c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 182,
+      "ts": 23.372,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-28a46903a914",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 183,
+      "ts": 23.597,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-240cd8e0e96a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 184,
+      "ts": 23.826,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-39ac77a693ee",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 185,
+      "ts": 24.039,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-ee565c53e618",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 186,
+      "ts": 24.08,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-ab95d3bbdc2b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 187,
+      "ts": 24.121,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-42ace09cd960",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 188,
+      "ts": 24.162,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5b46022cdeef",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 189,
+      "ts": 24.25,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-fe964597335f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 190,
+      "ts": 24.464,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-dad49faf03a9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 191,
+      "ts": 24.672,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-6fe7a75241eb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 192,
+      "ts": 24.885,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-5ae40a95b4db",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 193,
+      "ts": 24.928,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-7d831767c931",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 194,
+      "ts": 24.969,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-c2d4e005f120",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 195,
+      "ts": 25.011,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-3411bf1d573f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 196,
+      "ts": 25.099,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-794cc4391942",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 197,
+      "ts": 25.309,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c612a200eb96",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 198,
+      "ts": 25.53,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-feaba5e568c8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 199,
+      "ts": 25.746,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-f6e75141ebff",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 200,
+      "ts": 25.792,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-f12019c0e2f2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 201,
+      "ts": 25.838,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-bc91591b752b",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 202,
+      "ts": 25.88,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-603300bb6902",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 203,
+      "ts": 25.969,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b396bca6ecb4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 204,
+      "ts": 26.174,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f52208fadeb7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 205,
+      "ts": 26.418,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-4d23536a052e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 206,
+      "ts": 26.645,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-b0812113e2c1",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 207,
+      "ts": 26.694,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5c8d01e423e4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 208,
+      "ts": 26.742,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-0985897ae646",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 209,
+      "ts": 26.787,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-173d0584a0d9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 210,
+      "ts": 26.883,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-6ef27321144b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 211,
+      "ts": 27.1,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-5427fde5061b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 212,
+      "ts": 27.323,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f164ccf1e8b5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 213,
+      "ts": 27.568,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-9d01827f8473",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 214,
+      "ts": 27.613,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-de3900360b1f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 215,
+      "ts": 27.658,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-032efd559522",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 216,
+      "ts": 27.703,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-ff90bdb41ed7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 217,
+      "ts": 27.797,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9a860cd2e805",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 218,
+      "ts": 28.017,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-fad54c87776f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 219,
+      "ts": 28.223,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-bb9a1bf42097",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 220,
+      "ts": 28.442,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-5ed43ef95d24",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 221,
+      "ts": 28.484,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-9effbe015262",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 222,
+      "ts": 28.524,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-5f7b24c3183c",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 223,
+      "ts": 28.567,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-f49b7a56f7db",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 224,
+      "ts": 28.657,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-7a0946a2dcb1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 225,
+      "ts": 28.877,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c422303b5182",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 226,
+      "ts": 29.086,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-edad919e2ee6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 227,
+      "ts": 29.31,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-0abcda50cb2c",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 228,
+      "ts": 29.358,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-85a95241e44d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 229,
+      "ts": 29.407,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-d9d1fa5603ab",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 230,
+      "ts": 29.447,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-70700be129e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 231,
+      "ts": 29.537,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e3a772635187",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 232,
+      "ts": 29.75,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8b1f49747f2d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 233,
+      "ts": 29.966,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-0c464d379cda",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 234,
+      "ts": 30.192,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-7539f6172696",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 235,
+      "ts": 30.234,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-3b95514affd0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 236,
+      "ts": 30.274,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-e858dbd23288",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 237,
+      "ts": 30.316,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-51ec3d120ce1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 238,
+      "ts": 30.418,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-5a701683f9fd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 239,
+      "ts": 30.623,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-19f4fc448160",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 240,
+      "ts": 30.828,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-72a8d72431f4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 241,
+      "ts": 31.042,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-3dfb959a2d62",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 242,
+      "ts": 31.084,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-45aac6e56fca",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 243,
+      "ts": 31.125,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-68710cce52d1",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 244,
+      "ts": 31.166,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-5f3dda20eb65",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 245,
+      "ts": 31.253,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-f25d22beb8b9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 246,
+      "ts": 31.488,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-073f00445131",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 247,
+      "ts": 31.711,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-0f77a5c60675",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 248,
+      "ts": 31.935,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-aa2110ed40af",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 249,
+      "ts": 31.979,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-a8e128e70a4e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 250,
+      "ts": 32.03,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-71952438bb3a",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 251,
+      "ts": 32.078,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-a172b2421a53",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 252,
+      "ts": 32.181,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-09238d027c35",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 253,
+      "ts": 32.53,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-9e0851bb3808",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 254,
+      "ts": 32.762,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-257415f957c6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 255,
+      "ts": 32.98,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-52be10a5e475",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 256,
+      "ts": 33.022,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-9e25a4f05740",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 257,
+      "ts": 33.065,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-5bddff82042b",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 258,
+      "ts": 33.108,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-2c3b6a88f3a7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 259,
+      "ts": 33.199,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-ffe31c0d7d1f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 260,
+      "ts": 33.43,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-311d32253656",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 261,
+      "ts": 33.64,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1a61e6114331",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 262,
+      "ts": 33.856,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-148dd964e0f4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 263,
+      "ts": 33.898,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-c769a984c66e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 264,
+      "ts": 33.94,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-f0a1e29b2745",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 265,
+      "ts": 33.984,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-aaf3ddbf731a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 266,
+      "ts": 34.073,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-870c90c46a50",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 267,
+      "ts": 34.28,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-fcfe8c970ee7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 268,
+      "ts": 34.494,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-867712e01ad4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 269,
+      "ts": 34.705,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-f9a62d2b208e",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 270,
+      "ts": 34.746,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-9b89e4e77612",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 271,
+      "ts": 34.788,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-46c33c1c68cc",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 272,
+      "ts": 34.828,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-a2d7e6051c3c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 273,
+      "ts": 34.919,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-bc7d1598af49",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 274,
+      "ts": 35.121,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8e437787050e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 275,
+      "ts": 35.354,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-644b891ffd69",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 276,
+      "ts": 35.568,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-419fc4a85c5f",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 277,
+      "ts": 35.609,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 0,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-d9b2d09ed249",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 278,
+      "ts": 35.65,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "grant",
+        "grant_amount": 1000,
+        "recurring": true
+      },
+      "request_id": "diplomacy_order-cbfa78a59819",
+      "http_status": 422,
+      "accepted": false,
+      "error": null,
+      "stop_after": null
+    },
+    {
+      "seq": 279,
+      "ts": 35.696,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 1,
+        "kind": "subsidy",
+        "policy_score": 95
+      },
+      "request_id": "diplomacy_order-60ad5d5f01ff",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 280,
+      "ts": 35.784,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-5a234d6552d7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    }
+  ],
+  "final": {
+    "state_sha256": "52deb6fa565e8db57f51d2fd7b7dded14642cf911503068d59360d79ec1d0186",
+    "revision": 221,
+    "economic_turn": 40,
+    "phase": "QuarterGate",
+    "last_stop": "deal_book"
+  }
+}
