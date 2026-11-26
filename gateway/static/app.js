@@ -723,6 +723,25 @@ function renderTask() {
     html += `<div class='tradecard'><b>${esc(o.seller)}</b> offers <b>${o.amount} ${esc(o.commodity)}</b> at <b>${o.unit_price}</b> each (${vsMarket})<br>` +
       `<span class='muted'>buyer: ${esc(o.buyer)} · total ${o.total_cost} cash · ${afford}</span></div>`;
   }
+  // P3 decision cards: who is proposing what, the relationships that
+  // matter, and what each answer does (the core's own consequences).
+  if (t.task === "diplomacy_offer" && state.pending && state.pending.kind === "diplomacy_offer") {
+    const o = state.pending;
+    const list = (x) => (x || []).map((n) => n.name).join(", ");
+    html += `<div class='tradecard'><b>${esc(o.summary)}</b><br>
+      <span class='muted'>relationship: ${esc(o.relationship)} · standing ${o.standing}<br>
+      their allies: ${esc(list(o.their_allies) || "none")} · their wars: ${esc(list(o.their_wars) || "none")}<br>
+      your allies: ${esc(list(o.our_allies) || "none")} · your wars: ${esc(list(o.our_wars) || "none")}</span><br>
+      <b>Accept:</b> ${esc(o.accept)}<br><b>Refuse:</b> ${esc(o.refuse)}</div>`;
+  }
+  if (t.task === "diplomacy_war_join" && state.pending && state.pending.kind === "diplomacy_war_join") {
+    const o = state.pending;
+    const list = (x) => (x || []).map((n) => n.name).join(", ");
+    html += `<div class='tradecard'><b>${esc(o.summary)}</b><br>
+      <span class='muted'>${esc(o.source_name)} — allies: ${esc(list(o.their_allies) || "none")} · wars: ${esc(list(o.their_wars) || "none")}<br>
+      ${esc(o.target_name)} — allies: ${esc(list(o.target_allies) || "none")} · wars: ${esc(list(o.target_wars) || "none")}</span><br>
+      <b>Accept:</b> ${esc(o.accept)}<br><b>Refuse:</b> ${esc(o.refuse)}</div>`;
+  }
   box.innerHTML = html;
   const makers = TASK_BUTTONS[t.task];
   if (makers) {
@@ -805,6 +824,218 @@ async function showDealBook() {
   } catch (e) {
     $("sitebox").innerHTML = "deal book error: " + esc(e.message);
   }
+}
+
+// ---- trade board (P3) ------------------------------------------------------
+// The retail Bid and Offers screen. Orders post via set_trade_order (no
+// turn advance); the market resolves when the turn ends.
+
+async function loadTradePanel() {
+  const box = $("tradepanel");
+  if (!box) return;
+  try {
+    const j = await api("/v1/games/local/board-of-trade");
+    if (!j || !j.rows) { box.innerHTML = "<span class='muted'>no market yet</span>"; return; }
+    const ordersOpen = state.phase === "PlayerOrders" && !state.pending;
+    let h = `<div class='econ-note'>merchant marine ${j.merchant_marine} · cargo left this turn ${j.available_cargo}<br>` +
+      `<span class='muted'>${esc(j.note)}</span></div>`;
+    const actionRows = [];
+    for (const r of j.rows) {
+      const cur = r.order === "buy" ? "buying" : r.order === "none" ? "—" : r.order;
+      const lock = r.locked ? " <span class='muted'>(locked until the oil technology)</span>" : "";
+      h += `<div class='econ-list' data-commodity='${esc(r.commodity)}'><b>${esc(r.name)}</b> <span class='muted'>price ${r.price ?? "?"} (base ${r.base_price ?? "?"})</span>${lock}<br>
+      <span class='muted'>stock ${r.stock} · sell cap ${r.sell_limit} · offers ${r.offer_count ?? "?"} · buyers ${r.request_count ?? "?"}</span><br>
+      <span class='muted'>your line: ${cur}</span></div>`;
+      if (ordersOpen) actionRows.push(tradeRowButtons(r));
+    }
+    box.innerHTML = h;
+    actionRows.forEach((row, i) => {
+      const target = box.querySelectorAll("[data-commodity]")[i];
+      if (target) target.append(row);
+    });
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>trade board unavailable (${esc(e.message || e.status)})</span>`;
+  }
+}
+
+function tradeRowButtons(r) {
+  const mk = (label, args, confirm) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      if (confirm && !window.confirm(confirm)) return;
+      sendCommand("set_trade_order", args);
+    };
+    return b;
+  };
+  const row = document.createElement("div");
+  row.className = "dip-actions";
+  const clear = mk("clear", { commodity: r.commodity, order: "clear" },
+    r.order !== "none" ? "Clear your " + r.name + " line?" : null);
+  const buy = mk("buy", { commodity: r.commodity, order: "buy" }, null);
+  const sellN = mk("sell", null, null);
+  sellN.onclick = () => {
+    const n = parseInt(prompt("How many " + r.name + " to offer for sale? (max " + r.sell_limit + " — stock " + r.stock + ", merchant marine " + (r.sell_limit <= r.stock ? r.sell_limit : "—") + ")", String(r.sell_limit)), 10);
+    if (n >= 1 && n <= Math.max(1, r.sell_limit)) sendCommand("set_trade_order", { commodity: r.commodity, order: "sell", quantity: n });
+  };
+  row.append(clear, buy, sellN);
+  return row;
+}
+
+// ---- diplomacy panel (P3) --------------------------------------------------
+// The nations as the core records them, and the player's diplomacy-map
+// orders. Ordering is diplomacy_order; rejections arrive in player words.
+
+const DIP_RELATION_WORDS = {
+  alliance: "allied", non_aggression_pact: "non-aggression pact", peace: "peace",
+  joined_empire: "joined the empire", war: "AT WAR",
+};
+const DIP_SUBSIDY_LADDER = [[95, "mild"], [90, "moderate"], [75, "strong"], [50, "severe"], [25, "heavy"], [0, "total"]];
+
+function dipPolicyLabel(p) {
+  if (p === 100) return "neutral";
+  if (p === 300) return "BOYCOTT";
+  const hit = DIP_SUBSIDY_LADDER.find(([v]) => v === p);
+  if (hit) return hit[1] + " subsidy";
+  return "policy " + p;
+}
+
+async function loadDipPanel() {
+  const box = $("dippanel");
+  if (!box) return;
+  try {
+    const j = await api("/v1/games/local/diplomacy");
+    if (!j || !j.nations) { box.innerHTML = "<span class='muted'>no nations yet</span>"; return; }
+    const ordersOpen = state.phase === "PlayerOrders" && !state.pending;
+    let h = "";
+    const actionRows = [];
+    for (const n of j.nations) {
+      const status = n.status && n.status.kind !== "independent"
+        ? (n.status.kind === "colony_of" ? "colony" : "supported") + " (" + dipName(n.status.master, j) + ")"
+        : (n.kind === "great_power" ? "great power" : "independent state");
+      let intel = `<span class='muted'>mission ${n.mission === "trade_consulate" ? "consulate" : n.mission} · ${DIP_RELATION_WORDS[n.relationship] || n.relationship} · standing ${n.standing} · trade ${dipPolicyLabel(n.trade_policy)} · treasury ${n.treasury ?? "?"} · territory ${n.territory ?? "?"}</span>`;
+      if (n.kind === "great_power") {
+        intel += `<br><span class='muted'>military ${["very weak","weak","ordinary","strong","formidable"][n.military_band] ?? "?"} · industry ${["very weak","weak","ordinary","strong","formidable"][n.industry_band] ?? "?"} · population ${n.population ?? "?"}</span>`;
+      } else {
+        const fav = n.favorite_trading_partner ? ` · favourite partner: ${esc(n.favorite_trading_partner)}` : "";
+        const strong = n.strongest_relationship ? ` · strongest ties: ${esc(n.strongest_relationship)}` : "";
+        const exps = (n.exports || []).slice(0, 4).map((x) => x.resource + " " + x.amount).join(", ");
+        intel += `<br><span class='muted'>exports: ${esc(exps || "none recorded")}${fav}${strong}</span>`;
+      }
+      if (n.grant) intel += `<br><span class='muted'>your grant: ${n.grant.amount} ${n.grant.recurring ? "(recurring)" : "(one-time)"}</span>`;
+      h += `<div class='dip-card' data-nation='${n.nation}'><b>${esc(n.name)}</b> <span class='muted'>(${status})</span><br>${intel}</div>`;
+      if (ordersOpen) actionRows.push(dipActionRow(n));
+    }
+    const c = j.council;
+    if (c && c.convened) {
+      h += `<div class='dip-card'><b>Council of Governors</b><br><span class='muted'>chairman ${esc(c.chairman)} (${c.chairman_support} provinces) · counterpart ${esc(c.counterpart)} (${c.counterpart_support}) · neutral ${c.neutral_support}</span></div>`;
+    }
+    box.innerHTML = h || "<span class='muted'>no nations yet</span>";
+    actionRows.forEach((row, i) => {
+      const target = box.querySelectorAll("[data-nation]")[i];
+      if (target) target.append(row);
+    });
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>diplomacy unavailable (${esc(e.message || e.status)})</span>`;
+  }
+}
+
+function dipName(id, j) {
+  const hit = (j.nations || []).find((n) => n.nation === id);
+  return hit ? hit.name : "nation " + id;
+}
+
+function dipActionRow(n) {
+  const row = document.createElement("div");
+  row.className = "dip-actions";
+  const kind = n.kind;
+  const isMajor = kind === "great_power";
+  const atWar = n.relationship === "war";
+  const mk = (label, args, confirmText, retryOnEntanglement) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      if (confirmText && !window.confirm(confirmText)) return;
+      api("/v1/games/local/commands", {
+        action: "diplomacy_order", args,
+        request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+      }).then(() => fullRefresh())
+        .catch((e) => {
+          const j = e.j || {};
+          if (retryOnEntanglement && j.result === "entanglement_confirmation_required") {
+            if (window.confirm(j.detail + " Proceed?")) {
+              api("/v1/games/local/commands", {
+                action: "diplomacy_order",
+                args: Object.assign({}, args, { confirm: true }),
+                request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+              }).then(() => fullRefresh())
+                .catch((e2) => { $("status").textContent = "rejected: " + ((e2.j && e2.j.detail) || e2.message || e2.status); });
+            }
+            return;
+          }
+          $("status").textContent = "rejected: " + (j.detail || e.message || e.status);
+        });
+    };
+    return b;
+  };
+  if (!atWar) {
+    if (!isMajor) row.append(mk("consulate 500", { target: n.nation, kind: "consulate" }));
+    if (n.mission === "trade_consulate") row.append(mk("embassy 5000", { target: n.nation, kind: "embassy" }));
+  }
+  if (n.mission === "embassy") {
+    const g = mk("grant…", null, null);
+    g.onclick = () => dipGrantPrompt(n, row);
+    row.append(g);
+  }
+  if (n.mission !== "none") {
+    const s = mk("subsidy…", null, null);
+    s.onclick = () => dipSubsidyPrompt(n, row);
+    row.append(s);
+    const by = mk("boycott", { target: n.nation, kind: "boycott" },
+      n.trade_policy === 300 ? "Lift the boycott of " + n.name + "?" : "Boycott all trade with " + n.name + "? Any grant to it is withdrawn.");
+    row.append(by);
+  }
+  if (!isMajor) row.append(mk("non-aggression", { target: n.nation, kind: "non_aggression_pact" }, n.name + " accepts a non-aggression pact at this turn's diplomacy resolution. Continue?"));
+  if (isMajor) row.append(mk("alliance", { target: n.nation, kind: "alliance" },
+    "Propose an alliance with " + n.name + "? The answer comes as a decision of its own.", true));
+  if (atWar) row.append(mk("peace", { target: n.nation, kind: "peace" }, "Offer a peace treaty to " + n.name + "?"));
+  if (!atWar) row.append(mk("declare war", { target: n.nation, kind: "declare_war" },
+    "Declare war on " + n.name + " from the very next diplomacy resolution? Trade with them is boycotted on both sides, missions close, and your grants to them are withdrawn. There is no undo within the turn."));
+  return row;
+}
+
+function dipGrantPrompt(n, row) {
+  const sub = document.createElement("div");
+  sub.className = "dip-sub";
+  for (const amount of [1000, 3000, 5000, 10000]) {
+    for (const recurring of [false, true]) {
+      const b = document.createElement("button");
+      b.textContent = amount + (recurring ? "/turn" : " once");
+      b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "grant", grant_amount: amount, recurring });
+      sub.append(b);
+    }
+  }
+  const c = document.createElement("button");
+  c.textContent = "close";
+  c.onclick = () => sub.remove();
+  sub.append(c);
+  row.after(sub);
+}
+
+function dipSubsidyPrompt(n, row) {
+  const sub = document.createElement("div");
+  sub.className = "dip-sub";
+  for (const [score, label] of DIP_SUBSIDY_LADDER) {
+    const b = document.createElement("button");
+    b.textContent = label + " (" + score + ")";
+    b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: score });
+    sub.append(b);
+  }
+  const c = document.createElement("button");
+  c.textContent = "neutral (100)";
+  c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: 100 });
+  sub.append(c);
+  row.after(sub);
 }
 
 // ---- save / load (M08) ----------------------------------------------------
@@ -1400,6 +1631,8 @@ async function fullRefresh() {
     loadCityOrders();
     loadEconomy();
     loadPeople();
+    loadTradePanel();
+    loadDipPanel();
     refreshSaveBox();
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;
@@ -1502,6 +1735,12 @@ async function loadMapIfNeeded(revision) {
 
 // ---- boot ------------------------------------------------------------------------
 
+// A ?token= deep link seeds the bearer token without a manual paste.
+const _q = new URLSearchParams(location.search);
+if (_q.get("token")) {
+  state.token = _q.get("token");
+  localStorage.setItem("imp-token", state.token);
+}
 if (state.token) $("token").value = state.token;
 $("token").addEventListener("change", () => {
   state.token = $("token").value.trim();
