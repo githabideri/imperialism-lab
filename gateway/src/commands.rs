@@ -285,6 +285,44 @@ pub enum ActionKind {
     /// as an explicit player choice at the stop — never a hidden
     /// auto-advance.
     ResolveLandBattle,
+    /// The P5 explicit choice that opens the parked tactical battle for
+    /// interactive play: `synchronize_army_battle` creates the live battle,
+    /// auto-plays the non-human side's deployment, and parks at the first
+    /// unit the human controls. Idempotent (a second call on an open battle
+    /// is a no-op). The battle can still end before the human's first input
+    /// (forced/opponent actions) — the response carries that stop.
+    PlayTacticalBattle,
+    /// One click on the tactical battlefield: the core's own hover
+    /// classifier (`hover_action`) decides what a click on `hex` does for
+    /// the SELECTED unit of the active side — deploy / undeploy / move /
+    /// dig (engineer trench) / mine (engineer dynamite on a fort wall) /
+    /// rally (general onto a damaged friendly) / attack (or melee when
+    /// adjacent) / done (the selected unit's own tile ends its action). The
+    /// player never selects a unit out of turn: the initiative order does.
+    /// Invalid clicks are the core's own `ArmyActionRejection`s, 422, no
+    /// mutation.
+    TacticalAction { hex: u32 },
+    /// End Move: ends the action of the active (selected) unit and passes
+    /// the turn order to the next unit (manual p84: required when you
+    /// reserve fire or move only partway). During the deployment phase it
+    /// advances to the next undeployed unit.
+    TacticalEndMove,
+    /// Jump to Target (manual p84): cycles the selected unit's attack
+    /// target through the enemy units in range (`cycle_target`). Does not
+    /// fire.
+    TacticalCycleTarget,
+    /// Otto-Play (manual pp86-87): the player's Defence Minister takes over
+    /// the current side. During the deployment phase this delegates the
+    /// deployment; in the live battle the side runs its own auto
+    /// controller to the end of the battle. `auto_play_army_battle_side`
+    /// — legal only while the active side is the human's and not already
+    /// auto-played.
+    TacticalDelegate,
+    /// Retreat (manual p84): orders ALL of the player's forces to retreat,
+    /// not just the active unit. `retreat_from_army_battle` pumps the
+    /// battle to its terminal stop in one call; the outcome is the core's
+    /// (a retreat is a loss of the fight — the receipt and the UI say so).
+    TacticalRetreat,
     /// The P4 NAMED combat mode for naval: the live turn path resolves
     /// navy encounters with the original's strategic tier-attrition
     /// engine (no tactical view in the live flow). This is the *strategic
@@ -400,6 +438,12 @@ impl ActionKind {
             Self::AutoResolveNavalBattle => "auto_resolve_naval_battle",
             Self::ResolveLandBattle => "resolve_land_battle",
             Self::ResolveNavalBattle => "resolve_naval_battle",
+            Self::PlayTacticalBattle => "play_tactical_battle",
+            Self::TacticalAction { .. } => "tactical_action",
+            Self::TacticalEndMove => "tactical_end_move",
+            Self::TacticalCycleTarget => "tactical_cycle_target",
+            Self::TacticalDelegate => "tactical_delegate",
+            Self::TacticalRetreat => "tactical_retreat",
             Self::MoveArmy { .. } => "move_army",
             Self::SetArmyOrders { .. } => "set_army_orders",
             Self::ReadyArmyUnit { .. } => "ready_army_unit",
@@ -520,6 +564,58 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     }
                 }
                 Ok(Self::ResolveLandBattle)
+            }
+            "play_tactical_battle" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::PlayTacticalBattle)
+            }
+            "tactical_action" => {
+                let raw = a
+                    .get("hex")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.hex is required (tactical grid index 0..435)".to_owned())?;
+                let hex =
+                    u32::try_from(raw).map_err(|_| "hex out of range (0..435)".to_string())?;
+                if hex >= 435 {
+                    return Err("hex out of range (0..435)".to_owned());
+                }
+                Ok(Self::TacticalAction { hex })
+            }
+            "tactical_end_move" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::TacticalEndMove)
+            }
+            "tactical_cycle_target" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::TacticalCycleTarget)
+            }
+            "tactical_delegate" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::TacticalDelegate)
+            }
+            "tactical_retreat" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::TacticalRetreat)
             }
             "resolve_naval_battle" => {
                 if let Some(m) = a.as_object() {

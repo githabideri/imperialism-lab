@@ -13,6 +13,7 @@ use imperialism_core::{
     CivilianOrderRejection, CivilianTileAction, CivilianUnitId, DiplomacyGrant, DiplomacyPolicy,
     GameState, MilitaryUnitId, NavalAggression, NavyOrder, OceanZoneId, PlayerTradeOrder, TileId,
     TradePolicyScore, ProvinceId, TaskForceId, TaskForceTarget,
+    ArmyActionRejection, BattleSide, HoverAction, TacticalHex,
 };
 use serde_json::{Value, json};
 
@@ -79,6 +80,21 @@ struct Core {
     seq: u64,
     replay_order: Vec<String>,
     replay: HashMap<String, (u64, Value)>, // request_id -> (fingerprint, response body)
+    /// The campaign's terminal outcome, set the first time the turn driver
+    /// reaches a terminal stop (victory / player_eliminated /
+    /// great_power_loss) and kept until the next new_game or checkpoint
+    /// load. (kind, reason, phase_code_at_occurrence, state_snapshot,
+    /// game_score_snapshot): the phase at the stop is what disambiguates
+    /// the council paths from the elimination paths (measured in the core's
+    /// turn machine: elimination win/loss stop at ELIMINATION, the council
+    /// win/lose stops at TOP_TEN_SCORES / OPENING_CINEMATIC, the pressure
+    /// loss at DEAL_BOOK). The snapshots are taken at the moment of the
+    /// first terminal stop: the terminal chain reinitializes the state
+    /// (the original's end-of-game path resets to the main menu), so the
+    /// readable end report must read the final state — and the final game
+    /// score, computed from the final state — from here, not from the live
+    /// state after the fact.
+    end: Option<(String, String, i64, Value, Value)>,
 }
 
 impl GameSession {
@@ -615,12 +631,21 @@ pub fn battle(&self) -> Value {
         let d_units = units(&b.defender_units);
         let a_power: i64 = a_units.iter().map(|u| u["strength"].as_i64().unwrap_or(0)).sum();
         let d_power: i64 = d_units.iter().map(|u| u["strength"].as_i64().unwrap_or(0)).sum();
+        let interactive_open = c.state.army_battle().is_some();
         return json!({
             "pending": true,
             "kind": "land",
             "mode": "tactical_delegated",
             "mode_label": "Tactical combat — delegated to the Defence Minister",
-            "mode_note": "The original's tactical-battle preference with the Defence Minister playing both sides (the reconstruction's headless Auto). Strategic resolution (the medal preference) and the full manual tactical battlefield (P5) are distinct modes; this build resolves the parked battle the way the original's Auto does.",
+            "mode_note": "The original's tactical-battle preference in headless form: the game hands the field to its own Defence Minister, who plays both sides (the original's Auto / Otto-Play). Strategic resolution (the medal preference) is a distinct mode; this build resolves the parked battle the way the original's Auto does.",
+            "interactive": interactive_open,
+            "play_action": "play_tactical_battle",
+            "play_label": "Play the tactical battle yourself",
+            "play_note": if interactive_open {
+                "the tactical battlefield is open at /v1/games/local/tactical; every click acts with your selected unit, End Move passes to the next, the minister can take your side any time, Retreat withdraws all your forces."
+            } else {
+                "The manual battlefield: deployment, initiative, opportunity fire, rally, engineer tunneling and dynamite, retreat. Choose this and the battle opens for your hands; the Defence Minister can take over your side at any point (Otto-Play)."
+            },
             "province": prov,
             "city": city,
             "fort_level": fort,
@@ -679,6 +704,7 @@ pub fn battle(&self) -> Value {
     }
     json!({"pending": false})
 }
+
 
 /// GET /v1/games/local/towns — every town marker (capitals, depots, ports)
 /// with its tile, name, owner and marker state. Read-only; the marker-level
@@ -856,6 +882,7 @@ pub fn engineers(&self) -> Value {
                 last_stop: None,
                 capital_selection_open,
                 poisoned: false,
+            end: None,
                 revision: 0,
                 events: VecDeque::new(),
                 seq: 0,
@@ -1032,6 +1059,7 @@ pub fn engineers(&self) -> Value {
             c.seed = created.seed;
             c.last_stop = None;
             c.poisoned = false;
+            c.end = None;
             c.revision = 0;
             c.events.clear();
             c.seq = 0;
@@ -1219,6 +1247,7 @@ pub fn engineers(&self) -> Value {
             c.seed = seed;
             c.last_stop = None;
             c.poisoned = false;
+            c.end = None;
             c.revision = 0;
             c.events.clear();
             c.seq = 0;
@@ -1255,7 +1284,10 @@ pub fn engineers(&self) -> Value {
     }
 
     pub fn revision(&self) -> u64 {
-        self.core.lock().unwrap().revision
+        // Post-panic (poisoned) mutexes still yield the state for reads;
+        // a bare unwrap here used to kill the whole gateway when a core
+        // panic escaped (measured: the elim-defeat tail, 2026-11-26).
+        self.core.lock().unwrap_or_else(|e| e.into_inner()).revision
     }
 
     /// Single-lock read: the whole observation document built in one pass so
@@ -1651,7 +1683,18 @@ pub fn engineers(&self) -> Value {
         let core = self.core.clone();
         let assets = self.assets.clone();
         let out = tokio::task::spawn_blocking(move || {
-            let mut c = core.lock().unwrap();
+            // A mutex already poisoned by an escaped panic: take the
+            // state, and mark the session poisoned so mutations are
+            // refused while reads keep working (the old bare unwrap
+            // here killed the process).
+            let mut c = match core.lock() {
+                Ok(g) => g,
+                Err(p) => {
+                    let mut g = p.into_inner();
+                    g.poisoned = true;
+                    g
+                }
+            };
             let result = apply_locked(&mut c, human, &req, &assets);
             (c.revision, result)
         })
@@ -1674,7 +1717,167 @@ pub fn engineers(&self) -> Value {
             ),
         }
     }
+    pub fn tactical(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        tactical_view(&c, c.human)
+    }
+
+/// end-state fixtures (never legitimate play). While the campaign has not
+/// ended, the report reads the live state and `ended` is false. After the
+/// first terminal stop it reads the snapshot taken at that moment (the
+/// terminal chain reinitializes the live state), so the report keeps
+/// describing the campaign's final state — the nations, the council vote,
+/// and the game score computed from that final state — even after the
+/// GameScore/HighScores chain has reset the game.
+pub fn end_report(&self, synthetic: bool) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let (outcome, reason, econ, nations, congress_block, votes, last_processed, score_block) =
+        match &c.end {
+            Some((kind, r, _phase, snap, score)) if !snap.is_null() => {
+                let econ = snap["turn"]["economic_turn"].as_u64().unwrap_or(0) as i64;
+                let mut nations: Vec<Value> = Vec::new();
+                if let Some(majors) = snap["nations"]["majors"].as_object() {
+                    for (k, mj) in majors {
+                        let common = &mj["common"];
+                        nations.push(json!({
+                            "nation": k.parse::<u64>().unwrap_or(0),
+                            "name": common["display_name"].as_str().map(str::to_owned)
+                                .unwrap_or_else(|| crate::observation::nation_name(k.parse::<i64>().unwrap_or(-1)).to_owned()),
+                            "regions": common["owned_regions"].as_array().map(|a| a.len() as u64).unwrap_or(0),
+                            "treasury": common["treasury"].clone(),
+                            "status": common["status"].clone(),
+                            "is_human": k.parse::<u64>().ok() == Some(c.human.nation().get() as u64),
+                        }));
+                    }
+                }
+                nations.sort_by_key(|n| n["nation"].as_u64().unwrap_or(0));
+                let congress = snap["diplomacy"]["congress"].clone();
+                let last_processed = snap["diplomacy"]["last_processed_nation"].clone();
+                let mut votes: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::new();
+                if let Some(arr) = snap["diplomacy"]["influence_sides"].as_array() {
+                    for v in arr {
+                        if let Some(n) = v.as_u64() {
+                            *votes.entry(n).or_insert(0) += 1;
+                        }
+                    }
+                }
+                (
+                    Some(kind.as_str()),
+                    Some(r.as_str()),
+                    econ,
+                    nations,
+                    json!({
+                        "chairman": congress["chairman"],
+                        "counterpart": congress["counterpart"],
+                        "chairman_support": congress["chairman_support"],
+                        "counterpart_support": congress["counterpart_support"],
+                        "neutral_support": congress["neutral_support"],
+                    }),
+                    votes,
+                    last_processed,
+                    score.clone(),
+                )
+            }
+            _ => {
+                let live = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+                let econ = c.state.turn().economic_turn as i64;
+                let mut nations: Vec<Value> = Vec::new();
+                for m in MajorNationId::all() {
+                    if !c.state.nations().major_is_present(m) {
+                        continue;
+                    }
+                    let common = &c.state.nations().major(m).common;
+                    nations.push(json!({
+                        "nation": m.nation().get(),
+                        "name": c
+                            .state
+                            .nations()
+                            .display_name(m.nation())
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                crate::observation::nation_name(m.nation().get() as i64).to_owned()
+                            }),
+                        "regions": common.owned_regions().len() as u64,
+                        "treasury": common.treasury,
+                        "status": c
+                            .state
+                            .nations()
+                            .country_status(m.nation())
+                            .unwrap_or_default(),
+                        "is_human": m == c.human,
+                    }));
+                }
+                let congress = live["diplomacy"]["congress"].clone();
+                let votes: std::collections::BTreeMap<u64, u64> =
+                    std::collections::BTreeMap::new();
+                (
+                    None,
+                    None,
+                    econ,
+                    nations,
+                    json!({
+                        "chairman": congress["chairman"],
+                        "counterpart": congress["counterpart"],
+                        "chairman_support": congress["chairman_support"],
+                        "counterpart_support": congress["counterpart_support"],
+                        "neutral_support": congress["neutral_support"],
+                    }),
+                    votes,
+                    live["diplomacy"]["last_processed_nation"].clone(),
+                    json!({}),
+                )
+            }
+        };
+    let year = 1815 + econ / 4;
+    let season = match econ % 4 {
+        0 => "winter",
+        1 => "spring",
+        2 => "summer",
+        _ => "autumn",
+    };
+    let ended = outcome.is_some();
+    let summary = match (outcome, reason) {
+        (Some("victory"), Some("elimination")) => format!(
+            "Victory: your nation is the last great power with territory. The campaign is over at {season} {year} (turn {econ})."
+        ),
+        (Some("victory"), Some("council")) => format!(
+            "Victory: you won the Council of Governors with a two-thirds vote; the council's verdict ends the campaign at {season} {year} (turn {econ})."
+        ),
+        (Some("defeat"), Some("elimination")) => format!(
+            "Defeat: your nation lost its last territory and fell under a foreign protectorate. The campaign is over at {season} {year} (turn {econ})."
+        ),
+        (Some("defeat"), Some("council")) => format!(
+            "Defeat: a third power won the Council of Governors. The council's verdict ends the campaign against you at {season} {year} (turn {econ})."
+        ),
+        (Some("defeat"), Some("pressure")) => format!(
+            "Defeat: your treasury collapsed under sustained deficit (great-power pressure). The campaign ends at {season} {year} (turn {econ})."
+        ),
+        _ => format!(
+            "The campaign has not reached a terminal ending yet (season {year}, turn {econ})."
+        ),
+    };
+    json!({
+        "ended": ended,
+        "outcome": outcome,
+        "reason": reason,
+        "synthetic": synthetic,
+        "summary": summary,
+        "turn": {"economic_turn": econ, "year": year, "season": season},
+        "nations": nations,
+        "council": {
+            "chairman": congress_block["chairman"],
+            "counterpart": congress_block["counterpart"],
+            "chairman_support": congress_block["chairman_support"],
+            "counterpart_support": congress_block["counterpart_support"],
+            "neutral_support": congress_block["neutral_support"],
+            "votes_by_nation": votes,
+            "last_processed_nation": last_processed,
+        },
+        "game_score": score_block,
+    })
+    }
 }
+
 
 /// True for ship order slots that cannot build anything yet: the
 /// advanced slots hold `ship_type: "no_ship"` until technology unlocks a
@@ -1751,6 +1954,193 @@ fn university_kind_open(snap: &Value, major_index: u8, kind: &str) -> bool {
     }
 }
 
+
+
+/// The core's `ArmyActionRejection` as a player-readable 422: every
+/// rejection the core can make while your hand is on the battlefield,
+/// said in the terms the manual uses (the core is the authority; this
+/// only translates).
+fn tactical_rejection(rejection: ArmyActionRejection) -> Value {
+    let detail = match rejection {
+        ArmyActionRejection::NoLiveBattle => {
+            "no live tactical battle (open it with play_tactical_battle first)"
+        }
+        ArmyActionRejection::NoSelectedUnit => {
+            "no unit is selected for action on the active side"
+        }
+        ArmyActionRejection::NotControlled => {
+            "that side is not yours — it plays on its own (or take it over with tactical_delegate)"
+        }
+        ArmyActionRejection::Unplaced => {
+            "your selected unit is not deployed on the battlefield yet"
+        }
+        ArmyActionRejection::InvalidTarget => {
+            "that hex is not a legal target for your selected unit"
+        }
+    };
+    json!({"error": "tactical_rejected", "detail": detail})
+}
+
+/// One ordered combat effect the core reported after a tactical action.
+fn battle_event_value(e: &imperialism_core::ArmyBattleEvent) -> Value {
+    match e {
+        imperialism_core::ArmyBattleEvent::Move { unit, from, to } => json!({
+            "kind": "move", "unit": id_u64(unit.source()),
+            "from": from.index(), "to": to.index(),
+        }),
+        imperialism_core::ArmyBattleEvent::Attack { attacker, target, fort_target } => json!({
+            "kind": "attack", "unit": id_u64(attacker.source()),
+            "hex": target.index(), "fort_target": fort_target,
+        }),
+        imperialism_core::ArmyBattleEvent::Mine { target } => {
+            json!({"kind": "mine", "hex": target.index()})
+        }
+        imperialism_core::ArmyBattleEvent::Rally => json!({"kind": "rally"}),
+    }
+}
+
+fn hover_name(h: HoverAction) -> &'static str {
+    match h {
+        HoverAction::None => "none",
+        HoverAction::Wait => "wait",
+        HoverAction::Invalid => "invalid",
+        HoverAction::Deploy => "deploy",
+        HoverAction::Move => "move",
+        HoverAction::Attack => "attack",
+        HoverAction::Done => "done",
+        HoverAction::Dig => "dig",
+        HoverAction::Rally => "rally",
+        HoverAction::Mine => "mine",
+        HoverAction::Melee => "melee",
+        HoverAction::Undeploy => "undeploy",
+        HoverAction::CanAttack => "can_attack",
+        HoverAction::Unreachable => "unreachable",
+    }
+}
+
+fn side_name(s: BattleSide) -> &'static str {
+    match s {
+        BattleSide::Attacker => "attacker",
+        BattleSide::Defender => "defender",
+    }
+}
+
+/// A military unit kind as its serialized name string.
+fn military_kind_name(k: imperialism_core::MilitaryUnitKind) -> String {
+    serde_json::to_value(k)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "?".into())
+}
+
+/// The live tactical battlefield as a single document: both nations,
+/// every unit (side, kind, hex, strength, morale, action points,
+/// selected), every grid tile with the core's own hover classification
+/// (the pips the UI draws), the selected unit and its reachable hexes,
+/// the fort, and the stage. The UI is a mirror of this; the core does
+/// all the rules work.
+fn tactical_view(c: &Core, human: MajorNationId) -> Value {
+    let battle = match c.state.army_battle() {
+        Some(b) => b,
+        None if c.state.pending_land_battle().is_some() => {
+            return json!({
+                "pending": true, "live": false,
+                "note": "a land battle is parked but not opened for interactive play; choose play_tactical_battle"
+            })
+        }
+        None => return json!({"pending": false}),
+    };
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let unit_names = snap["military_units"].as_object().cloned().unwrap_or_default();
+    let active_nation = c.state.turn().active_nation;
+    let human_nation = human.nation();
+    let human_side = if battle.nation(BattleSide::Attacker) == human_nation {
+        "attacker"
+    } else if battle.nation(BattleSide::Defender) == human_nation {
+        "defender"
+    } else {
+        "none"
+    };
+    let units: Vec<Value> = battle
+        .units()
+        .map(|u| {
+            let id = id_u64(u.id.source());
+            let name = unit_names
+                .get(&id.to_string())
+                .and_then(|v| v["name"].as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{} #{}", military_kind_name(u.unit_type), id));
+            json!({
+                "unit": id,
+                "name": name,
+                "side": side_name(u.side),
+                "kind": military_kind_name(u.unit_type),
+                "hex": u.hex.map(|h| h.index()),
+                "strength": u.strength,
+                "morale": u.morale,
+                "action_points": u.action_points,
+                "quality": u.quality,
+                "selected": u.selected,
+            })
+        })
+        .collect();
+    let tiles: Vec<Value> = battle
+        .tiles()
+        .map(|t| {
+            json!({
+                "hex": t.hex.index(),
+                "trench_mask": t.trench_mask,
+                "fort_wall": t.fort_wall,
+                "fort_wall_intact": t.fort_wall_intact,
+                "occupied": t.occupied,
+                "unit_cover": t.unit_cover,
+                "threatened": t.threatened,
+                "hover": hover_name(battle.hover_action(t.hex, active_nation)),
+            })
+        })
+        .collect();
+    let selected = c.state.selected_army_unit().map(|u| {
+        let id = id_u64(u.id.source());
+        json!({
+            "unit": id,
+            "name": unit_names
+                .get(&id.to_string())
+                .and_then(|v| v["name"].as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{} #{}", military_kind_name(u.unit_type), id)),
+            "side": side_name(u.side),
+            "kind": military_kind_name(u.unit_type),
+            "hex": u.hex.map(|h| h.index()),
+            "strength": u.strength,
+            "morale": u.morale,
+            "action_points": u.action_points,
+        })
+    });
+    let reachable: Vec<i32> = c
+        .state
+        .selected_army_unit_reachable_hexes()
+        .iter()
+        .map(|h| h.index())
+        .collect();
+    json!({
+        "pending": true,
+        "live": true,
+        "stage": format!("{:?}", battle.stage()).to_lowercase(),
+        "active_side": side_name(battle.active_side()),
+        "nation": {
+            "attacker": crate::observation::nation_name(i64::from(battle.nation(BattleSide::Attacker).get())),
+            "defender": crate::observation::nation_name(i64::from(battle.nation(BattleSide::Defender).get())),
+        },
+        "human_side": human_side,
+        "fort_level": serde_json::to_value(battle.fort_level()).unwrap_or(Value::Null),
+        "composition_class": battle.composition_class(),
+        "column_count": battle.column_count(),
+        "units": units,
+        "tiles": tiles,
+        "selected": selected,
+        "reachable": reachable,
+    })
+}
 
 fn apply_locked(
     c: &mut Core,
@@ -1851,6 +2241,7 @@ fn apply_locked(
     };
 
     c.last_stop = Some(stop_name(&stop).to_owned());
+    record_terminal_end(c, &stop);
     c.revision += 1;
     if !req.request_id.is_empty() {
         let id = req.request_id.clone();
@@ -2089,6 +2480,142 @@ fn run_action(
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
+            ActionKind::PlayTacticalBattle => {
+                // Open the parked battle for interactive play. Idempotent:
+                // if the battle is already live this is a no-op that just
+                // confirms the view is available.
+                let _progress = c.state.synchronize_army_battle();
+                let note = match c.state.army_battle() {
+                    Some(_) => "the battlefield is open; the /v1/games/local/tactical view is live",
+                    None => "no battle to open (it was already resolved)",
+                };
+                let body = json!({"result": "opened", "note": note});
+                record(c, req, action, &body, &stop_from_name(c.last_stop.as_deref()));
+                Ok(stop_from_name(c.last_stop.as_deref()))
+            }
+            ActionKind::TacticalAction { hex } => {
+                let h = TacticalHex::from_index(i32::try_from(*hex).unwrap_or(-1)).ok_or_else(|| (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": format!("hex {hex} out of range (0..435)")}),
+                ))?;
+                match c.state.army_action_at(h) {
+                    Ok((act, progress)) => {
+                        let action_name = format!("{:?}", act).to_lowercase();
+                        let ended = progress.stop.is_some();
+                        let stop = match progress.stop {
+                            Some(s) => s,
+                            None => stop_from_name(c.last_stop.as_deref()),
+                        };
+                        let note = if ended {
+                            "this action ended the battle; the turn continues"
+                        } else {
+                            "the battle continues"
+                        };
+                        let body = json!({
+                            "action": action_name,
+                            "note": note,
+                            "events": progress.events.iter().map(battle_event_value).collect::<Vec<_>>(),
+                        });
+                        record(c, req, action, &body, &stop);
+                        Ok(stop)
+                    }
+                    Err(rejection) => Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        tactical_rejection(rejection),
+                    )),
+                }
+            }
+            ActionKind::TacticalEndMove => {
+                match c.state.finish_selected_army_unit_action() {
+                    Ok(progress) => {
+                        let ended = progress.stop.is_some();
+                        let stop = match progress.stop {
+                            Some(s) => s,
+                            None => stop_from_name(c.last_stop.as_deref()),
+                        };
+                        let note = if ended {
+                            "this ended the battle; the turn continues"
+                        } else {
+                            "the action is done; the next unit in the initiative order is selected"
+                        };
+                        let body = json!({
+                            "note": note,
+                            "events": progress.events.iter().map(battle_event_value).collect::<Vec<_>>(),
+                        });
+                        record(c, req, action, &body, &stop);
+                        Ok(stop)
+                    }
+                    Err(rejection) => Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        tactical_rejection(rejection),
+                    )),
+                }
+            }
+            ActionKind::TacticalCycleTarget => {
+                match c.state.cycle_selected_army_target() {
+                    Ok(cycle) => {
+                        let stop = stop_from_name(c.last_stop.as_deref());
+                        let body = json!({
+                            "center": cycle.center.map(|h| h.index()),
+                            "has_target": cycle.has_target,
+                            "note": "the selected unit aims at the next enemy in its targeting order",
+                        });
+                        record(c, req, action, &body, &stop);
+                        Ok(stop)
+                    }
+                    Err(rejection) => Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        tactical_rejection(rejection),
+                    )),
+                }
+            }
+            ActionKind::TacticalDelegate => {
+                // Otto-Play: the Defence Minister takes the active side.
+                match c.state.auto_play_army_battle_side() {
+                    Ok(progress) => {
+                        let ended = progress.stop.is_some();
+                        let stop = match progress.stop {
+                            Some(s) => s,
+                            None => stop_from_name(c.last_stop.as_deref()),
+                        };
+                        let note = if ended {
+                            "the minister finished the battle"
+                        } else {
+                            "the minister is playing your side; the battle continues"
+                        };
+                        let body = json!({
+                            "note": note,
+                            "events": progress.events.iter().map(battle_event_value).collect::<Vec<_>>(),
+                        });
+                        record(c, req, action, &body, &stop);
+                        Ok(stop)
+                    }
+                    Err(rejection) => Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        tactical_rejection(rejection),
+                    )),
+                }
+            }
+            ActionKind::TacticalRetreat => {
+                match c.state.retreat_from_army_battle() {
+                    Ok(progress) => {
+                        let stop = match progress.stop {
+                            Some(s) => s,
+                            None => stop_from_name(c.last_stop.as_deref()),
+                        };
+                        let body = json!({
+                            "note": "all your forces withdraw from the field",
+                            "events": progress.events.iter().map(battle_event_value).collect::<Vec<_>>(),
+                        });
+                        record(c, req, action, &body, &stop);
+                        Ok(stop)
+                    }
+                    Err(rejection) => Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        tactical_rejection(rejection),
+                    )),
+                }
+            }
         ActionKind::AutoResolveLandBattle => {
             let stop = c.state.auto_resolve_land_battle();
             let body = json!({"mode": "defence_minister"});
@@ -2858,6 +3385,54 @@ fn record(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value,
         c.events.pop_front();
     }
 }
+fn record_terminal_end(c: &mut Core, stop: &TurnStop) {
+    if c.end.is_some() {
+        return;
+    }
+    let phase = c.state.turn().phase().retail() as i64;
+    let (outcome, reason) = match stop {
+        TurnStop::Victory => {
+            if phase == PhaseCode::TOP_TEN_SCORES.retail() as i64 {
+                ("victory", "council")
+            } else {
+                ("victory", "elimination")
+            }
+        }
+        TurnStop::PlayerEliminated => {
+            if phase == PhaseCode::OPENING_CINEMATIC.retail() as i64 {
+                ("defeat", "council")
+            } else {
+                ("defeat", "elimination")
+            }
+        }
+        TurnStop::GreatPowerLoss => ("defeat", "pressure"),
+        _ => return,
+    };
+    let snap = serde_json::to_value(&c.state).unwrap_or(Value::Null);
+    // The game score, computed from the final state NOW: the original's
+    // score table is generated from the state at game end, and after the
+    // terminal chain's reinitialize the state is gone. The core's
+    // `generate_game_score` indexes the major map unguarded and panics
+    // when the eliminated nation is the player's (the elim-defeat path);
+    // in that case the report carries the final-state snapshot without a
+    // score table (the per-nation figures are in the snapshot).
+    let score = if observation::all_majors_present(&c.state) {
+        let gs = c.state.generate_game_score(c.human);
+        json!({
+            "labor": gs.labor, "transport": gs.transport, "industry": gs.industry,
+            "provinces": gs.provinces, "military": gs.military, "navy": gs.navy,
+            "diplomacy": gs.diplomacy, "merchant_marine": gs.merchant_marine,
+            "year": gs.year, "subtotal": gs.subtotal,
+            "difficulty_percent": gs.difficulty_percent, "total": gs.total,
+        })
+    } else {
+        json!({
+            "unavailable": "the core's score table panics when the eliminated nation is the player (unguarded major indexing; recorded core finding); the final-state snapshot carries the per-nation figures"
+        })
+    };
+    c.end = Some((outcome.to_owned(), reason.to_owned(), phase, snap, score));
+}
+
 
 /// The serialized turn's difficulty. The core serializes it as a
 /// snake_case STRING (#[serde(rename_all = "snake_case")] on
@@ -2904,9 +3479,18 @@ fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
         ActionKind::CloseTurnDealBook => last_stop == Some("deal_book"),
         ActionKind::AcknowledgeTechnologyReport => last_stop == Some("technology_advance"),
         ActionKind::CloseOpeningCinematic => {
-            // The core's close handles both the opening and decade
-            // cinematics (the decade one resumes into the council).
-            matches!(last_stop, Some("opening_cinematic") | Some("decade_cinematic"))
+            // The core's close handles the opening and decade cinematics
+            // (the decade one resumes into the council) AND the terminal
+            // campaign endings: the victory movie (council win at
+            // TOP_TEN_SCORES, elimination win), the defeat movie (council
+            // loss, elimination), and the pressure loss (GreatPowerLoss ->
+            // SessionEnded). P5: before this, the terminal stops had no
+            // legal close action and a finished campaign was uncloseable.
+            matches!(
+                last_stop,
+                Some("opening_cinematic") | Some("decade_cinematic") | Some("victory")
+                    | Some("player_eliminated") | Some("great_power_loss")
+            )
         }
         ActionKind::CloseCouncilOfGovernors => last_stop == Some("council_of_governors"),
         ActionKind::CloseGameScore => last_stop == Some("game_score"),
@@ -2916,6 +3500,12 @@ fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
         ActionKind::AutoResolveLandBattle | ActionKind::ResolveLandBattle => {
             last_stop == Some("land_battle")
         }
+        ActionKind::PlayTacticalBattle
+        | ActionKind::TacticalAction { .. }
+        | ActionKind::TacticalEndMove
+        | ActionKind::TacticalCycleTarget
+        | ActionKind::TacticalDelegate
+        | ActionKind::TacticalRetreat => last_stop == Some("land_battle"),
         ActionKind::AutoResolveNavalBattle | ActionKind::ResolveNavalBattle => {
             last_stop == Some("naval_battle")
         }
@@ -2923,13 +3513,25 @@ fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
     }
 }
 
+
 fn permitted_phases(action: &ActionKind) -> &'static [i64] {
     const CAPITAL_SELECTION: &[i64] = &[PhaseCode::CAPITAL_SELECTION.retail() as i64];
     const TOWN_NAMING: &[i64] = &[
         PhaseCode::CAPITAL_SELECTION.retail() as i64,
         PhaseCode::CIVILIANS.retail() as i64,
     ];
-    const OPENING_CINEMATIC: &[i64] = &[PhaseCode::OPENING_CINEMATIC.retail() as i64];
+    const OPENING_CINEMATIC: &[i64] = &[
+        PhaseCode::OPENING_CINEMATIC.retail() as i64,
+        // P5: the terminal endings park at these phases when they stop the
+        // turn (measured in the core's turn machine): elimination win/loss
+        // stop at ELIMINATION (0x19), the council win/lose stops at
+        // TOP_TEN_SCORES (0x16) / OPENING_CINEMATIC (0x17), the pressure
+        // loss at DEAL_BOOK (0x0c, set by case 0x0b). close_opening_cinematic
+        // asserts on the continuation, not the phase, so these are safe.
+        PhaseCode::ELIMINATION.retail() as i64,
+        PhaseCode::TOP_TEN_SCORES.retail() as i64,
+        PhaseCode::DEAL_BOOK.retail() as i64,
+    ];
     const NEWSPAPER: &[i64] = &[PhaseCode::NEWSPAPER.retail() as i64];
     const STRATEGIC_MAP: &[i64] = &[PhaseCode::STRATEGIC_MAP.retail() as i64];
     const DIPLOMACY_AND_OFFER: &[i64] = &[
@@ -3010,7 +3612,13 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::AutoResolveLandBattle
         | ActionKind::AutoResolveNavalBattle
         | ActionKind::ResolveLandBattle
-        | ActionKind::ResolveNavalBattle => BATTLE,
+        | ActionKind::ResolveNavalBattle
+        | ActionKind::PlayTacticalBattle
+        | ActionKind::TacticalAction { .. }
+        | ActionKind::TacticalEndMove
+        | ActionKind::TacticalCycleTarget
+        | ActionKind::TacticalDelegate
+        | ActionKind::TacticalRetreat => BATTLE,
         ActionKind::ClosePostCombatReports => POST_COMBAT,
         ActionKind::AcknowledgeGreatPowerLoss => GREAT_POWER,
         ActionKind::CloseCouncilOfGovernors
@@ -3037,6 +3645,7 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::Advance => ADVANCEABLE,
     }
 }
+
 
 /// A nation id in player words (great powers by their classic names, minor
 /// states by their display name when the core has one).

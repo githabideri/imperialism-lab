@@ -405,6 +405,30 @@ async fn battle(
     Ok(Json(session.battle()))
 }
 
+/// `GET /v1/games/local/tactical` — the live tactical battlefield (P5):
+/// both sides, the units, the grid, the selected unit and its reachable
+/// hexes, and the core's own hover classification per hex (the pips).
+async fn tactical(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.tactical()))
+}
+
+/// `GET /v1/games/local/end-report` — the readable end-of-campaign report
+/// (P5): which ending and why, the final state of every living great
+/// power, the council ballot, the game score. The `synthetic` flag marks
+/// injected end-state fixtures (clearly separate from legitimate play).
+async fn end_report(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    let synthetic = std::env::var("IMPERIALISM_SYNTHETIC_END").is_ok_and(|v| v == "1");
+    Ok(Json(session.end_report(synthetic)))
+}
+
 /// `GET /v1/games/local/towns` — all town markers.
 async fn towns(
     State(session): State<GameSession>,
@@ -628,6 +652,8 @@ async fn main() {
         .route("/v1/games/local/armies", get(armies))
         .route("/v1/games/local/navy", get(navy))
         .route("/v1/games/local/battle", get(battle))
+        .route("/v1/games/local/tactical", get(tactical))
+        .route("/v1/games/local/end-report", get(end_report))
         .route("/v1/games/local/towns", get(towns))
         .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))

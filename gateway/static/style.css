@@ -184,3 +184,40 @@ button.actionbtn.small:disabled { opacity: .55; }
 @media (min-width: 1024px) {
   .dip-actions button, .dip-sub button { font-size: 12px; padding: 4px 9px; }
 }
+
+/* P5: the tactical battlefield. The canvas is a fixed logical size
+   (29x15 hex grid at 20x17px) scaled to the panel width; on phones it
+   is the full panel width, on desktops the panel column width. The
+   hex pips are the core's own hover classification, so the colour
+   legend lives in the tooltip row, not here. */
+#tacticalbox { width: 100%; }
+.tactical-head { font-size: 14px; margin: 4px 0 6px; }
+.tactical-canvas { display: block; width: 100%; max-width: 596px; height: auto;
+  border: 1px solid #2a2e36; border-radius: 4px; background: #171a1f;
+  cursor: crosshair; touch-action: manipulation; image-rendering: auto; }
+.tactical-card { margin: 8px 0; padding: 8px 10px; background: #141a20;
+  border: 1px solid #2a3440; border-radius: 4px; font-size: 13.5px; }
+.tactical-events { font-size: 12px; line-height: 1.5; margin: 6px 0; }
+.tact-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.tact-tools button { min-height: 36px; }
+button.micro { font-size: 12px; padding: 3px 8px; background: #243; color: #dfe;
+  border: 1px solid #355; border-radius: 4px; cursor: pointer; min-height: 32px; }
+button.micro:active { background: #2a4438; }
+button.micro.danger { background: #3a2424; border-color: #5a3535; color: #fc9; }
+button.micro.danger:active { background: #4a2e2e; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+select.micro { font-size: 12px; padding: 3px 4px; background: #0f1114;
+  border: 1px solid #2a2e36; color: #e8e6e0; border-radius: 4px; }
+@media (pointer: coarse) { button.micro, select.micro { min-height: 38px; font-size: 14px; } }
+
+/* P5: the end-of-campaign report. tone-good = victory (green),
+   tone-bad = defeat (red); the synthetic badge is a loud label so an
+   injected fixture can never be mistaken for legitimate play. */
+.endreport { margin: 8px 0; padding: 10px 12px; border-radius: 4px;
+  background: #141a20; border: 1px solid #2a3440; font-size: 13.5px; }
+.endreport.tone-good { border-color: #2f6a4a; background: #12211a; }
+.endreport.tone-bad { border-color: #6a2f2f; background: #211212; }
+.endreport table.endtable { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.endreport table.endtable th, .endreport table.endtable td { padding: 2px 8px 2px 0; text-align: left; }
+.endreport table.endtable tr.me { color: #cfe; font-weight: 600; }
+.endreport .badge { margin-left: 8px; }

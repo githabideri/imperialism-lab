@@ -5,7 +5,7 @@
 //! gateway reads the state through `serde_json::to_value`. That keeps a
 //! single representation (the upstream struct) with no mirrored database.
 
-use imperialism_core::{GameState, MajorNationId};
+use imperialism_core::{GameState, MajorNationId, TileId};
 use serde_json::{Value, json};
 
 /// The raw retail phase code of the state (from the serialized `turn`).
@@ -132,11 +132,24 @@ fn stop_actions(state: &GameState, last_stop: Option<&str>) -> Vec<Value> {    l
     out
 }
 
+/// Post-elimination read guard. `Nations::major` indexes the major map
+/// (panicking on an absent key), and some core read methods iterate
+/// `MajorNationId::all()` without a presence check (the one in this
+/// read path is `pending_town_naming` — core `civilian_work.rs`, pin
+/// a46830297). Once a major has been eliminated (all regions
+/// removed), the campaign is over; the gateway simply does not read
+/// the all-majors iterations then. Recorded as a core finding
+/// (the turn machinery itself contains the same pattern — advancing
+/// past the last elimination is not a supported operation).
+pub fn all_majors_present(state: &GameState) -> bool {
+    MajorNationId::all().all(|m| state.nations().major_is_present(m))
+}
+
 /// Typed, phase-specific legal actions with argument schemas — the discovery
 /// surface for agents (names + arg domains, not a raw method list).
-fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>) -> Value {
+fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>, naming: bool) -> Value {
     let mut actions: Vec<Value> = Vec::new();
-    if state.pending_town_naming().is_some() {
+    if naming {
         // The turn driver checks this before anything else: naming shadows
         // every other action until it is answered.
         return json!([{
@@ -293,8 +306,8 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>) -> Valu
 
 /// Pending-decision readout for the current stop (the caller sees the offer
 /// and chooses — the gateway never blind-auto-accepts).
-fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, human: MajorNationId, v: &Value) -> Value {
-    if let Some((nation, tile)) = state.pending_town_naming() {
+fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, human: MajorNationId, v: &Value, naming: Option<(MajorNationId, TileId)>) -> Value {
+    if let Some((nation, tile)) = naming {
         return json!({"kind": "town_naming", "nation": nation.get(), "tile": tile.get()});
     }
     if phase == 13 || phase == 6 || last_stop == Some("diplomacy_offer") || last_stop == Some("diplomacy_war_join") {
@@ -392,6 +405,9 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, huma
                 "attacker_units": a_units,
                 "defender_units": d_units,
                 "resolve_action": "resolve_land_battle",
+                "play_action": "play_tactical_battle",
+                "play_label": "Play the tactical battle yourself",
+                "play_note": "The manual battlefield: deployment, initiative, opportunity fire, rally, engineer tunneling and dynamite, retreat. The Defence Minister can take over your side at any point (Otto-Play).",
             });
         }
     }
@@ -409,6 +425,37 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, huma
                 "resolve_action": "resolve_naval_battle",
             });
         }
+    }
+    if last_stop == Some("victory") {
+        // P5: the two victory paths, disambiguated by the stop's phase
+        // (measured in the core's turn machine): elimination win parks at
+        // ELIMINATION (0x19), the council win at TOP_TEN_SCORES (0x16).
+        let reason = if phase == i64::from(imperialism_core::PhaseCode::TOP_TEN_SCORES.retail()) {
+            "council"
+        } else {
+            "elimination"
+        };
+        return json!({"kind": "victory", "reason": reason});
+    }
+    if last_stop == Some("player_eliminated") {
+        // P5: elimination (your nation became a protectorate; the stop
+        // parks at ELIMINATION) versus the council loss (a third power won
+        // the two-thirds vote; the defeat movie parks at OPENING_CINEMATIC).
+        let reason = if phase == i64::from(imperialism_core::PhaseCode::OPENING_CINEMATIC.retail()) {
+            "council"
+        } else {
+            "elimination"
+        };
+        return json!({"kind": "player_eliminated", "reason": reason});
+    }
+    if last_stop == Some("great_power_loss") {
+        // The pressure defeat: only the human nation's pressure can raise
+        // the hard alert, so this stop is always YOUR loss (the core's
+        // SorryYouLose path — it reinitializes, it does not continue).
+        return json!({"kind": "great_power_loss", "reason": "pressure"});
+    }
+    if last_stop == Some("session_ended") {
+        return json!({"kind": "session_ended"});
     }
     Value::Null
 }
@@ -477,11 +524,6 @@ pub fn player_task(
                 "The council of governors is in session",
                 "Your government reports on the state of the nation. Review it, then continue.",
             ),
-            Some("great_power_loss") => (
-                "great_power_loss",
-                "A great power has fallen",
-                "One of the great powers has been eliminated from the campaign. Take it in, then continue.",
-            ),
             Some("post_combat_reports") => (
                 "post_combat_reports",
                 "Review the battle reports",
@@ -490,22 +532,42 @@ pub fn player_task(
             Some("land_battle") => (
                 "land_battle",
                 "A land battle is paused for you",
-                "Your armies clash at a province. The named mode here is tactical combat delegated to the Defence Minister: the game hands the field to its own minister, who plays both sides (the original's tactical-battle preference in headless form). It is not a hidden auto-advance: you choose to resolve it with the explicit resolve choice, and nothing resolves without it. Full manual battlefield control (placing each unit) is a later lane.",
+                "Your armies clash at a province. Two explicit choices, both named: resolve it by the original's tactical-delegated mode (the Defence Minister plays the field — the original's Auto), or play the tactical battlefield yourself (deployment, initiative, opportunity fire, rally, engineer work, retreat). Nothing auto-advances.",
             ),
             Some("naval_battle") => (
                 "naval_battle",
                 "A naval battle is paused for you",
                 "Your fleets clash. The named mode here is strategic naval resolution: a tier-based attrition of the two task forces, which is how the live turn resolves sea encounters (there is no tactical naval view in this build). It is not a hidden auto-advance: you choose to resolve it with the explicit resolve choice, and nothing resolves without it.",
             ),
+            Some("victory") => (
+                "victory",
+                "Victory — the campaign is over",
+                "The campaign has ended in your victory. The end report below says why (elimination or the council's two-thirds vote), what the final state of the powers was, and your game score. You may review it, then start a new campaign.",
+            ),
+            Some("player_eliminated") => (
+                "player_eliminated",
+                "Your nation has fallen — the campaign is over",
+                "The campaign has ended in your defeat. The end report below says why (elimination, the council's vote against you, or treasury pressure), what the final state of the powers was, and your final score. You may review it, then start a new campaign.",
+            ),
+            Some("great_power_loss") => (
+                "great_power_loss",
+                "Your treasury has collapsed — the campaign is over",
+                "Sustained deficit raised your great-power pressure past the point of recovery; the original ends the game here (its SorryYouLose path — the session is over, nothing continues behind this). The end report below shows the final state and your score. You may review it, then start a new campaign.",
+            ),
+            Some("session_ended") => (
+                "session_ended",
+                "The campaign has ended",
+                "The game has returned to its main menu (the original's reinitialize after an ending). Review the final report, then start a new campaign if you wish.",
+            ),
             Some("game_score") => (
                 "game_score",
-                "The campaign is ending",
-                "Review the final results.",
+                "The campaign's final score",
+                "Your victory ends with the game score — the original's twelve-row results table for your nation, with the difficulty multiplier. Review it, then the final scores.",
             ),
             Some("high_scores") => (
                 "high_scores",
                 "The final scores",
-                "Review the results, then continue.",
+                "The score table is shown. Close it to finish the session, or start a new campaign.",
             ),
             Some("player_orders") | _ => {
                 if phase == 2 {
@@ -557,6 +619,16 @@ pub fn build_observation(
     let turn = v.get("turn").cloned().unwrap_or(Value::Null);
     let active = turn["active_nation"].as_i64().unwrap_or(-1);
     let has_continuation = v.get("continuation").map(|c| !c.is_null()).unwrap_or(false);
+    // Post-elimination guard (see all_majors_present): once any major
+    // is off the map, the core's all-majors read paths (town naming,
+    // city orders for the human) index removed slots and panic. The
+    // campaign is over at that point; the report reads the snapshot.
+    let all_present = all_majors_present(state);
+    let naming = if all_present {
+        state.pending_town_naming()
+    } else {
+        None
+    };
     // Display calendar (upstream game_shell.rs / newspaper.rs, pin
     // a46830297): year = 1815 + economic_turn/4, season = retail string
     // group 10000 indexed by turn%4. `diplomacy_year_term_raw` is an
@@ -589,11 +661,15 @@ pub fn build_observation(
             "difficulty": turn["difficulty"],
             "scenario_map": turn["scenario_map"],
         },
-        "player_task": player_task(phase, last_stop, state.pending_town_naming().is_some(), revision),
-        "pending_decision": pending_decision(state, phase, last_stop, human, &v),
-        "legal_actions": legal_actions(state, phase, last_stop),
+        "player_task": player_task(phase, last_stop, naming.is_some(), revision),
+        "pending_decision": pending_decision(state, phase, last_stop, human, &v, naming),
+        "legal_actions": legal_actions(state, phase, last_stop, naming.is_some()),
         "last_stop": last_stop,
-        "city_orders": city_orders(state, human),
+        "city_orders": if all_present {
+            city_orders(state, human)
+        } else {
+            Value::Null
+        },
         "continuation_active": has_continuation,
         "revision": revision,
     })

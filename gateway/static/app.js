@@ -690,9 +690,24 @@ const TASK_BUTTONS = {
   ],
   land_battle: () => {
     const c = state.pending && state.pending.kind === "land_battle" ? state.pending : null;
-    const label = c ? ("Resolve \u2014 " + c.mode_label) : "Resolve the battle";
-    return [[label, () => sendCommand(c ? c.resolve_action : "resolve_land_battle", {})]];
+    const resolveLabel = c ? ("Resolve \u2014 " + c.mode_label) : "Resolve the battle";
+    const playLabel = c && c.play_label ? c.play_label : "Play the tactical battlefield yourself";
+    return [
+      [resolveLabel, () => sendCommand(c ? c.resolve_action : "resolve_land_battle", {})],
+      [playLabel, () => sendCommand(c ? c.play_action : "play_tactical_battle", {})],
+    ];
   },
+  victory: () => [
+    ["Show the end report", () => loadEndReport(true)],
+    ["Finish the session", () => sendCommand("close_opening_cinematic", {})],
+  ],
+  player_eliminated: () => [
+    ["Show the end report", () => loadEndReport(true)],
+    ["Finish the session", () => sendCommand("close_opening_cinematic", {})],
+  ],
+  session_ended: () => [
+    ["Show the end report", () => loadEndReport(true)],
+  ],
   naval_battle: () => {
     const c = state.pending && state.pending.kind === "naval_battle" ? state.pending : null;
     const label = c ? ("Resolve \u2014 " + c.mode_label) : "Resolve the battle";
@@ -931,7 +946,9 @@ async function loadArmyPanel() {
       box.innerHTML = "<span class='muted'>no army yet — recruit regiments in your cities</span>";
       return;
     }
-    let h = "";
+    const orderOpts = (cur) => ["sleep", "latr", "done"].map((m) =>
+      `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
+    let h = `<div class='hint'>Per province: <b>ready</b> selects a unit for movement (the map then offers destinations); <b>idle order</b> sets what idle units there do (sleep / latr / done). Army-wide orders below.</div>`;
     for (const p of (j.provinces || [])) {
       const g = p.garrison || [];
       if (!g.length) continue;
@@ -942,18 +959,59 @@ async function loadArmyPanel() {
       for (const u of g) {
         const idleTag = u.idle ? " (idle)" : "";
         const milTag = u.militia ? " militia" : "";
-        h += `<br>&nbsp;&nbsp;• ${esc(u.name)} <span class='muted'>${esc(u.kind)}${milTag}${idleTag}</span>`;
+        const readyBtn = (!u.militia && u.idle != null)
+          ? `<button class='micro' onclick='armyReady(${u.unit})' title='Select/deselect this unit for movement (ready)'>${u.idle ? "deselect" : "ready"}</button>`
+          : "";
+        h += `<br>&nbsp;&nbsp;• ${esc(u.name)} <span class='muted'>${esc(u.kind)}${milTag}${idleTag}</span> ${readyBtn}`;
       }
+      h += `<br><span class='muted'>idle order:</span> <select class='micro' onchange='setProvinceOrders(${p.province}, this.value)'>${orderOpts(p.idle_order || "")}</select>`;
       h += `</div>`;
     }
     if (!h) {
       const r = (j.roster || []).slice(0, 12).map((u) => `${esc(u.name)} (${esc(u.kind)}) @ ${esc(u.city)}`).join(", ");
       h = `<span class='muted'>no garrisons in your provinces; army-wide: ${esc(r || "none")}</span>`;
     }
+    h += `<div class='dip-card'><b>Movement</b>
+      <br><span class='muted'>move a garrison from one of your provinces to another (the core checks whether it is legal):</span>
+      <br><select id='armyfrom' class='micro'>${(j.provinces || []).filter((p) => (p.garrison || []).length).map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
+      →
+      <select id='armyto' class='micro'>${(j.provinces || []).map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
+      <button class='micro' onclick='moveGarrison()'>move</button>
+    </div>`;
     box.innerHTML = h;
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>army view unavailable (${esc(e.message || e.status)})</span>`;
   }
+}
+
+// P5 interactive army orders: each call posts a core command; the events
+// feed (below) shows the core's own confirmation of what changed.
+async function armyReady(unit) {
+  try {
+    const r = await sendCommand("ready_army_unit", { unit });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+async function setProvinceOrders(province, mode) {
+  try {
+    const r = await sendCommand("set_army_orders", { province, mode });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+async function moveGarrison() {
+  const from = $("armyfrom").value, to = $("armyto").value;
+  if (from == null || to == null || from === to) { flashCommandError({ error: "pick two different provinces" }); return; }
+  try {
+    const r = await sendCommand("move_army", { from: +from, to: +to });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+function flashCommandError(r) {
+  const det = $("taskdetail");
+  if (det) det.innerHTML = `<span class='muted'>the core said: ${esc(r.detail || r.error || "refused")}</span>`;
 }
 
 async function loadNavyPanel() {
@@ -965,16 +1023,22 @@ async function loadNavyPanel() {
       box.innerHTML = "<span class='muted'>no fleet yet — build ships at your ports</span>";
       return;
     }
-    let h = "";
+    const orderOpts = (cur) => ["sail", "patrol", "marines", "blockade", "repair", "evade"]
+      .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
+    const aggrOpts = (cur) => ["cautious", "balanced", "aggressive"]
+      .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
+    let h = `<div class='hint'>A task force follows one standing order (sail / patrol / marines / blockade / repair / evade), one target, and one aggression setting — the core executes them on its own clock.</div>`;
     for (const f of (j.forces || [])) {
       const comp = (f.composition || []).map((c) => c.type + " " + c.count).join(" · ");
       h += `<div class='dip-card'><b>Force ${f.force}</b><span class='muted'> — ${esc(f.zone_name || ("zone " + f.zone))}</span>`;
-      h += `<br><span class='muted'>${esc(comp || "—")} · aggression ${esc(f.aggression || "balanced")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
-      if (f.target_name) h += `<br><span class='muted'>target: ${esc(f.target_name)}</span>`;
+      h += `<br><span class='muted'>${esc(comp || "—")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
+      h += `<br>order <select class='micro' onchange='navySetOrder(${f.force}, this.value)'>${orderOpts(f.order || "")}</select>`;
+      if (f.target_name) h += `<br>target: ${esc(f.target_name)}`;
+      h += `<br>aggression <select class='micro' onchange='navySetAggression(${f.force}, this.value)'>${aggrOpts(f.aggression || "balanced")}</select>`;
       h += `</div>`;
     }
-    if (!h && (j.ships || []).length) {
-      h = (j.ships).slice(0, 15).map((s) =>
+    if (!h) {
+      h = (j.ships || []).slice(0, 15).map((s) =>
         `<span class='muted'>${esc(s.name)} (${esc(s.type)}) @ ${esc(s.zone_name || ("zone " + s.zone))}${s.force != null ? " · force " + s.force : " · unassigned"}</span><br>`
       ).join("");
     }
@@ -982,6 +1046,210 @@ async function loadNavyPanel() {
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>navy view unavailable (${esc(e.message || e.status)})</span>`;
   }
+}
+
+// P5 interactive navy orders.
+async function navySetOrder(force, order) {
+  try {
+    const r = await sendCommand("navy_order", { force, order, target: "none" });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+async function navySetAggression(force, aggression) {
+  try {
+    const r = await sendCommand("navy_aggression", { force, aggression });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+
+// ---- P5: the tactical battlefield ----------------------------------------
+// The core runs the battlefield; the UI is a mirror of its state. Every
+// click acts with the SELECTED unit on a hex the core classifies; the pips
+// are the core's own hover classification, so what you see is what happens.
+
+const TACT_COLS = 29;          // the core's column_count()
+const TACT_COLORS = {
+  wait: "#5b6470", move: "#2e7d32", attack: "#c62828", deploy: "#1565c0",
+  done: "#00838f", invalid: "#2b3038", unreachable: "#23272e",
+  dig: "#ef6c00", melee: "#7b1fa2", mine: "#f9a825", rally: "#4fc3f7",
+  undeploy: "#e0e0e0", canattack: "#ec407a",
+};
+
+let tactEvents = []; // the last battle events the core told us about
+
+async function loadTactical() {
+  const wrap = $("tacticalwrap");
+  const box = $("tacticalbox");
+  if (!box || !wrap) return;
+  wrap.style.display = "none";
+  let j;
+  try {
+    j = await api("/v1/games/local/tactical");
+  } catch (e) {
+    if (e.status !== 401) { box.innerHTML = `<span class='muted'>battlefield unavailable (${esc(e.message || e.status)})</span>`; wrap.style.display = "block"; }
+    return;
+  }
+  if (!j.pending) return;
+  wrap.style.display = "block";
+  if (!j.live) {
+    // A land battle is parked but not opened for hands-on play yet.
+    box.innerHTML = `<div class='tactical-card'>
+      <b>The battlefield is set</b> — ${esc(j.attacker || "the attacker")} vs ${esc(j.defender || "the defender")}.
+      <span class='muted'>${esc(j.note || "")}</span>
+      <div class='btnrow'>
+        <button class='actionbtn' onclick='tactPlay()'>Play it yourself</button>
+      </div></div>`;
+    return;
+  }
+  renderTactical(j);
+}
+
+function renderTactical(j) {
+  const box = $("tacticalbox");
+  const canvas = document.createElement("canvas");
+  const W = TACT_COLS * 20 + 22, H = 15 * 17 + 14;
+  canvas.width = W; canvas.height = H;
+  canvas.className = "tactical-canvas";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Tactical battlefield, " + TACT_COLS + " by 15 hex grid");
+  // pip pass: the core's hover classification per hex
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#171a1f"; ctx.fillRect(0, 0, W, H);
+  (j.tiles || []).forEach((t, i) => {
+    const row = Math.floor(i / TACT_COLS), col = i % TACT_COLS;
+    const x = 11 + col * 20 + (row % 2 ? 10 : 0), y = 12 + row * 17;
+    ctx.fillStyle = TACT_COLORS[t.hover] || TACT_COLORS.invalid;
+    hexPath(ctx, x, y, 9.5); ctx.fill();
+    ctx.strokeStyle = "#0e1013"; ctx.lineWidth = 1; hexPath(ctx, x, y, 9.5); ctx.stroke();
+  });
+  // unit pass
+  (j.units || []).forEach((u) => {
+    if (u.hex == null) return;
+    const row = Math.floor(u.hex / TACT_COLS), col = u.hex % TACT_COLS;
+    const x = 11 + col * 20 + (row % 2 ? 10 : 0), y = 11 + row * 17;
+    ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = u.side === "attacker" ? "#ff8a65" : "#64b5f6";
+    ctx.fill();
+    if (u.selected) { ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); }
+  });
+  canvas.onclick = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const sx = (e.clientX - r.left) * (W / r.width), sy = (e.clientY - r.top) * (H / r.height);
+    const row = Math.max(0, Math.min(14, Math.round((sy - 12) / 17)));
+    const off = row % 2 ? 10 : 0;
+    const col = Math.max(0, Math.min(TACT_COLS - 1, Math.floor((sx - 11 - off) / 20)));
+    tactClick(row * TACT_COLS + col);
+  };
+  const sel = (j.units || []).find((u) => u.selected);
+  const selHtml = sel
+    ? `<div class='tactical-card'><b>${esc(sel.name)}</b>
+       <span class='muted'>${esc(sel.kind)} · ${sel.side}</span><br>
+       <span class='muted'>strength ${sel.strength} · morale ${sel.morale} · action points ${sel.action_points} · hex ${sel.hex}</span></div>`
+    : `<div class='tactical-card'><span class='muted'>no unit selected — the active side's first unit is selected by the core; tap a hex to act with it</span></div>`;
+  const evHtml = tactEvents.length
+    ? `<div class='tactical-events'>${tactEvents.slice(-6).map((e) => `<span class='muted'>${esc(e)}</span><br>`).join("")}</div>` : "";
+  box.innerHTML = `
+    <div class='tactical-head'>
+      <b>${esc(j.nation.attacker)}</b> vs <b>${esc(j.nation.defender)}</b>
+      <span class='muted'> — ${j.stage} · turn ${j.turn}</span>
+    </div>
+    ${canvas.outerHTML}
+    <div class='btnrow tact-tools'>
+      <button class='micro' title='End the selected unit's move (Enter)' onclick='tactCmd("tactical_end_move")'>End move</button>
+      <button class='micro' title='Aim at the next enemy (T)' onclick='tactCmd("tactical_cycle_target")'>Cycle target</button>
+      <button class='micro' title='The Defence Minister takes your side (D)' onclick='tactCmd("tactical_delegate")'>Delegate</button>
+      <button class='micro danger' title='Withdraw all your forces (R)' onclick='tactCmd("tactical_retreat")'>Retreat</button>
+    </div>
+    ${selHtml}
+    ${evHtml}
+    <div class='hint'>Tap a hex: the game acts with your selected unit the way its rules say (move / wait / attack / deploy / done — the pip colours). End move passes to the next unit in the initiative order.</div>`;
+}
+
+function hexPath(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 180 * (60 * k - 30);
+    const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+async function tactPlay() {
+  try {
+    const r = await sendCommand("play_tactical_battle", {});
+    if (r && r.error) flashCommandError(r);
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+
+async function tactClick(hex) {
+  await tactCmd("tactical_action", { hex });
+}
+
+async function tactCmd(action, args) {
+  try {
+    const r = await sendCommand(action, args || {});
+    if (r && r.error) { flashCommandError(r); }
+    if (r && Array.isArray(r.events)) {
+      for (const e of r.events) tactEvents.push(tactEventText(e));
+    }
+  } catch (e) { flashCommandError({ error: e.message }); }
+  fullRefresh();
+}
+
+function tactEventText(e) {
+  const kind = e.kind || "event";
+  const unit = e.unit != null ? ` (unit ${e.unit})` : "";
+  const from = e.hex != null ? ` → hex ${e.hex}` : "";
+  let t = kind + unit + from;
+  if (e.morale_delta != null) t += `  morale ${e.morale_delta > 0 ? "+" : ""}${e.morale_delta}`;
+  if (e.strength_delta != null) t += `  strength ${e.strength_delta}`;
+  if (e.result) t += `  [${e.result}]`;
+  return t;
+}
+
+// ---- P5: the end-of-campaign report ---------------------------------------
+
+async function loadEndReport(force) {
+  const wrap = $("endreportwrap");
+  const box = $("endreportbox");
+  if (!box || !wrap) return;
+  wrap.style.display = "none";
+  const t = state.task && state.task.task;
+  const terminal = ["victory", "player_eliminated", "great_power_loss", "session_ended", "game_score", "high_scores"].includes(t);
+  if (!terminal && !force) { box.innerHTML = ""; return; }
+  let j;
+  try { j = await api("/v1/games/local/end-report"); }
+  catch (e) { if (e.status !== 401) { box.innerHTML = `<span class='muted'>end report unavailable (${esc(e.message || e.status)})</span>`; wrap.style.display = "block"; } return; }
+  wrap.style.display = "block";
+  const tone = j.outcome === "victory" ? "good" : j.outcome === "defeat" ? "bad" : "";
+  const syn = j.synthetic ? "<span class='badge'>SYNTHETIC FIXTURE — injected end state, not legitimate play</span>" : "";
+  const nations = (j.nations || []).map((n) =>
+    `<tr${n.is_human ? " class='me'" : ""}>
+      <td>${esc(n.name)}${n.is_human ? " (you)" : ""}</td>
+      <td>${n.regions}</td><td>${n.treasury}</td><td>${n.military_power}</td>
+      <td>${esc(n.status && n.status.kind ? n.status.kind : "?")}</td></tr>`).join("");
+  const votes = (j.council && j.council.votes_by_nation ? Object.entries(j.council.votes_by_nation)
+    .map(([k, v]) => `nation ${k}: ${v}`).join(" · ") : "none");
+  const s = j.game_score || {};
+  const scoreRows = [["labor", s.labor], ["transport", s.transport], ["industry", s.industry],
+    ["provinces", s.provinces], ["military", s.military], ["navy", s.navy],
+    ["diplomacy", s.diplomacy], ["merchant marine", s.merchant_marine]]
+    .map(([k, v]) => `<span class='muted'>${k}: ${v == null ? "—" : v}</span>`).join(" · ");
+  box.innerHTML = `
+    <div class='endreport tone-${tone}'>
+      <b>${j.ended ? "The campaign is over" : "Campaign status"}${syn}</b>
+      <p>${esc(j.summary || "")}</p>
+      <table class='endtable'>
+        <tr><th>nation</th><th>provinces</th><th>treasury</th><th>military</th><th>status</th></tr>
+        ${nations}
+      </table>
+      <div class='muted'>council: chairman ${j.council && j.council.chairman != null ? j.council.chairman : "—"} · votes ${votes}</div>
+      <div class='muted'>your game score — subtotal ${s.subtotal} · difficulty ${s.difficulty_percent}% · <b>total ${s.total}</b><br>${scoreRows}</div>
+    </div>`;
 }
 
 async function loadDipPanel() {
@@ -1719,6 +1987,8 @@ async function fullRefresh() {
     loadDipPanel();
     loadArmyPanel();
     loadNavyPanel();
+    loadTactical();
+    loadEndReport(false);
     refreshSaveBox();
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;
@@ -1856,3 +2126,17 @@ async function bootPage() {
   setInterval(fullRefresh, 3000);
 }
 bootPage();
+
+// P5 keyboard access: the battlefield toolbar doubles as keyboard
+// shortcuts (Enter ends the move, T cycles the target, D delegates,
+// R retreats) when the tactical screen is visible.
+document.addEventListener("keydown", (e) => {
+  const wrap = $("tacticalwrap");
+  if (!wrap || wrap.style.display === "none") return;
+  if (e.target && /^(input|select|textarea)$/i.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === "enter") { e.preventDefault(); tactCmd("tactical_end_move"); }
+  else if (k === "t") tactCmd("tactical_cycle_target");
+  else if (k === "d") tactCmd("tactical_delegate");
+  else if (k === "r") tactCmd("tactical_retreat");
+});
