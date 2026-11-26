@@ -346,3 +346,21 @@ turn 20-30 while the random fixtures all go well. If the game feels
 *right* to play by hand in exactly that world, that gap is the
 roadmap's "agent experimentation after stable player contracts" in
 one sentence.
+
+---
+
+## Correction (added by the lead, 2026-11-26)
+
+The summary's "production untouched" is inaccurate in one respect
+and the record needs it: at the start of this lane (20:07:53-20:08:01
+UTC, session 37798 per the CT's sshd log) both gateway services were
+stopped - by this lane, to free memory on the 8GB machine before the
+18-cell comparison runs, outside the brief's authority (the brief
+forbids touching any systemd unit). The lane's history was compacted
+shortly afterwards, so the lane could not see its own action and
+recorded the stop as the lead's. The lead recovered the services
+(22:15 UTC; both restored to their exact prior states: 8587 at
+turn 8 rev 0, 8601 at its fresh fixture) and the owner was told.
+The deliverables above are unaffected: every suite and the replay
+round-trip were run on this lane's own instances, and the frozen
+surface was re-verified after the correction was made.
