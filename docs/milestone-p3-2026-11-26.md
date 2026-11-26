@@ -36,8 +36,15 @@ release builds; private repo pushed.
    the seven actions, grant/subsidy prompts, player-word
    rejections, the entanglement confirm dialog), decision cards
    enriched with plain-language summaries and accept/refuse buttons.
-   Verified in the browser at 390px and 1440px (curl-checked on the
-   test instance).
+   Verified in a real browser: headless Chromium 156 on the lab box,
+   screenshots at 390px and 1440px of the deterministic fixture
+   (Prussia, turn 1, capital FrogCity) with the trade panel, the
+   diplomacy panel and the event feed rendered from live JSON; the
+   run also surfaced and fixed a render bug (action rows
+   stringified into their containers, showing
+   [object HTMLDivElement] in the trade and diplomacy panels).
+   The ?token= deep link makes the panel linkable without a manual
+   paste.
 3. **Commits in the private repo, pushed.** `gitea/imperialism-lab`
    (private), pushed from the lab.
 4. **The milestone receipt.** This file.
