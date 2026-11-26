@@ -74,7 +74,7 @@ def boot():
         "IMPERIALISM_RANDOM_CLOCK": "0",
         "IMPERIALISM_SEED": "42",
     })
-    errlog = f"/tmp/gw-{PORT}-stderr.log"
+    errlog = f"/tmp/gw-{PORT}-{os.getpid()}-stderr.log"
     errf = open(errlog, "wb")
     gw = subprocess.Popen([GW_BIN], env=env,
                           stdout=subprocess.DEVNULL, stderr=errf)
