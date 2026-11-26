@@ -3,6 +3,8 @@
 # restored-vs-uninterrupted continuation, pending-decision refusal,
 # production 403, invalid-name 422s.
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 # the test owns its fixture: never inherit the production env family
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done

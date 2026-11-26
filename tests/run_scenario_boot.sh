@@ -5,7 +5,9 @@
 # error, never with a sea-zone panic.
 # Ports: 8598 (test-only; never 8587). Two passes are NOT compared by digest:
 # the assertion is boot success per id, deterministic by construction.
-set -uo pipefail
+set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+o pipefail
 # the test owns its fixture: never inherit the production env family
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 DIR=$(cd "$(dirname "$0")/.." && pwd)

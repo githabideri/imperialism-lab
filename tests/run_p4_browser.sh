@@ -3,6 +3,8 @@
 # lane; P3 took 8624-8631, the P4 command lanes took 8632-8635). Never 8587
 # (production) or 8601 (the test service).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for p in 8636; do

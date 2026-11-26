@@ -5,6 +5,8 @@
 # chain, and the per-turn digests of both boots must be identical.
 # Declared ports: 8624, 8625 (P3 range 8624-8631).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for port in 8624 8625; do

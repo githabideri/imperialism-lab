@@ -30,6 +30,8 @@
 # through the suite's exact command sequence to the identical state
 # digest (md5 a3d6d3b2e6ecb25756dd983a115dbf7d at completion).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 # The runner owns its fixture: never inherit the caller's production
 # env family; the fixture is declared here.
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done

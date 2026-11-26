@@ -4,6 +4,8 @@
 # core matrix, NPA resolution, alliance, and player-word rejections.
 # Declared port: 8626 (P3 range 8624-8631).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for port in 8626; do

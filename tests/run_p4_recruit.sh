@@ -1,6 +1,8 @@
 #!/bin/bash
 # P4 recruit lane. Declared port: 8632 (P4 range 8632-8635).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for p in 8632; do

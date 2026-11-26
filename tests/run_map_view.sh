@@ -3,6 +3,8 @@
 # footprint vs independent neighbor math, viewer-relative visibility,
 # purity of reads, determinism across boots.
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 # the test owns its fixture: never inherit the production env family
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done

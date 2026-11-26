@@ -3,6 +3,8 @@
 # production outcomes. Two identical boots must pass and produce identical
 # outcome digests (determinism check).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 OUT_CE_A=$(mktemp /tmp/ce_a.XXXXXX) || exit 1
 OUT_CE_B=$(mktemp /tmp/ce_b.XXXXXX) || exit 1

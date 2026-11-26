@@ -2,6 +2,8 @@
 # No-naming boot regression (patch 0001): Normal and Introductory random
 # boots must run their opening turns with zero TownNaming stops/actions.
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 OUT_NZ_A=$(mktemp /tmp/nz_a.XXXXXX) || exit 1
 OUT_NZ_B=$(mktemp /tmp/nz_b.XXXXXX) || exit 1

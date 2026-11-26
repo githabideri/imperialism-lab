@@ -4,6 +4,8 @@
 # restoration, and the entanglement-confirmation plumbing.
 # Declared port: 8627 (P3 range 8624-8631).
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
 for port in 8627; do

@@ -3,6 +3,8 @@
 # produce identical outcome digests; each run asserts the depot+port
 # effects and zero TownNaming.
 set -u
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+
 cd "$(dirname "$0")/.."
 OUT_TP_A=$(mktemp /tmp/tp_a.XXXXXX) || exit 1
 OUT_TP_B=$(mktemp /tmp/tp_b.XXXXXX) || exit 1
