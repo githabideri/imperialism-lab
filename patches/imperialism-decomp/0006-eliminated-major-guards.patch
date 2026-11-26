@@ -1,0 +1,290 @@
+diff --git a/rust/crates/imperialism-core/src/city_transport_phase.rs b/rust/crates/imperialism-core/src/city_transport_phase.rs
+index 279688e51..f2ab1e103 100644
+--- a/rust/crates/imperialism-core/src/city_transport_phase.rs
++++ b/rust/crates/imperialism-core/src/city_transport_phase.rs
+@@ -44,10 +44,13 @@ impl GameState {
+     }
+ 
+     pub(crate) fn nation_eligible_for_optional_phase(&self, nation: MajorNationId) -> bool {
+-        !matches!(
+-            self.nations.major(nation).common.status(),
+-            CountryStatus::ProtectorateOf(_)
+-        )
++        // An eliminated major cannot act in the city/transport phase
++        // (patch 0006): a removed slot is ineligible, not an error.
++        self.nations.major_is_present(nation)
++            && !matches!(
++                self.nations.major(nation).common.status(),
++                CountryStatus::ProtectorateOf(_)
++            )
+     }
+ 
+     /// `TGreatPower::FillInteriorMinisterOrders` / `TAutoGreatPower` override.
+diff --git a/rust/crates/imperialism-core/src/civilian_work.rs b/rust/crates/imperialism-core/src/civilian_work.rs
+index cb4de2e4c..9d7c4a42d 100644
+--- a/rust/crates/imperialism-core/src/civilian_work.rs
++++ b/rust/crates/imperialism-core/src/civilian_work.rs
+@@ -984,10 +984,13 @@ impl GameState {
+     }
+ 
+     fn civilian_nation_is_eligible(&self, nation: MajorNationId) -> bool {
+-        !matches!(
+-            self.nations.major(nation).common.status(),
+-            CountryStatus::ProtectorateOf(_)
+-        )
++        // An eliminated major cannot act in the civilian phase
++        // (patch 0006): a removed slot is ineligible, not an error.
++        self.nations.major_is_present(nation)
++            && !matches!(
++                self.nations.major(nation).common.status(),
++                CountryStatus::ProtectorateOf(_)
++            )
+     }
+ 
+     pub(crate) fn continue_civilian_orders(&mut self, nation: MajorNationId) {
+@@ -1410,13 +1413,17 @@ impl GameState {
+     }
+ 
+     pub fn pending_town_naming(&self) -> Option<(MajorNationId, TileId)> {
+-        MajorNationId::all().find_map(|nation| {
+-            self.nations
+-                .major(nation)
+-                .towns
+-                .iter()
+-                .find_map(|(&tile, town)| town.needs_naming.then_some((nation, tile)))
+-        })
++        // An eliminated major no longer exists in the slot table;
++        // iterate only present slots (patch 0006).
++        MajorNationId::all()
++            .filter(|&nation| self.nations.major_is_present(nation))
++            .find_map(|nation| {
++                self.nations
++                    .major(nation)
++                    .towns
++                    .iter()
++                    .find_map(|(&tile, town)| town.needs_naming.then_some((nation, tile)))
++            })
+     }
+ 
+     /// Retail `TNewTownView::StuffValues` computes raw resources when the naming
+diff --git a/rust/crates/imperialism-core/src/diplomacy_phase/offers.rs b/rust/crates/imperialism-core/src/diplomacy_phase/offers.rs
+index 38e427933..2446731ce 100644
+--- a/rust/crates/imperialism-core/src/diplomacy_phase/offers.rs
++++ b/rust/crates/imperialism-core/src/diplomacy_phase/offers.rs
+@@ -149,6 +149,12 @@ impl GameState {
+         start_index: usize,
+     ) -> DiplomacyPhaseResult {
+         for nation in MajorNationId::all().skip(usize::from(start_nation)) {
++            // An eliminated major skips the reply phase (patch 0006):
++            // any pending proposals it held die with its slot.
++            if !self.nations.major_is_present(nation) {
++                self.pending.nations[nation].proposals.clear();
++                continue;
++            }
+             let first = if nation.get() == start_nation {
+                 start_index
+             } else {
+diff --git a/rust/crates/imperialism-core/src/game_score.rs b/rust/crates/imperialism-core/src/game_score.rs
+index 5bc986e74..98bed0719 100644
+--- a/rust/crates/imperialism-core/src/game_score.rs
++++ b/rust/crates/imperialism-core/src/game_score.rs
+@@ -43,7 +43,26 @@ impl GameScore {
+ impl GameState {
+     /// `TGreatPower::GenerateGameScore`. Row 11 is `subtotal * difficulty percent / 10`.
+     pub fn generate_game_score(&self, nation: MajorNationId) -> GameScore {
+-        let major = &self.nations.majors[&nation];
++        // An eliminated major carries no city or economy state (patch
++        // 0006): the score of a removed slot is the zero row, with the
++        // difficulty percent still reflecting the live turn, so a
++        // caller can tell the slot away.
++        let Some(major) = self.nations.majors.get(&nation) else {
++            return GameScore {
++                labor: 0,
++                transport: 0,
++                industry: 0,
++                provinces: 0,
++                military: 0,
++                navy: 0,
++                diplomacy: 0,
++                merchant_marine: 0,
++                year: 0,
++                subtotal: 0,
++                difficulty_percent: DIFFICULTY_PERCENT[self.turn.difficulty],
++                total: 0,
++            };
++        };
+         let labor = i32::from(major.city.population.baseline_labor.strength());
+         let transport = i32::from(major.economy.capacities.transport);
+         let industry = [
+diff --git a/rust/crates/imperialism-core/src/news.rs b/rust/crates/imperialism-core/src/news.rs
+index 7406a8baa..e11170a9b 100644
+--- a/rust/crates/imperialism-core/src/news.rs
++++ b/rust/crates/imperialism-core/src/news.rs
+@@ -369,6 +369,10 @@ impl GameState {
+         self.news.pages = MajorNationTable::default();
+         let active = MajorNationId::from_nation(self.turn.active_nation);
+         for nation in MajorNationId::all() {
++            // An eliminated major gets no newspaper page (patch 0006).
++            if !self.nations.major_is_present(nation) {
++                continue;
++            }
+             let eligible = self.nations.major(nation).economy.diplomacy_eligible;
+             if eligible || active == Some(nation) {
+                 let page = self.create_newspaper(nation);
+diff --git a/rust/crates/imperialism-core/src/technology.rs b/rust/crates/imperialism-core/src/technology.rs
+index 93a60af46..2398fb325 100644
+--- a/rust/crates/imperialism-core/src/technology.rs
++++ b/rust/crates/imperialism-core/src/technology.rs
+@@ -618,10 +618,13 @@ impl GameState {
+     }
+ 
+     fn nation_slot_eligible_for_event_processing(&self, nation: MajorNationId) -> bool {
+-        !matches!(
+-            self.nations.major(nation).common.status(),
+-            CountryStatus::ProtectorateOf(_)
+-        )
++        // An eliminated major cannot process technology events
++        // (patch 0006): a removed slot is ineligible, not an error.
++        self.nations.major_is_present(nation)
++            && !matches!(
++                self.nations.major(nation).common.status(),
++                CountryStatus::ProtectorateOf(_)
++            )
+     }
+ 
+     fn apply_ability_unlock(&mut self, tech_id: Technology, nation: MajorNationId) {
+diff --git a/rust/crates/imperialism-core/src/territory.rs b/rust/crates/imperialism-core/src/territory.rs
+index 569dcc792..df23142de 100644
+--- a/rust/crates/imperialism-core/src/territory.rs
++++ b/rust/crates/imperialism-core/src/territory.rs
+@@ -489,10 +489,11 @@ impl GameState {
+         nation_b: NationId,
+     ) -> bool {
+         let mut region_class_seen = [false; REGION_CLASS_COUNT];
+-        let nation_a_common = self
+-            .nations
+-            .common(nation_a)
+-            .expect("territory comparison requires nation A to be present");
++        // A nation whose slot is gone holds no territory (patch 0006):
++        // the comparison is false, not an error.
++        let Some(nation_a_common) = self.nations.common(nation_a) else {
++            return false;
++        };
+         self.mark_owned_region_classes(nation_a_common.owned_regions(), &mut region_class_seen);
+         for minor in MinorNationId::all() {
+             if let Some(common) = self.nations.common(minor.nation())
+@@ -502,10 +503,9 @@ impl GameState {
+             }
+         }
+ 
+-        let nation_b_common = self
+-            .nations
+-            .common(nation_b)
+-            .expect("territory comparison requires nation B to be present");
++        let Some(nation_b_common) = self.nations.common(nation_b) else {
++            return false;
++        };
+         if self.any_owned_region_class_seen(nation_b_common.owned_regions(), &region_class_seen) {
+             return true;
+         }
+@@ -525,10 +525,9 @@ impl GameState {
+     /// The check is deliberately directional and compares the adjacent province's
+     /// direct owner without folding colonies or protectorates into their masters.
+     pub fn are_nations_border_linked(&self, nation_a: NationId, nation_b: NationId) -> bool {
+-        let nation_a_common = self
+-            .nations
+-            .common(nation_a)
+-            .expect("border comparison requires nation A to be present");
++        let Some(nation_a_common) = self.nations.common(nation_a) else {
++            return false;
++        };
+         nation_a_common.owned_regions().iter().any(|&province| {
+             self.map.provinces[province]
+                 .adjacency()
+diff --git a/rust/crates/imperialism-core/src/trade.rs b/rust/crates/imperialism-core/src/trade.rs
+index d47fe2ee0..daa43dd57 100644
+--- a/rust/crates/imperialism-core/src/trade.rs
++++ b/rust/crates/imperialism-core/src/trade.rs
+@@ -489,6 +489,11 @@ impl GameState {
+         resource: ResourceKind,
+         amount: i32,
+     ) {
++        // An eliminated major cannot receive aid allocations; its slot
++        // (and treasury) is gone (patch 0006).
++        if !self.nations.major_is_present(nation) {
++            return;
++        }
+         let MajorNation {
+             common,
+             economy: major,
+@@ -534,6 +539,11 @@ impl GameState {
+     /// Clears current diplomacy policies and one-time grants, then posts each
+     /// recurring grant through the ordinary treasury path.
+     pub fn reset_diplomacy_commitments(&mut self, nation: MajorNationId) {
++        // An eliminated major holds no commitments (patch 0006): its
++        // slot is gone from the map, so there is nothing to reset.
++        if self.nations.majors.get(&nation).is_none() {
++            return;
++        }
+         for target in NationId::all() {
+             let recurring_grant = {
+                 let major = &mut self.nations.majors[&nation].economy;
+diff --git a/rust/crates/imperialism-core/src/trade_phase/deals.rs b/rust/crates/imperialism-core/src/trade_phase/deals.rs
+index ac3ef0ab6..52a9bce9d 100644
+--- a/rust/crates/imperialism-core/src/trade_phase/deals.rs
++++ b/rust/crates/imperialism-core/src/trade_phase/deals.rs
+@@ -359,6 +359,10 @@ impl GameState {
+ 
+     pub(super) fn end_trade_offers(&mut self) {
+         for nation in MajorNationId::all() {
++            // An eliminated major has no offers to clear (patch 0006).
++            if !self.nations.major_is_present(nation) {
++                continue;
++            }
+             self.clear_trade_offers(nation);
+         }
+         for commodity in all_trade_commodities() {
+diff --git a/rust/crates/imperialism-core/src/trade_phase/mod.rs b/rust/crates/imperialism-core/src/trade_phase/mod.rs
+index aede24d4d..11d1af1bc 100644
+--- a/rust/crates/imperialism-core/src/trade_phase/mod.rs
++++ b/rust/crates/imperialism-core/src/trade_phase/mod.rs
+@@ -265,6 +265,10 @@ impl GameState {
+ 
+     fn initialize_deal_books(&mut self) {
+         for nation in MajorNationId::all().rev() {
++            // An eliminated major has no deal book to reset (patch 0006).
++            if !self.nations.major_is_present(nation) {
++                continue;
++            }
+             self.nations.majors[&nation].economy.deal_book = TradeCommodityTable::default();
+         }
+     }
+@@ -282,7 +286,10 @@ impl GameState {
+     }
+ 
+     fn is_human(&self, nation: MajorNationId) -> bool {
+-        self.nations.majors[&nation].economy.diplomacy_eligible
++        // An eliminated major is not the human (patch 0006).
++        self.nations
++            .major_is_present(nation)
++            && self.nations.majors[&nation].economy.diplomacy_eligible
+     }
+ 
+     fn city_stock(&self, nation: MajorNationId, resource: ResourceKind) -> i16 {
+@@ -315,10 +322,12 @@ impl GameState {
+     }
+ 
+     fn major_is_trade_eligible(&self, nation: MajorNationId) -> bool {
+-        !matches!(
+-            self.nations.majors[&nation].common.status(),
+-            CountryStatus::ColonyOf(_)
+-        )
++        // An eliminated major cannot trade (patch 0006).
++        self.nations.major_is_present(nation)
++            && !matches!(
++                self.nations.majors[&nation].common.status(),
++                CountryStatus::ColonyOf(_)
++            )
+     }
+ 
+     fn nation_present(&self, nation: NationId) -> bool {

@@ -2,8 +2,8 @@
 # Apply the lab's fidelity patches to a pristine checkout of the pinned
 # upstream (0001 depot/port naming, 0002 capital placement, 0003 scenario
 # sea-zone densification, 0004 region-marker checkpoint accessors, 0005
-# interior-planning checkpoint accessors; they touch disjoint files and
-# are applied in number order).
+# interior-planning checkpoint accessors, 0006 eliminated-major guards; they
+# touch disjoint files and are applied in number order).
 # Usage: apply.sh [checkout-dir] (default: /srv/imperialism-lab/upstream)
 set -euo pipefail
 CHECKOUT="${1:-/srv/imperialism-lab/upstream}"
@@ -18,8 +18,8 @@ if [ -n "$(git -C "$CHECKOUT" status --porcelain 2>/dev/null | grep -v '^??' || 
   echo "refusing: upstream checkout has uncommitted modifications (stash or review first)" >&2
   exit 1
 fi
-for p in 0001-depot-port-naming-fidelity 0002-capital-placement-fidelity 0003-scenario-sea-zone-densify 0004-region-marker-checkpoint 0005-interior-planning-checkpoint; do
+for p in 0001-depot-port-naming-fidelity 0002-capital-placement-fidelity 0003-scenario-sea-zone-densify 0004-region-marker-checkpoint 0005-interior-planning-checkpoint 0006-eliminated-major-guards; do
   git -C "$CHECKOUT" apply --check "$HERE/$p.patch"
   git -C "$CHECKOUT" apply "$HERE/$p.patch"
 done
-echo "applied 0001+0002+0003+0004+0005 to $CHECKOUT (pin $PIN)"
+echo "applied 0001+0002+0003+0004+0005+0006 to $CHECKOUT (pin $PIN)"

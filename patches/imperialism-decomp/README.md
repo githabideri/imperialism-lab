@@ -251,8 +251,138 @@ pass" and assumed harmless; the rebuild is not idempotent, which is
 what this patch corrects. With the fields carried, the suite is
 A==B==C with zero field diffs again (verified on this patch).
 
+## 0006-eliminated-major-guards
+
+Files (16 edits, 10 files): `civilian_work.rs`
+(`pending_town_naming`, `civilian_nation_is_eligible`),
+`city_transport_phase.rs` (`nation_eligible_for_optional_phase`),
+`technology.rs` (`nation_slot_eligible_for_event_processing`),
+`trade_phase/mod.rs` (`is_human`, `major_is_trade_eligible`,
+`initialize_deal_books`), `trade_phase/deals.rs`
+(`end_trade_offers`), `news.rs` (`construct_newspaper_pages`),
+`trade.rs` (`add_aid_allocation`,
+`reset_diplomacy_commitments`),
+`diplomacy_phase/offers.rs`
+(`reply_to_diplomacy_offers_from`), `territory.rs`
+(`do_nation_territories_share_region_class`,
+`are_nations_border_linked`), `game_score.rs`
+(`generate_game_score`).
+
+**What it changes.** A great power that loses every region is
+eliminated by `do_elimination_phase` (`turn_tail.rs`):
+`remove_nation_slot` **removes its key from `Nations.majors`**
+(the reconstruction of retail's nullable live-slot table). After
+that, every index of the removed slot panics — `Nations::major()`
+is `self.majors[&nation]`, and a census of the core finds 79
+`MajorNationId::all()` iterations, 85 `.major(` calls and 526
+`majors[` index sites. The core authors had already guarded the
+sites on the elimination path itself; the unguarded remainder
+spans the per-turn phase drivers, and a campaign in which any
+major falls panics inside a few turns of ordinary play (measured:
+a legitimate 1815 campaign panics in `pending_town_naming` on the
+first `advance_turn` after a major's elimination;
+`generate_game_score` panics for a removed target). This patch
+guards, one edit per reachable-and-panicking site:
+
+- the **panic-prone eligibility/identity helpers** gain a
+  `major_is_present` precondition (a removed slot is *ineligible*,
+  not an error — retail has no notion of asking a dead slot for
+  its status): `civilian_nation_is_eligible`,
+  `nation_eligible_for_optional_phase`,
+  `nation_slot_eligible_for_event_processing`,
+  `major_is_trade_eligible`, `is_human`. Each guard makes every
+  loop caller of that helper safe in one edit.
+- **direct-index loops** get the presence check the core itself
+  uses at its own guarded sites (`if !self.nations
+  .major_is_present(nation) { continue; }`): `pending_town_naming`
+  (checked at the top of *every* `advance_turn`),
+  `initialize_deal_books`, `end_trade_offers`,
+  `construct_newspaper_pages`.
+- **`add_aid_allocation`** returns early for a removed slot (a
+  dead nation cannot receive aid; its treasury is gone with the
+  slot), which also covers stale aid links left by a minor's
+  allocation table after an elimination.
+- **`generate_game_score`** returns a zero row (difficulty percent
+  still live) for a removed slot — the only value a present-return
+  signature can give; no core code path calls it for a removed
+  nation (the lab gateway marks the score *unavailable* in that
+  case and does not read the row).
+- **`reset_diplomacy_commitments`** returns early for a removed
+  slot, and **`reply_to_diplomacy_offers_from`** (the fixed
+  `MajorNationId::all()` loop of the diplomacy reply phase) skips
+  a removed slot and drops its pending proposals. Both were added
+  in the patch's second pass after the lab's elimination lane
+  (an injected hole in the majors table, ordinary play) panicked
+  in `reset_diplomacy_commitments` at `trade.rs:544` on the first
+  turn after load — a site the first-pass census missed because it
+  indexes inside a helper whose loop caller iterates the fixed
+  slot table, not the map. The lane is the oracle for
+  the patch's scope: any further reachable-and-panicking site
+  on a normal-turn trajectory is found by running it, not by
+  re-reading the census. Third pass (the oracle's second hit):
+  **`do_nation_territories_share_region_class`** and
+  **`are_nations_border_linked`** return false when either
+  nation's slot is gone — a removed nation holds no territory,
+  so a false comparison is the only value a present-return
+  signature can give. The reachable caller is the per-turn
+  military-cleanup pressure loop (`military_cleanup.rs`), which
+  scores every fixed `MajorNationId::all()` peer of a present
+  nation without a presence filter (the other two callers, the
+  diplomacy planner and the war-beatable check, already filter
+  on the 0006-guarded `event_eligible`).
+
+**What it does not change.** No retail save field, no turn-machine
+case, no RNG draw, no arithmetic of the guarded paths for
+*present* nations (the guards are conjunctive preconditions that
+behave identically for every present slot; for a present
+independent major every changed helper returns exactly what it
+returned before). Patches 0001-0005 and everything downstream of
+the slot table are untouched.
+
+**Known/accepted (not guarded by this patch).** The remaining
+pattern sites fall in three classes, documented so a future patch
+can pick them up without re-deriving the census:
+
+1. **Already presence-safe in the core:** `turn_tail.rs` 145/172
+   (`do_great_power_pressure_phase`, `do_elimination_phase`),
+   `turn_flow.rs` 612/620, `diplomacy_phase/mod.rs` 105/266/290/
+   352/384/400, `military_phase.rs` 51, `council.rs` 79/244/289
+   (the ballot ranks fixed slot tables; eligibility via
+   `event_eligible`, which is present-safe), `pending.rs` 95,
+   `military_cleanup.rs` (all six loops gate on the
+   NationId-based `nation_is_eligible_for_optional_phase`),
+   `trade_phase/bids.rs` 363 (`nation_present`),
+   `trade_phase/deals.rs` 307 (fixed arrays only),
+   `ai_civilian.rs` 736 (fixed standings arrays),
+   `navy_orders/*` (NationId-based), `civilian_phase.rs` 291
+   (fixed arrays).
+2. **Generation / boot / one-shot paths** (all majors exist by
+   construction when they run): `create_random_game/*` (incl.
+   `seed_town_tiles`, `for_random_start`, the scenario boot
+   `apply_scenario_script`, `apply_scenario_technology`,
+   `ensure_port_zone_for_tile`), `tables.rs` 142 (constructor),
+   `city_site.rs` 691 (Introductory-difficulty opening only).
+3. **Test-only:** `keep_all_majors_alive` (`turn_tail.rs`),
+   `create_random_game/tests.rs`, `diplomacy_phase/tests.rs`.
+
+**Evidence class.** The elimination-mechanism facts are
+decomp-consistent and measured on the live reconstruction
+(elimination removes the key; the two panics above are measured,
+not inferred). The guards are the same idiom the core already
+uses at its own guarded sites; the retail original iterates a
+nullable slot table, for which "slot gone" is not an error.
+
+**Verification.** `tests/run_p5_elimination.sh` (labeled
+injection-only fixture: an AI great power eliminated, then
+ordinary play across the town-naming, trade, civilian, city and
+technology paths with no panic and deterministic digests) and the
+full 18-suite P3/P4 battery plus the six P5 suites, all green on
+the release build (digests in the session handoff and the lane
+sidecar).
+
 ## Process
 
+"""
 New divergences get the next number, a README section stating the
 evidence class, and an `apply.sh`/`verify.sh` run before the next
 build. The upstream repo stays pinned; the lab repo stays private.
