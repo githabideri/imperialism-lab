@@ -375,6 +375,36 @@ async fn roster(
     Ok(Json(session.roster()))
 }
 
+/// `GET /v1/games/local/armies` — the human nation's army roster plus the
+/// per-province garrison/composition/fort view (the P4 land surface).
+async fn armies(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.armies()))
+}
+
+/// `GET /v1/games/local/navy` — the human nation's navy roster and task
+/// force inspect reports (the P4 naval surface).
+async fn navy(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.navy()))
+}
+
+/// `GET /v1/games/local/battle` — the pending land/naval battle card with the
+/// NAMED combat mode and the explicit resolution choice (P4 P0 rule).
+async fn battle(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.battle()))
+}
+
 /// `GET /v1/games/local/towns` — all town markers.
 async fn towns(
     State(session): State<GameSession>,
@@ -595,6 +625,9 @@ async fn main() {
         .route("/v1/games/local/council", get(council))
         .route("/v1/games/local/city-economy", get(city_economy))
         .route("/v1/games/local/roster", get(roster))
+        .route("/v1/games/local/armies", get(armies))
+        .route("/v1/games/local/navy", get(navy))
+        .route("/v1/games/local/battle", get(battle))
         .route("/v1/games/local/towns", get(towns))
         .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))

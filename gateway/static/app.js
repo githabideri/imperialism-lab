@@ -688,8 +688,16 @@ const TASK_BUTTONS = {
     ["Join the war", () => sendCommand("answer_diplomacy_war_join", { accept: true })],
     ["Refuse to join", () => sendCommand("answer_diplomacy_war_join", { accept: false })],
   ],
-  land_battle: () => [["Resolve the battle (Auto)", () => sendCommand("auto_resolve_land_battle", {})]],
-  naval_battle: () => [["Resolve the battle (Auto)", () => sendCommand("auto_resolve_naval_battle", {})]],
+  land_battle: () => {
+    const c = state.pending && state.pending.kind === "land_battle" ? state.pending : null;
+    const label = c ? ("Resolve \u2014 " + c.mode_label) : "Resolve the battle";
+    return [[label, () => sendCommand(c ? c.resolve_action : "resolve_land_battle", {})]];
+  },
+  naval_battle: () => {
+    const c = state.pending && state.pending.kind === "naval_battle" ? state.pending : null;
+    const label = c ? ("Resolve \u2014 " + c.mode_label) : "Resolve the battle";
+    return [[label, () => sendCommand(c ? c.resolve_action : "resolve_naval_battle", {})]];
+  },
   town_naming: () => [
     ["Name the new town (suggested name)", () => sendCommand("name_pending_town", { use_suggestion: true })],
     ["Name the new town (custom name)", () => {
@@ -741,6 +749,20 @@ function renderTask() {
       <span class='muted'>${esc(o.source_name)} — allies: ${esc(list(o.their_allies) || "none")} · wars: ${esc(list(o.their_wars) || "none")}<br>
       ${esc(o.target_name)} — allies: ${esc(list(o.target_allies) || "none")} · wars: ${esc(list(o.target_wars) || "none")}</span><br>
       <b>Accept:</b> ${esc(o.accept)}<br><b>Refuse:</b> ${esc(o.refuse)}</div>`;
+  }
+  // P4 battle card: the named mode, who fights where, and the units at stake.
+  // The resolve button (below) is the explicit choice; nothing auto-advances.
+  if (t.task === "land_battle" && state.pending && state.pending.kind === "land_battle") {
+    const o = state.pending;
+    const units = (arr) => (arr && arr.length ? arr.map((u) => esc(u.name) + " (" + esc(u.kind) + ")").join(", ") : "none listed");
+    html += `<div class='tradecard'><b>${esc(o.mode_label)}</b><br>
+      <span class='muted'>${esc(o.attacker)} attacks ${esc(o.defender)} at ${esc(o.city)}</span><br>
+      <b>Attacker:</b> ${units(o.attacker_units)}<br><b>Defender:</b> ${units(o.defender_units)}</div>`;
+  }
+  if (t.task === "naval_battle" && state.pending && state.pending.kind === "naval_battle") {
+    const o = state.pending;
+    html += `<div class='tradecard'><b>${esc(o.mode_label)}</b><br>
+      <span class='muted'>task force ${o.attacker} meets task force ${o.defender} at sea</span></div>`;
   }
   box.innerHTML = html;
   const makers = TASK_BUTTONS[t.task];
@@ -898,6 +920,68 @@ function dipPolicyLabel(p) {
   const hit = DIP_SUBSIDY_LADDER.find(([v]) => v === p);
   if (hit) return hit[1] + " subsidy";
   return "policy " + p;
+}
+
+async function loadArmyPanel() {
+  const box = $("armypanel");
+  if (!box) return;
+  try {
+    const j = await api("/v1/games/local/armies");
+    if (!j || (!j.provinces || !j.provinces.length) && (!j.roster || !j.roster.length)) {
+      box.innerHTML = "<span class='muted'>no army yet — recruit regiments in your cities</span>";
+      return;
+    }
+    let h = "";
+    for (const p of (j.provinces || [])) {
+      const g = p.garrison || [];
+      if (!g.length) continue;
+      const comp = (p.composition || []).map((c) => c.category + " " + c.count).join(" · ");
+      const fort = p.fort_level != null ? " · fort " + p.fort_level : "";
+      h += `<div class='dip-card'><b>${esc(p.city)}</b><span class='muted'> — ${g.length} unit${g.length > 1 ? "s" : ""}${fort}</span>`;
+      h += `<br><span class='muted'>${esc(comp || "—")}</span>`;
+      for (const u of g) {
+        const idleTag = u.idle ? " (idle)" : "";
+        const milTag = u.militia ? " militia" : "";
+        h += `<br>&nbsp;&nbsp;• ${esc(u.name)} <span class='muted'>${esc(u.kind)}${milTag}${idleTag}</span>`;
+      }
+      h += `</div>`;
+    }
+    if (!h) {
+      const r = (j.roster || []).slice(0, 12).map((u) => `${esc(u.name)} (${esc(u.kind)}) @ ${esc(u.city)}`).join(", ");
+      h = `<span class='muted'>no garrisons in your provinces; army-wide: ${esc(r || "none")}</span>`;
+    }
+    box.innerHTML = h;
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>army view unavailable (${esc(e.message || e.status)})</span>`;
+  }
+}
+
+async function loadNavyPanel() {
+  const box = $("navypanel");
+  if (!box) return;
+  try {
+    const j = await api("/v1/games/local/navy");
+    if (!j || (!j.ships || !j.ships.length) && (!j.forces || !j.forces.length)) {
+      box.innerHTML = "<span class='muted'>no fleet yet — build ships at your ports</span>";
+      return;
+    }
+    let h = "";
+    for (const f of (j.forces || [])) {
+      const comp = (f.composition || []).map((c) => c.type + " " + c.count).join(" · ");
+      h += `<div class='dip-card'><b>Force ${f.force}</b><span class='muted'> — ${esc(f.zone_name || ("zone " + f.zone))}</span>`;
+      h += `<br><span class='muted'>${esc(comp || "—")} · aggression ${esc(f.aggression || "balanced")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
+      if (f.target_name) h += `<br><span class='muted'>target: ${esc(f.target_name)}</span>`;
+      h += `</div>`;
+    }
+    if (!h && (j.ships || []).length) {
+      h = (j.ships).slice(0, 15).map((s) =>
+        `<span class='muted'>${esc(s.name)} (${esc(s.type)}) @ ${esc(s.zone_name || ("zone " + s.zone))}${s.force != null ? " · force " + s.force : " · unassigned"}</span><br>`
+      ).join("");
+    }
+    box.innerHTML = h || "<span class='muted'>no fleet yet</span>";
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>navy view unavailable (${esc(e.message || e.status)})</span>`;
+  }
 }
 
 async function loadDipPanel() {
@@ -1633,6 +1717,8 @@ async function fullRefresh() {
     loadPeople();
     loadTradePanel();
     loadDipPanel();
+    loadArmyPanel();
+    loadNavyPanel();
     refreshSaveBox();
     refreshSetupBox();
     $("status").textContent = "ok · rev " + obs.revision;

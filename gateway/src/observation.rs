@@ -173,6 +173,39 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>) -> Valu
                 "args": {"turn_alerts": "bool, default false"},
                 "effect": "runs the turn until the next interactive stop",
             }));
+            // Army orders (P4): issued from the player's own provinces; they
+            // queue and execute in this turn's combat phase.
+            actions.push(json!({
+                "action": "move_army",
+                "args": {"from": "your source province (0..383)", "to": "destination province (0..383)", "hostile": "bool — false = redeploy, true = attack (declare/advance war)"},
+                "effect": "issues a land movement/attack order on the idle non-militia units at `from`; the clash and any capture resolve in this turn's combat phase",
+            }));
+            actions.push(json!({
+                "action": "set_army_orders",
+                "args": {"province": "0..383", "mode": "sleep|latr|done"},
+                "effect": "sets the standing orders of the idle units in the province (sleep = wait, latr = last-arrived-first, done = stop)",
+            }));
+            actions.push(json!({
+                "action": "ready_army_unit",
+                "args": {"unit": "military unit id (integer)"},
+                "effect": "selects/deselects a single unit for movement (militia cannot be selected)",
+            }));
+            // Naval orders (P4): queued and executed in this turn's navy-order phase.
+            actions.push(json!({
+                "action": "navy_order",
+                "args": {"force": "task force id", "order": "sail|patrol|marines|blockade|repair|evade", "target": "none|zone|province", "target_id": "integer (zone or province)"},
+                "effect": "queues a naval order for the force; it executes in this turn's navy phase (sail moves, marines land, repair restores at a port, patrol/blockade hold)",
+            }));
+            actions.push(json!({
+                "action": "navy_aggression",
+                "args": {"force": "task force id", "aggression": "cautious|balanced|aggressive"},
+                "effect": "sets the force's engagement level for encounter resolution",
+            }));
+            actions.push(json!({
+                "action": "form_navy_force",
+                "args": {"zone": "ocean zone ordinal (integer)"},
+                "effect": "organizes your unorganized warships in that zone into a task force (all selected); the player action that makes navy orders possible",
+            }));
         }
         p if p == 13 || p == 6 || p == 7 => {
             // (diplomacy/trade offers are also offered via the stop-driven
@@ -201,18 +234,31 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>) -> Valu
             actions.push(json!({"action": "close_turn_deal_book", "args": {}}));
         }
         p if p == 10 || p == 20 || p == 21 => {
-            // Battle phases: the faithful headless auto-resolvers (retail
-            // "Auto"). They only act while a battle is actually pending; a
-            // wrong guess is a clean 409 (poisoned backstop in the session).
+            // Battle phases. The NAMED modes (P4 P0): the player sees which
+            // combat mode is on offer and chooses to resolve — the gateway
+            // never auto-advances a parked battle. The `auto_resolve_*`
+            // names are kept as P3-compat aliases for the same resolvers.
+            actions.push(json!({
+                "action": "resolve_land_battle",
+                "args": {},
+                "mode": "tactical_delegated",
+                "effect": "the named mode: tactical combat delegated to the Defence Minister (the original's tactical-battle preference, headless). Resolves the parked land battle; nothing is hidden.",
+            }));
+            actions.push(json!({
+                "action": "resolve_naval_battle",
+                "args": {},
+                "mode": "strategic",
+                "effect": "the named mode: strategic naval resolution (tier attrition), how the live turn resolves sea encounters.",
+            }));
             actions.push(json!({
                 "action": "auto_resolve_land_battle",
                 "args": {},
-                "effect": "runs the tactical land battle headlessly (retail Auto); no-op if no land battle is pending",
+                "effect": "alias of resolve_land_battle (P3 compatibility)",
             }));
             actions.push(json!({
                 "action": "auto_resolve_naval_battle",
                 "args": {},
-                "effect": "resolves the naval battle with the existing combat simulation; no-op if none pending",
+                "effect": "alias of resolve_naval_battle (P3 compatibility)",
             }));
             actions.push(json!({"action": "advance", "args": {}}));
         }
@@ -304,6 +350,66 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, huma
             });
         }
     }
+    // A parked battle (P4): the NAMED mode, who/where, the stake, and the
+    // explicit resolve choice. The player decides to resolve; nothing is
+    // auto-advanced. The full per-unit cards live on /v1/games/local/battle.
+    if last_stop == Some("land_battle") {
+        if let Some(b) = state.pending_land_battle() {
+            let prov = b.province.get() as usize;
+            let city = v["map"]["provinces"]
+                .as_array()
+                .and_then(|a| a.get(prov))
+                .and_then(|p| p.get("name"))
+                .and_then(|n| n.as_str())
+                .unwrap_or("an unnamed province");
+            let id_num = |u: &imperialism_core::MilitaryUnitId| {
+                serde_json::to_value(*u).ok().and_then(|x| x.as_u64()).unwrap_or(0)
+            };
+            let a_units: Vec<Value> = b
+                .attacker_units
+                .iter()
+                .filter_map(|id| state.military_unit(*id).map(|u| (id, u)))
+                .map(|(id, u)| {
+                    json!({"id": id_num(id), "name": u.name(), "kind": u.unit_type()})
+                })
+                .collect();
+            let d_units: Vec<Value> = b
+                .defender_units
+                .iter()
+                .filter_map(|id| state.military_unit(*id).map(|u| (id, u)))
+                .map(|(id, u)| {
+                    json!({"id": id_num(id), "name": u.name(), "kind": u.unit_type()})
+                })
+                .collect();
+            return json!({
+                "kind": "land_battle",
+                "mode": "tactical_delegated",
+                "mode_label": "Tactical combat — delegated to the Defence Minister",
+                "attacker": nation_display(v, i64::from(b.attacker_nation.get())),
+                "defender": nation_display(v, i64::from(b.defender_nation.get())),
+                "province": prov,
+                "city": city,
+                "attacker_units": a_units,
+                "defender_units": d_units,
+                "resolve_action": "resolve_land_battle",
+            });
+        }
+    }
+    if last_stop == Some("naval_battle") {
+        if let Some(b) = state.pending_naval_battle() {
+            let id_num = |t: &imperialism_core::TaskForceId| {
+                serde_json::to_value(*t).ok().and_then(|x| x.as_u64()).unwrap_or(0)
+            };
+            return json!({
+                "kind": "naval_battle",
+                "mode": "strategic",
+                "mode_label": "Strategic naval resolution",
+                "attacker": id_num(&b.attacker),
+                "defender": id_num(&b.defender),
+                "resolve_action": "resolve_naval_battle",
+            });
+        }
+    }
     Value::Null
 }
 
@@ -383,13 +489,13 @@ pub fn player_task(
             ),
             Some("land_battle") => (
                 "land_battle",
-                "A land battle is ready to resolve",
-                "Your armies are engaged. Resolve the battle (this build resolves battles the way the original's Auto mode does; manual tactical control comes later).",
+                "A land battle is paused for you",
+                "Your armies clash at a province. The named mode here is tactical combat delegated to the Defence Minister: the game hands the field to its own minister, who plays both sides (the original's tactical-battle preference in headless form). It is not a hidden auto-advance: you choose to resolve it with the explicit resolve choice, and nothing resolves without it. Full manual battlefield control (placing each unit) is a later lane.",
             ),
             Some("naval_battle") => (
                 "naval_battle",
-                "A naval battle is ready to resolve",
-                "Your fleets are engaged. Resolve the battle (this build resolves battles the way the original's Auto mode does; manual tactical control comes later).",
+                "A naval battle is paused for you",
+                "Your fleets clash. The named mode here is strategic naval resolution: a tier-based attrition of the two task forces, which is how the live turn resolves sea encounters (there is no tactical naval view in this build). It is not a hidden auto-advance: you choose to resolve it with the explicit resolve choice, and nothing resolves without it.",
             ),
             Some("game_score") => (
                 "game_score",

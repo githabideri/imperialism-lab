@@ -272,8 +272,62 @@ pub enum ActionKind {
     ClosePostCombatReports,
     AcknowledgeGreatPowerLoss,
     Advance,
+    /// Legacy alias for [`Self::ResolveLandBattle`] (P3 suites and the
+    /// browser still speak the old name; both run the same named mode).
     AutoResolveLandBattle,
+    /// Legacy alias for [`Self::ResolveNavalBattle`].
     AutoResolveNavalBattle,
+    /// The P4 NAMED combat mode for land: the parked tactical battle stop
+    /// is resolved by the Defence Minister (the original's "Auto" /
+    /// Otto-Play — the reconstruction's `auto_resolve_land_battle`). This is
+    /// the *tactical-delegated* mode, distinct from strategic resolution
+    /// (manual p38); the receipt and the UI name it as such. Invoked only
+    /// as an explicit player choice at the stop — never a hidden
+    /// auto-advance.
+    ResolveLandBattle,
+    /// The P4 NAMED combat mode for naval: the live turn path resolves
+    /// navy encounters with the original's strategic tier-attrition
+    /// engine (no tactical view in the live flow). This is the *strategic
+    /// resolution* mode (manual p38), named and disclosed.
+    ResolveNavalBattle,
+    /// A land order: a friendly redeploy between provinces (`hostile`
+    /// false) or a hostile move/attack order (`hostile` true). Province
+    /// scale, not tile scale — the army's own order shape, distinct from
+    /// the civilian `move_civilian` tile move. The core's own validation
+    /// (movement budget, port/sea access, sealift) is the legality gate.
+    MoveArmy {
+        from: u32,
+        to: u32,
+        hostile: bool,
+    },
+    /// Set the idle-order mode of a province's stationed units (the
+    /// original's `dfnd`/`latr`/`done` toolbar modes): sleep (garrison
+    /// standby), latr (select for movement), done (clear selection).
+    SetArmyOrders { province: u32, mode: String },
+    /// Toggle a single stationed unit ready (idle ↔ latr), the original's
+    /// per-unit garrison checkbox. Militia is not selectable (the core
+    /// ignores it).
+    ReadyArmyUnit { unit: i32 },
+    /// A navy order: submit a task-force order (sail/patrol/marines/
+    /// blockade/repair/evade) to a target (none | zone | province).
+    /// The core's own reachability rules are the legality gate; a
+    /// rejected order is a clean 422 with a player-word reason.
+    NavyOrder {
+        force: u32,
+        order: String,
+        target: String,
+        target_id: u32,
+    },
+    /// Set a task force's engagement level (the original's agr0-agr2:
+    /// cautious/balanced/aggressive).
+    NavyAggression { force: u32, aggression: String },
+    /// Organize the loose warships of the human's nation sitting in an
+    /// ocean zone into a task force (the original's zone/roster
+    /// selection: `TTaskForce::Demand` + fill-from-loose-ships, all
+    /// selected). This is the player action that makes navy orders
+    /// possible — a fleet that has never been organized cannot be
+    /// ordered. Returns the new force id.
+    FormNavyForce { zone: u32 },
     SetCityOrder {
         order: String,
         quantity: i16,
@@ -344,6 +398,14 @@ impl ActionKind {
             Self::Advance => "advance",
             Self::AutoResolveLandBattle => "auto_resolve_land_battle",
             Self::AutoResolveNavalBattle => "auto_resolve_naval_battle",
+            Self::ResolveLandBattle => "resolve_land_battle",
+            Self::ResolveNavalBattle => "resolve_naval_battle",
+            Self::MoveArmy { .. } => "move_army",
+            Self::SetArmyOrders { .. } => "set_army_orders",
+            Self::ReadyArmyUnit { .. } => "ready_army_unit",
+            Self::NavyOrder { .. } => "navy_order",
+            Self::NavyAggression { .. } => "navy_aggression",
+            Self::FormNavyForce { .. } => "form_navy_force",
             Self::SetCityOrder { .. } => "set_city_order",
             Self::EngineerConstruct { .. } => "engineer_construct",
             Self::MoveCivilian { .. } => "move_civilian",
@@ -450,6 +512,111 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     }
                 }
                 Ok(Self::AutoResolveNavalBattle)
+            }
+            "resolve_land_battle" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::ResolveLandBattle)
+            }
+            "resolve_naval_battle" => {
+                if let Some(m) = a.as_object() {
+                    if !m.is_empty() {
+                        return Err("no args allowed".to_owned());
+                    }
+                }
+                Ok(Self::ResolveNavalBattle)
+            }
+            "move_army" => {
+                let from = a
+                    .get("from")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.from is required (source province id)")?;
+                let to = a
+                    .get("to")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.to is required (destination province id)")?;
+                Ok(Self::MoveArmy {
+                    from: u32::try_from(from).map_err(|e| e.to_string())?,
+                    to: u32::try_from(to).map_err(|e| e.to_string())?,
+                    hostile: a.get("hostile").and_then(|v| v.as_bool()).unwrap_or(false),
+                })
+            }
+            "set_army_orders" => {
+                let province = a
+                    .get("province")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.province is required (province id)")?;
+                let mode = a
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .ok_or("args.mode is required (sleep|latr|done)")?
+                    .to_owned();
+                Ok(Self::SetArmyOrders {
+                    province: u32::try_from(province).map_err(|e| e.to_string())?,
+                    mode,
+                })
+            }
+            "ready_army_unit" => {
+                let unit = a
+                    .get("unit")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.unit is required (military unit id)")?;
+                Ok(Self::ReadyArmyUnit {
+                    unit: i32::try_from(unit).map_err(|e| e.to_string())?,
+                })
+            }
+            "navy_order" => {
+                let force = a
+                    .get("force")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.force is required (task-force id)")?;
+                let order = a
+                    .get("order")
+                    .and_then(|v| v.as_str())
+                    .ok_or("args.order is required (sail|patrol|marines|blockade|repair|evade)")?
+                    .to_owned();
+                let target = a
+                    .get("target")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("none")
+                    .to_owned();
+                let target_id = a
+                    .get("target_id")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                Ok(Self::NavyOrder {
+                    force: u32::try_from(force).map_err(|e| e.to_string())?,
+                    order,
+                    target,
+                    target_id: u32::try_from(target_id).map_err(|e| e.to_string())?,
+                })
+            }
+            "navy_aggression" => {
+                let force = a
+                    .get("force")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.force is required (task-force id)")?;
+                let aggression = a
+                    .get("aggression")
+                    .and_then(|v| v.as_str())
+                    .ok_or("args.aggression is required (cautious|balanced|aggressive)")?
+                    .to_owned();
+                Ok(Self::NavyAggression {
+                    force: u32::try_from(force).map_err(|e| e.to_string())?,
+                    aggression,
+                })
+            }
+            "form_navy_force" => {
+                let zone = a
+                    .get("zone")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.zone is required (ocean zone ordinal)")?;
+                Ok(Self::FormNavyForce {
+                    zone: u32::try_from(zone).map_err(|e| e.to_string())?,
+                })
             }
             "engineer_construct" => {
                 let unit = a

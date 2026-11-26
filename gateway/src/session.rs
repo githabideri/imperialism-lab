@@ -9,9 +9,10 @@ use imperialism_formats::RetailAssets;
 use imperialism_core::{
     MajorNationId, MinorNationId, NationId, PhaseCode, TradeCommodity, TurnStop,
     capital_site_report, confirm_capital_site, enter_strategic_map_without_capital_selection,
-    validate_capital_site_selection, CitySiteError, CivilianOrderRejection, CivilianTileAction,
-    CivilianUnitId, DiplomacyGrant, DiplomacyPolicy, GameState, PlayerTradeOrder, TileId,
-    TradePolicyScore,
+    validate_capital_site_selection, ArmyIdleOrderMode, ArmyOrderIssue, CitySiteError,
+    CivilianOrderRejection, CivilianTileAction, CivilianUnitId, DiplomacyGrant, DiplomacyPolicy,
+    GameState, MilitaryUnitId, NavalAggression, NavyOrder, OceanZoneId, PlayerTradeOrder, TileId,
+    TradePolicyScore, ProvinceId, TaskForceId, TaskForceTarget,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +28,13 @@ fn env_str_or(key: &str, default: &str) -> String {
 
 fn env_flag(key: &str) -> bool {
     matches!(std::env::var(key).as_deref(), Ok("1") | Ok("true") | Ok("yes"))
+}
+
+/// The opaque ID wrappers (ShipId, TaskForceId, AdmiralId) carry `pub(crate)`
+/// internals, so the gateway reads their numeric value through their own
+/// transparent serde form (a plain integer), never a field.
+fn id_u64<T: serde::Serialize>(id: T) -> u64 {
+    serde_json::to_value(id).ok().and_then(|v| v.as_u64()).unwrap_or(0)
 }
 
 #[derive(Clone)]
@@ -354,6 +362,322 @@ pub fn roster(&self) -> Value {
         "ships": Value::Object(ships),
         "ship_fleet": Value::Object(ship_fleet),
     })
+}
+
+/// GET /v1/games/local/armies — the land-force view. The human nation's
+/// whole army roster (each unit: name, kind, province, city, and whether it
+/// can legally upgrade) plus, for every province the human owns, the
+/// garrison listing (the original's TGarrisonView: order, idle, militia,
+/// can_upgrade), the category composition (TArmyInfoView) and the fort
+/// level. Read-only; the outcome-verification surface for recruitment,
+/// movement, garrison and upgrades. Distinct from the civilian tile roster
+/// (a different player contract).
+pub fn armies(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let human = c.human.nation();
+    let kind_name = |k: imperialism_core::MilitaryUnitKind| {
+        serde_json::to_value(k)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "?".into())
+    };
+    // Whole-army roster (the core's own TSuperArmyRoster walk).
+    let roster = c.state.army_roster_model();
+    let roster_units: Vec<Value> = roster
+        .units
+        .iter()
+        .map(|row| {
+            let kind = c
+                .state
+                .military_unit(row.unit)
+                .map(|u| kind_name(u.unit_type()))
+                .unwrap_or_else(|| "?".into());
+            json!({
+                "unit": row.unit.get(),
+                "name": row.name,
+                "kind": kind,
+                "province": row.province.get(),
+                "city": row.city_name,
+                "can_upgrade": row.can_upgrade,
+            })
+        })
+        .collect();
+    // Per-province garrison + composition + fort for owned provinces only.
+    let provinces = snap["map"]["provinces"].as_array().cloned().unwrap_or_default();
+    let mut per_province: Vec<Value> = Vec::new();
+    for (i, p) in provinces.iter().enumerate() {
+        let owner = p["owner"].as_u64();
+        let prov = match imperialism_core::ProvinceId::try_new(i as u16) {
+            Some(prov) => prov,
+            None => continue,
+        };
+        // Only the human's own provinces carry an actionable garrison view.
+        if owner != Some(human.get() as u64) {
+            continue;
+        }
+        let garrison = c.state.garrison_model(prov);
+        let report = c.state.army_report_model(prov);
+        let units: Vec<Value> = garrison
+            .units
+            .iter()
+            .map(|u| {
+                json!({
+                    "unit": u.unit.get(),
+                    "name": u.name,
+                    "kind": kind_name(u.kind),
+                    "order": u.order,
+                    "idle": u.idle,
+                    "militia": u.militia,
+                    "can_upgrade": u.can_upgrade,
+                })
+            })
+            .collect();
+        let composition: Vec<Value> = report
+            .composition
+            .iter()
+            .map(|(cat, n)| {
+                let cat_name = serde_json::to_value(*cat)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "?".into());
+                json!({"category": cat_name, "count": n})
+            })
+            .collect();
+        per_province.push(json!({
+            "province": i,
+            "city": p["name"].as_str().unwrap_or(""),
+            "fort_level": p.get("fort_level").cloned().unwrap_or(Value::Null),
+            "garrison": units,
+            "composition": composition,
+        }));
+    }
+    json!({
+        "human": human.get(),
+        "roster": roster_units,
+        "provinces": per_province,
+        "count": roster_units.len(),
+    })
+}
+
+/// GET /v1/games/local/navy — the naval view. The human nation's whole navy
+/// roster (each ship: name, type, zone, its task force, whether an admiral is
+/// aboard) plus, for each task force the human owns, the inspect report
+/// (zone, admiral/flagship authority, composition, order, target, aggression).
+/// Warships are navy units; merchant ships stay in the `ship_fleet` counts
+/// (the `roster` endpoint) — they are not fleet units here. Read-only.
+pub fn navy(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let human = c.human.nation();
+    let kind_name = |k: imperialism_core::ShipType| {
+        serde_json::to_value(k)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "?".into())
+    };
+    // Nation-wide ship roster (the core's own TSuperNavyRoster walk).
+    let roster = c.state.navy_roster_model(imperialism_core::NavyRosterKind::Nation);
+    let ships: Vec<Value> = roster
+        .ships
+        .iter()
+        .map(|s| {
+            json!({
+                "ship": id_u64(s.ship),
+                "name": s.name,
+                "type": kind_name(s.ship_type),
+                "zone": s.location.get() as u64,
+                "zone_name": s.zone_name,
+                "force": s.force.map(id_u64),
+                "selected": s.selected,
+                "has_admiral": s.has_admiral,
+            })
+        })
+        .collect();
+    // Task forces owned by the human, with their inspect reports.
+    let mut forces: Vec<Value> = Vec::new();
+    for (id, force) in c.state.task_forces() {
+        if force.nation != human {
+            continue;
+        }
+        let report = c
+            .state
+            .fleet_report_model(imperialism_core::FleetReportKind::Friendly(id))
+            .and_then(|r| match r {
+                imperialism_core::FleetReportModel::Friendly(f) => Some(f),
+                _ => None,
+            });
+        let rep = match report {
+            Some(f) => {
+                let comp: Vec<Value> = f
+                    .composition
+                    .iter()
+                    .map(|(t, n)| json!({"type": kind_name(*t), "count": n}))
+                    .collect();
+                let aggression = serde_json::to_value(f.aggression)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "balanced".into());
+                let order = serde_json::to_value(f.order)
+                    .ok()
+                    .and_then(|v| v.as_u64())
+                    .map(|o| o as u64)
+                    .unwrap_or(0);
+                json!({
+                    "force": id_u64(id),
+                    "zone": f.zone.get() as u64,
+                    "zone_name": f.zone_name,
+                    "admiral": f.authority.admiral.map(id_u64),
+                    "flagship": f.authority.ship.map(id_u64),
+                    "composition": comp,
+                    "order": order,
+                    "target_name": f.target_name,
+                    "aggression": aggression,
+                })
+            }
+            None => json!({
+                "force": id_u64(id),
+                "zone": force.location.get() as u64,
+                "order": force.order.get() as u64,
+                "aggression": serde_json::to_value(force.aggression).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| "balanced".to_owned()),
+            }),
+        };
+        forces.push(rep);
+    }
+    json!({
+        "human": human.get(),
+        "ships": ships,
+        "forces": forces,
+        "ship_count": ships.len(),
+        "force_count": forces.len(),
+    })
+}
+
+/// GET /v1/games/local/battle — the pending battle, presented. When a land
+/// battle is parked, the card names the NAMED mode (tactical combat
+/// delegated to the Defence Minister), lists both sides' units (name, kind,
+/// strength, experience), the province and its fort, and the stake; the
+/// player resolves it with the explicit `resolve_land_battle` choice (never
+/// a hidden auto-advance). When a naval battle is parked (only from the
+/// interactive path in the live build), the card names the strategic mode
+/// and lists both task forces. When nothing is parked, `pending` is false.
+pub fn battle(&self) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let kind_name = |k: imperialism_core::MilitaryUnitKind| {
+        serde_json::to_value(k)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "?".into())
+    };
+    let nation_name = |id: NationId| -> String {
+        let raw = u64::from(id.get());
+        if raw < 7 {
+            observation::nation_name(i64::try_from(raw).unwrap_or(i64::MAX)).to_owned()
+        } else {
+            snap["nations"]["minors"]
+                .get(raw.to_string())
+                .and_then(|m| m["common"]["display_name"].as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("state {raw}"))
+        }
+    };
+    if let Some(b) = c.state.pending_land_battle() {
+        let prov = b.province.get() as usize;
+        let prov_row = snap["map"]["provinces"].as_array().and_then(|a| a.get(prov)).cloned();
+        let units = |ids: &[imperialism_core::MilitaryUnitId]| -> Vec<Value> {
+            ids.iter()
+                .filter_map(|id| c.state.military_unit(*id).map(|u| (id, u)))
+                .map(|(id, u)| {
+                    json!({
+                        "unit": u.roster_id(),
+                        "id": id.get(),
+                        "name": u.name(),
+                        "kind": kind_name(u.unit_type()),
+                        "strength": u.strength(),
+                        "experience": u.experience(),
+                    })
+                })
+                .collect()
+        };
+        let fort = prov_row
+            .as_ref()
+            .and_then(|p| p.get("fort_level").cloned())
+            .unwrap_or(Value::Null);
+        let city = prov_row
+            .as_ref()
+            .and_then(|p| p["name"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        let attacker = nation_name(b.attacker_nation);
+        let defender = nation_name(b.defender_nation);
+        let a_units = units(&b.attacker_units);
+        let d_units = units(&b.defender_units);
+        let a_power: i64 = a_units.iter().map(|u| u["strength"].as_i64().unwrap_or(0)).sum();
+        let d_power: i64 = d_units.iter().map(|u| u["strength"].as_i64().unwrap_or(0)).sum();
+        return json!({
+            "pending": true,
+            "kind": "land",
+            "mode": "tactical_delegated",
+            "mode_label": "Tactical combat — delegated to the Defence Minister",
+            "mode_note": "The original's tactical-battle preference with the Defence Minister playing both sides (the reconstruction's headless Auto). Strategic resolution (the medal preference) and the full manual tactical battlefield (P5) are distinct modes; this build resolves the parked battle the way the original's Auto does.",
+            "province": prov,
+            "city": city,
+            "fort_level": fort,
+            "attacker": {"nation": b.attacker_nation.get(), "name": attacker, "units": a_units, "power": a_power},
+            "defender": {"nation": b.defender_nation.get(), "name": defender, "units": d_units, "power": d_power},
+            "stake": format!("{attacker} attacks {city} (held by {defender}); the winner's units take the province and the loser's are routed or lost. The fort ({fort}) modifies the tactical balance."),
+            "resolve_action": "resolve_land_battle",
+        });
+    }
+    if let Some(b) = c.state.pending_naval_battle() {
+        let force_card = |id: imperialism_core::TaskForceId| -> Value {
+            match c
+                .state
+                .fleet_report_model(imperialism_core::FleetReportKind::Friendly(id))
+                .and_then(|r| match r {
+                    imperialism_core::FleetReportModel::Friendly(f) => Some(f),
+                    _ => None,
+                }) {
+                Some(f) => {
+                    let comp: Vec<Value> = f
+                        .composition
+                        .iter()
+                        .map(|(t, n)| {
+                            let tn = serde_json::to_value(*t)
+                                .ok()
+                                .and_then(|v| v.as_str().map(str::to_owned))
+                                .unwrap_or_else(|| "?".into());
+                            json!({"type": tn, "count": n})
+                        })
+                        .collect();
+                    let force_nation = c.state.task_force(id).map(|f| f.nation);
+                    json!({
+                        "force": id_u64(id),
+                        "nation": force_nation.map(|n| n.get()),
+                        "nation_name": force_nation.map(nation_name),
+                        "zone": f.zone.get() as u64,
+                        "zone_name": f.zone_name,
+                        "admiral": f.authority.admiral.map(id_u64),
+                        "flagship": f.authority.ship.map(id_u64),
+                        "composition": comp,
+                    })
+                }
+                None => json!({"force": id_u64(id)}),
+            }
+        };
+        return json!({
+            "pending": true,
+            "kind": "naval",
+            "mode": "strategic",
+            "mode_label": "Strategic naval resolution",
+            "mode_note": "The original's strategic resolution (tier attrition); the live turn path resolves navy encounters this way, no tactical view.",
+            "attacker": force_card(b.attacker),
+            "defender": force_card(b.defender),
+            "resolve_action": "resolve_naval_battle",
+        });
+    }
+    json!({"pending": false})
 }
 
 /// GET /v1/games/local/towns — every town marker (capitals, depots, ports)
@@ -1767,15 +2091,309 @@ fn run_action(
         }
         ActionKind::AutoResolveLandBattle => {
             let stop = c.state.auto_resolve_land_battle();
-            let body = json!({});
+            let body = json!({"mode": "defence_minister"});
             record(c, req, action, &body, &stop);
             Ok(stop)
         }
         ActionKind::AutoResolveNavalBattle => {
             let stop = c.state.auto_resolve_navy_battle();
-            let body = json!({});
+            let body = json!({"mode": "strategic"});
             record(c, req, action, &body, &stop);
             Ok(stop)
+        }
+        ActionKind::ResolveLandBattle => {
+            // P4 NAMED mode (tactical combat delegated to the Defence
+            // Minister). It is only legal at a parked land-battle stop; the
+            // phase/stop gate above already ensures that, and the core
+            // asserts on the continuation as a second guard.
+            let stop = c.state.auto_resolve_land_battle();
+            let body = json!({"mode": "defence_minister",
+                "note": "the original's tactical-battle preference with the Defence Minister playing both sides (the reconstruction's headless Auto). The full manual tactical battlefield is not part of this build."});
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::ResolveNavalBattle => {
+            let stop = c.state.auto_resolve_navy_battle();
+            let body = json!({"mode": "strategic",
+                "note": "the original's strategic naval resolution (tier attrition); the live turn path resolves navy encounters this way."});
+            record(c, req, action, &body, &stop);
+            Ok(stop)
+        }
+        ActionKind::MoveArmy { from, to, hostile } => {
+            let from_p = ProvinceId::try_new(*from as u16).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": format!("from province {from} out of range (0..383)")}),
+            ))?;
+            let to_p = ProvinceId::try_new(*to as u16).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": format!("to province {to} out of range (0..383)")}),
+            ))?;
+            let issue = if *hostile {
+                c.state.issue_army_hostile_order(human.nation(), from_p, to_p)
+            } else {
+                c.state.issue_army_redeploy(from_p, to_p)
+            };
+            match issue {
+                ArmyOrderIssue::Issued => {
+                    let body = json!({
+                        "from": from, "to": to, "hostile": hostile, "result": "issued",
+                        "note": if *hostile {
+                            "idle non-militia units now carry an attack order; the clash (and any capture) resolves in this turn's combat phase."
+                        } else {
+                            "idle non-militia units now carry a redeploy order; the move resolves in this turn's combat phase."
+                        },
+                    });
+                    c.seq += 1;
+                    c.events.push_back(json!({
+                        "seq": c.seq,
+                        "request_id": req.request_id,
+                        "action": action.name(),
+                        "body": body,
+                        "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                        "revision": c.revision + 1,
+                    }));
+                    while c.events.len() > EVENT_CAP {
+                        c.events.pop_front();
+                    }
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                other => Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    army_order_rejection(other, *from, *to, *hostile),
+                )),
+            }
+        }
+        ActionKind::SetArmyOrders { province, mode } => {
+            let prov = ProvinceId::try_new(*province as u16).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": format!("province {province} out of range (0..383)")}),
+            ))?;
+            let mode_enum = match mode.as_str() {
+                "sleep" => ArmyIdleOrderMode::Sleep,
+                "latr" => ArmyIdleOrderMode::Latr,
+                "done" => ArmyIdleOrderMode::Done,
+                other => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("mode must be sleep|latr|done (got `{other}`)")}),
+                    ))
+                }
+            };
+            c.state.set_idle_unit_orders_on_province(prov, mode_enum);
+            let body = json!({"province": province, "mode": mode, "result": "applied",
+                "note": "applied to the idle units stationed there; militia and already-ordered units are untouched"});
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        ActionKind::ReadyArmyUnit { unit } => {
+            let uid = MilitaryUnitId::from_serialized(*unit);
+            let exists = c.state.military_unit(uid).is_some();
+            if !exists {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "no_such_unit", "detail": format!("military unit {unit} is not in the state")}),
+                ));
+            }
+            let before = c.state.military_unit(uid).map(|u| u.order().code());
+            c.state.toggle_garrison_unit_ready(uid);
+            let after = c.state.military_unit(uid).map(|u| u.order().code());
+            let body = json!({"unit": unit,
+                "order_before": before.map(|o| o.get()),
+                "order_after": after.map(|o| o.get()),
+                "result": if before == after { "unchanged" } else { "toggled" },
+                "note": "ready (idle) selects the unit for movement; again deselects. militia is not selectable."});
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        ActionKind::NavyOrder { force, order, target, target_id } => {
+            let force_id = TaskForceId::new(*force as usize);
+            if c.state.task_force(force_id).is_none() {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "no_such_force", "detail": format!("task force {force} is not in the state (re-read the navy view; the engine frees a force when it has no ships left)")}),
+                ));
+            }
+            let order_raw = match order.as_str() {
+                "sail" => 1,
+                "patrol" => 3,
+                "marines" => 5,
+                "blockade" => 6,
+                "repair" => 8,
+                "evade" => 9,
+                other => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("order must be sail|patrol|marines|blockade|repair|evade (got `{other}`)")}),
+                    ))
+                }
+            };
+            let order_enum = NavyOrder::from_retail(order_raw)
+                .ok_or_else(|| (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": "unrecognized navy order"}),
+                ))?;
+            // Build the target and pre-validate it with the core's own
+            // reachability rules so a bad target is a clean 422, not a
+            // silent no-op or a panic.
+            let (target_enum, valid, why) = match target.as_str() {
+                "none" => (TaskForceTarget::None, true, None),
+                "zone" => {
+                    let zone = OceanZoneId::new(*target_id as u16);
+                    let valid = c.state.navy_zone_is_valid_target(force_id, zone);
+                    let zone_count = c.state.ocean().zones.len();
+                    (
+                        TaskForceTarget::Zone(zone),
+                        valid,
+                        Some(if *target_id as u16 >= zone_count as u16 {
+                            format!("sea zone {target_id} does not exist (the ocean has {zone_count} zones)")
+                        } else {
+                            "that sea zone is not reachable from the force's current zone (the hop-limited reach rule)".to_owned()
+                        }),
+                    )
+                }
+                "province" => {
+                    let prov = ProvinceId::try_new(*target_id as u16).ok_or_else(|| (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("province {target_id} out of range (0..383)")}),
+                    ))?;
+                    let valid = c.state.navy_province_is_valid_target(force_id, prov);
+                    (
+                        TaskForceTarget::Province(prov),
+                        valid,
+                        Some("that province is not a reachable landing target for the force".to_owned()),
+                    )
+                }
+                other => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("target must be none|zone|province (got `{other}`)")}),
+                    ))
+                }
+            };
+            if !valid {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "target_unreachable", "detail": why.unwrap_or_else(|| "the target is not reachable for this force".to_owned()),
+                            "note": "no ships are selected in the force, or the target is out of the force's reach; nothing was committed"}),
+                ));
+            }
+            let ok = c.state.submit_navy_order(force_id, order_enum, target_enum);
+            if !ok {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "order_rejected", "detail": "the core refuses that order (no selected ships remain in the force after the submission's own reselection); nothing was committed"}),
+                ));
+            }
+            let body = json!({"force": force, "order": order, "target": target, "target_id": target_id, "result": "submitted",
+                "note": "the order is queued; it executes in this turn's navy-order phase (sail moves, patrol/blockade hold, marines land, repair restores strength at a port)."});
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        ActionKind::NavyAggression { force, aggression } => {
+            let force_id = TaskForceId::new(*force as usize);
+            if c.state.task_force(force_id).is_none() {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "no_such_force", "detail": format!("task force {force} is not in the state")}),
+                ));
+            }
+            let agg = match aggression.as_str() {
+                "cautious" => NavalAggression::Cautious,
+                "balanced" => NavalAggression::Balanced,
+                "aggressive" => NavalAggression::Aggressive,
+                other => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("aggression must be cautious|balanced|aggressive (got `{other}`)")}),
+                    ))
+                }
+            };
+            c.state.set_task_force_aggression(force_id, agg);
+            let body = json!({"force": force, "aggression": aggression, "result": "applied",
+                "note": "the engagement level the force uses when resolving encounters (cautious retreats more readily, aggressive presses)"});
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        ActionKind::FormNavyForce { zone } => {
+            let zone_id = OceanZoneId::new(*zone as u16);
+            let zone_count = c.state.ocean().zones.len();
+            if *zone as u16 >= zone_count as u16 {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation", "detail": format!("ocean zone {zone} does not exist (the ocean has {zone_count} zones)")}),
+                ));
+            }
+            match c.state.demand_task_force_for_zone(zone_id, human.nation()) {
+                Some(f) => {
+                    let body = json!({
+                        "zone": zone,
+                        "force": id_u64(f),
+                        "result": "formed",
+                        "note": "the unorganized warships of yours in that zone are now a task force (all selected); navy orders can target it",
+                    });
+                    c.seq += 1;
+                    c.events.push_back(json!({
+                        "seq": c.seq,
+                        "request_id": req.request_id,
+                        "action": action.name(),
+                        "body": body,
+                        "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                        "revision": c.revision + 1,
+                    }));
+                    while c.events.len() > EVENT_CAP {
+                        c.events.pop_front();
+                    }
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                None => Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "no_loose_ships", "detail": format!("no unorganized warship of yours sits in ocean zone {zone}; there is nothing to form a force from")}),
+                )),
+            }
         }
         ActionKind::SetCityOrder { order, quantity } => {
             let cid = crate::commands::city_order_ref(order).ok_or_else(|| {
@@ -2295,8 +2913,12 @@ fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
         ActionKind::CloseHighScores => last_stop == Some("high_scores"),
         ActionKind::ClosePostCombatReports => last_stop == Some("post_combat_reports"),
         ActionKind::AcknowledgeGreatPowerLoss => last_stop == Some("great_power_loss"),
-        ActionKind::AutoResolveLandBattle => last_stop == Some("land_battle"),
-        ActionKind::AutoResolveNavalBattle => last_stop == Some("naval_battle"),
+        ActionKind::AutoResolveLandBattle | ActionKind::ResolveLandBattle => {
+            last_stop == Some("land_battle")
+        }
+        ActionKind::AutoResolveNavalBattle | ActionKind::ResolveNavalBattle => {
+            last_stop == Some("naval_battle")
+        }
         _ => false,
     }
 }
@@ -2385,7 +3007,10 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         ActionKind::AnswerTradeOffer { .. } => DIPLOMACY_AND_TRADE,
         ActionKind::CloseTurnDealBook => DEAL_BOOK,
         ActionKind::AcknowledgeTechnologyReport => TECHNOLOGY,
-        ActionKind::AutoResolveLandBattle | ActionKind::AutoResolveNavalBattle => BATTLE,
+        ActionKind::AutoResolveLandBattle
+        | ActionKind::AutoResolveNavalBattle
+        | ActionKind::ResolveLandBattle
+        | ActionKind::ResolveNavalBattle => BATTLE,
         ActionKind::ClosePostCombatReports => POST_COMBAT,
         ActionKind::AcknowledgeGreatPowerLoss => GREAT_POWER,
         ActionKind::CloseCouncilOfGovernors
@@ -2397,6 +3022,16 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         // tolerated too, mirroring city orders).
         ActionKind::EngineerConstruct { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::MoveCivilian { .. } => ENGINEER_CONSTRUCTION,
+        // The army and navy maps are both reached from the strategic map
+        // during the player's orders window (the internal driver phases are
+        // tolerated too, mirroring the civilian move); the orders execute in
+        // the turn's military phase.
+        ActionKind::MoveArmy { .. }
+        | ActionKind::SetArmyOrders { .. }
+        | ActionKind::ReadyArmyUnit { .. }
+        | ActionKind::NavyOrder { .. }
+        | ActionKind::NavyAggression { .. }
+        | ActionKind::FormNavyForce { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::SetTradeOrder { .. } => DIPLOMACY_MAP,
         ActionKind::DiplomacyOrder { .. } => DIPLOMACY_MAP,
         ActionKind::Advance => ADVANCEABLE,
@@ -2414,6 +3049,62 @@ fn nation_id_name(id: NationId) -> String {
         observation::nation_name(i64::try_from(raw).unwrap_or(i64::MAX)).to_owned()
     } else {
         format!("state {raw}")
+    }
+}
+
+/// The core's land-order rejection codes in player words (manual's army
+/// toolbar: movement budget, port/sea access, sealift). These are the
+/// refused-without-mutation outcomes the P4 land suite asserts on.
+fn army_order_rejection(
+    issue: ArmyOrderIssue,
+    from: u32,
+    _to: u32,
+    hostile: bool,
+) -> Value {
+    use ArmyOrderIssue::*;
+    let hostile_word = if hostile { "attack" } else { "move" };
+    let (code, detail) = match issue {
+        Issued => ("issued".to_owned(), "the order was issued".to_owned()),
+        NoMovableUnits => (
+            "no_movable_units".to_owned(),
+            format!(
+                "province {from} has no idle non-militia unit to move: militia (the garrison) cannot be ordered, and every movable unit there already has a standing order. Deselect a unit first, or recruit/move more."
+            ),
+        ),
+        InsufficientMovementBudget { budget, cost } => (
+            "insufficient_movement_budget".to_owned(),
+            format!(
+                "that move costs {cost} of movement budget but this turn's budget is only {budget} (it is set from your transport capacity, /5). Move fewer units or raise transport capacity."
+            ),
+        ),
+        NoPort => (
+            "no_port".to_owned(),
+            format!(
+                "a non-adjacent {hostile_word} from province {from} needs a port on that province; it has none."
+            ),
+        ),
+        NoSeaAccess => (
+            "no_sea_access".to_owned(),
+            format!(
+                "the port on province {from} has no linked sea access, so a non-adjacent {hostile_word} cannot sail from there."
+            ),
+        ),
+        InsufficientSealift { capacity, cost, reinforcement } => (
+            "insufficient_sealift".to_owned(),
+            format!(
+                "the invasion needs {cost} + {reinforcement} = {} sealift but only {capacity} is available from the marines forces targeting that province. Build or sail more warships on a marines order first.",
+                cost + reinforcement
+            ),
+        ),
+    };
+    if matches!(issue, Issued) {
+        json!({"result": code, "detail": detail})
+    } else {
+        json!({
+            "error": code,
+            "detail": detail,
+            "note": "nothing was moved; the units and their orders are unchanged",
+        })
     }
 }
 
