@@ -496,7 +496,7 @@ async fn checkpoint(
             // decision is never answered here to make saving possible.
             (StatusCode::CONFLICT, Json(serde_json::json!({"error": "save_unavailable", "detail": e, "player": "Saving is available at the end of your orders phase, with no decision pending. If a choice is waiting (a trade offer, a report, a battle), resolve it first."}))).into_response()
         })?;
-    let dir = env_str("IMPERIALISM_CHECKPOINT_DIR", "/var/lib/imperialism-lab/checkpoints");
+    let dir = env_str("IMPERIALISM_CHECKPOINT_DIR", "/var/tmp/imperialism-lab-checkpoints");
     std::fs::create_dir_all(&dir).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
