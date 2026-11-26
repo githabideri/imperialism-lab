@@ -324,6 +324,36 @@ async fn city_orders(
     Ok(Json(session.city_orders()))
 }
 
+/// `GET /v1/games/local/board-of-trade` — the human's Bid and Offers
+/// screen (pure read; posting orders is the `set_trade_order` command).
+async fn board_of_trade(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.board_of_trade()))
+}
+
+/// `GET /v1/games/local/diplomacy` — country intelligence for the human
+/// nation (pure read; ordering is the `diplomacy_order` command).
+async fn diplomacy(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.diplomacy_intel()))
+}
+
+/// `GET /v1/games/local/council` — the recorded Council of Governors
+/// ballot (pure read).
+async fn council(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.council()))
+}
+
 /// `GET /v1/games/local/city-economy` — the home city in player
 /// language: people, food, warehouse, money, in-progress work and the
 /// production plan. Pure read (the food forecast is the core's own pure
@@ -560,6 +590,9 @@ async fn main() {
         .route("/v1/games/local/civilians", get(civilians))
         .route("/v1/games/local/provinces", get(provinces))
         .route("/v1/games/local/city-orders", get(city_orders))
+        .route("/v1/games/local/board-of-trade", get(board_of_trade))
+        .route("/v1/games/local/diplomacy", get(diplomacy))
+        .route("/v1/games/local/council", get(council))
         .route("/v1/games/local/city-economy", get(city_economy))
         .route("/v1/games/local/roster", get(roster))
         .route("/v1/games/local/towns", get(towns))

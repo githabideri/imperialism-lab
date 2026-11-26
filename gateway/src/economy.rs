@@ -14,6 +14,15 @@ use imperialism_core::{
 };
 use serde_json::{json, Value};
 
+/// The 23 resource kinds in enum order (the snapshot's `ResourceTable`
+/// arrays are indexed by this order; the first 17 double as the market
+/// commodity order).
+pub const RESOURCE_KIND_NAMES: [&str; 23] = [
+    "cotton", "wool", "timber", "coal", "iron", "horses", "oil", "food", "fabric", "lumber",
+    "paper", "steel", "fuel", "clothing", "furniture", "hardware", "arms", "grain", "fruit",
+    "fish", "livestock", "gems", "gold",
+];
+
 /// Retail resource names as the game prints them (manual + market tables).
 /// Input is the serde snake-case name of a ResourceKind or TradeCommodity.
 pub fn resource_name(kind: &str) -> String {

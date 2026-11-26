@@ -7,14 +7,15 @@ use std::sync::{Arc, Mutex};
 use axum::http::StatusCode;
 use imperialism_formats::RetailAssets;
 use imperialism_core::{
-    MajorNationId, PhaseCode, TurnStop,
+    MajorNationId, MinorNationId, NationId, PhaseCode, TradeCommodity, TurnStop,
     capital_site_report, confirm_capital_site, enter_strategic_map_without_capital_selection,
     validate_capital_site_selection, CitySiteError, CivilianOrderRejection, CivilianTileAction,
-    CivilianUnitId, GameState, TileId,
+    CivilianUnitId, DiplomacyGrant, DiplomacyPolicy, GameState, PlayerTradeOrder, TileId,
+    TradePolicyScore,
 };
 use serde_json::{Value, json};
 
-use crate::commands::{ActionKind, CommandRequest};
+use crate::commands::{ActionKind, CommandRequest, DiplomacyOrderKind, TradeOrderKind};
 use crate::observation::{self, phase_of};
 
 const EVENT_CAP: usize = 1024;
@@ -986,6 +987,318 @@ pub fn engineers(&self) -> Value {
         })
     }
 
+    /// GET /v1/games/local/board-of-trade — the human's Bid and Offers
+    /// screen: one row per retail commodity (the market-table order), the
+    /// posted order, sellable stock against the merchant marine, and the
+    /// top visible offers. Pure read: the rows recompute exactly what
+    /// `set_player_trade_order` would do, without touching the state.
+    pub fn board_of_trade(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+        let major = snap["nations"]["majors"]
+            .get(c.human.get().to_string())
+            .cloned()
+            .unwrap_or(Value::Null);
+        let economics = &major["economy"];
+        let city = &major["city"];
+        // The stockpile, item potentials and market rows are EnumMap
+        // tables: JSON objects keyed by the snake-case enum names.
+        let stockpile = city.get("stockpile").cloned().unwrap_or(Value::Null);
+        let potentials = economics.get("item_potentials").cloned().unwrap_or(Value::Null);
+        // The durable buy ledger: item_potentials is re-recalled from
+        // this snapshot at every trade phase, so it (not the volatile
+        // potential slot) is what a posted buy order really is.
+        let remembered = economics
+            .get("remembered_trade_offers_by_resource")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let cap = economics["capacities"]
+            .get("trade_offer")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let available = economics["capacities"]
+            .get("available_merchant")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let oil_unlocked = snap["technology"]["global_unlocks_by_technology"]
+            .get("oil_drilling")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let rows = snap["market"]
+            .get("rows")
+            .cloned()
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for name in crate::commands::ALL_COMMODITY_NAMES.iter() {
+            let row = rows
+                .get(name)
+                .cloned()
+                .unwrap_or(Value::Null);
+            let stock = stockpile
+                .get(name)
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let potential = potentials
+                .get(name)
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let remembered_bid = remembered
+                .get(name)
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let order = if potential < 0 || remembered_bid == -1 {
+                "buy".to_owned()
+            } else if potential > 0 {
+                format!("sell {potential}")
+            } else {
+                "none".to_owned()
+            };
+            // The trade book's "countries offering this commodity" column.
+            let mut offers: Vec<Value> = row
+                .get("current_offer_by_nation")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .enumerate()
+                        .filter_map(|(nation, amount)| {
+                            let amount = amount.as_i64()?;
+                            (amount > 0).then(|| json!({
+                                "nation": nation,
+                                "name": crate::observation::nation_display(&snap, i64::try_from(nation).unwrap_or(i64::MAX)),
+                                "amount": amount,
+                            }))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            offers.sort_by(|a, b| b["amount"].as_i64().unwrap_or(0).cmp(&a["amount"].as_i64().unwrap_or(0)));
+            offers.truncate(5);
+            let locked = matches!(*name, "oil" | "fuel") && !oil_unlocked;
+            out.push(json!({
+                "commodity": name,
+                "name": crate::economy::commodity_name(name),
+                "price": row.get("price"),
+                "base_price": row.get("base_price"),
+                "offer_count": row.get("offer_count"),
+                "request_count": row.get("request_count"),
+                "amount_offered": row.get("amount_offered"),
+                "stock": stock,
+                "sell_limit": (stock.min(cap)).max(0),
+                "order": order,
+                "locked": locked,
+                "top_offers": offers,
+            }));
+        }
+        json!({
+            "merchant_marine": cap,
+            "available_cargo": available,
+            "buy_bid_limit": "up to 4 commodities may carry a standing buy bid",
+            "note": "prices shown are the last completed market; ending your turn opens the new market. A buy bid is filled only when a matched seller has stock and you still have cargo holds; a sale is capped by stock and the merchant marine.",
+            "rows": out,
+        })
+    }
+
+    /// GET /v1/games/local/diplomacy — country intelligence for the
+    /// human nation: for every present nation, identity and status,
+    /// the human's mission and relationship with it, the human's trade
+    /// policy and grant, the posted (pending) policy, and the core's own
+    /// read models: military/industry power bands for great powers,
+    /// favorite trading partner and strongest relationship for minors.
+    /// Pure read: no mutation, no RNG — the suite proves the digest,
+    /// revision and region marker are unchanged by reading it.
+    pub fn diplomacy_intel(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+        let dip = &snap["diplomacy"];
+        let standings = dip.get("standings").and_then(|v| v.as_array());
+        let relationships = dip.get("relationships").and_then(|v| v.as_array());
+        let missions = dip.get("mission_levels").and_then(|v| v.as_array());
+        let human = c.human;
+        let human_common = &snap["nations"]["majors"][human.get().to_string()]["common"];
+        let human_policy = human_common
+            .get("trade_policy_by_nation")
+            .and_then(|v| v.as_array());
+        let human_grants = &snap["nations"]["majors"][human.get().to_string()]["economy"]["diplomacy_grants_by_nation"];
+        let human_posted = &snap["nations"]["majors"][human.get().to_string()]["economy"]["diplomacy_policy_by_nation"];
+        let special_targets = dip
+            .get("special_relation_targets")
+            .and_then(|v| v.as_array());
+        let mut nations = Vec::new();
+        // The per-nation trade-policy tables (each major's own matrix over
+        // all targets). Needed to prove bilateral effects (a declared war
+        // boycotts both sides) - the per-row intel only carries our side.
+        let mut policy_matrix: Vec<Option<Vec<i64>>> =
+            vec![None; usize::from(NationId::COUNT)];
+        for id in 0..NationId::COUNT {
+            let (table, is_major) = if id < 7 {
+                (&snap["nations"]["majors"], true)
+            } else {
+                (&snap["nations"]["minors"], false)
+            };
+            let Some(entry) = table.get(id.to_string()) else { continue };
+            let common = &entry["common"];
+            let status = match common.get("status").and_then(|s| s.get("kind")).and_then(|k| k.as_str()) {
+                Some("colony_of") => json!({"kind": "colony_of", "master": common["status"]["nation"].as_i64() }),
+                Some("protectorate_of") => json!({"kind": "supported", "master": common["status"]["nation"].as_i64() }),
+                _ => json!({"kind": "independent"}),
+            };
+            let name = common
+                .get("display_name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    if is_major {
+                        Some(crate::observation::nation_name(i64::from(id)).to_owned())
+                    } else {
+                        Some(format!("state {id}"))
+                    }
+                });
+            let name = name.unwrap_or_else(|| format!("nation {id}"));
+            let standing = standings
+                .and_then(|s| s.get(usize::from(human.get())))
+                .and_then(|row| row.get(usize::from(id)))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let relationship = relationships
+                .and_then(|s| s.get(usize::from(human.get())))
+                .and_then(|row| row.get(usize::from(id)))
+                .and_then(|v| v.as_str())
+                .unwrap_or("peace")
+                .to_owned();
+            let mission = missions
+                .and_then(|m| m.get(usize::from(human.get())))
+                .and_then(|row| row.get(usize::from(id)))
+                .and_then(|v| v.as_str())
+                .unwrap_or("none")
+                .to_owned();
+            let trade_policy = human_policy
+                .and_then(|p| p.get(usize::from(id)))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(100);
+            let grant = human_grants
+                .get(usize::from(id))
+                .cloned()
+                .filter(|v| !v.is_null());
+            let posted = human_posted
+                .get(usize::from(id))
+                .cloned()
+                .and_then(|v| v.as_str().map(str::to_owned));
+            let mut row = json!({
+                "nation": id,
+                "name": name,
+                "us": id == human.get(),
+                "kind": if is_major { "great_power" } else { "minor" },
+                "status": status,
+                "mission": mission,
+                "relationship": relationship,
+                "standing": standing,
+                "trade_policy": trade_policy,
+                "grant": grant,
+                "posted_policy": posted,
+                "treasury": common.get("treasury"),
+                "territory": common.get("owned_regions").and_then(|r| r.as_array()).map(|r| r.len()),
+            });
+            if is_major {
+                if let Some(arr) = common
+                    .get("trade_policy_by_nation")
+                    .and_then(|v| v.as_array())
+                {
+                    policy_matrix[usize::from(id)] = Some(
+                        arr.iter()
+                            .map(|v| v.as_i64().unwrap_or(100))
+                            .collect(),
+                    );
+                }
+                let major_id = MajorNationId::new(id);
+                let military = c.state.diplomacy_military_power_band(major_id);
+                let industry = c.state.diplomacy_industry_band(major_id);
+                let population = entry["city"]["population"]
+                    .get("count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                row["military_band"] = json!(military);
+                row["industry_band"] = json!(industry);
+                row["population"] = json!(population);
+            } else {
+                let minor_id = MinorNationId::new(id);
+                let favorite = c.state.favorite_trade_partner(minor_id);
+                row["favorite_trading_partner"] = json!(
+                    favorite
+                        .map(|m| crate::observation::nation_name(i64::from(m.get())))
+                        .map(str::to_owned)
+                );
+                let table_index = usize::from(id - 7);
+                let strongest = special_targets
+                    .and_then(|t| t.get(table_index))
+                    .and_then(|v| v.as_i64());
+                row["strongest_relationship"] = json!(
+                    strongest
+                        .map(|m| crate::observation::nation_name(m))
+                        .map(str::to_owned)
+                );
+                // Recorded exports: the minor's owned resource yields and
+                // the current turn's tradeable supply (the core's own
+                // tables, not a guess).
+                let exports = entry["trade"]
+                    .get("current_supply")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .enumerate()
+                            .filter_map(|(i, v)| {
+                                let v = v.as_i64()?;
+                                (v > 0)
+                                    .then(|| {
+                                        let name = crate::economy::RESOURCE_KIND_NAMES
+                                            .get(i)
+                                            .copied()
+                                            .unwrap_or("?");
+                                        json!({"resource": crate::economy::resource_name(name), "amount": v})
+                                    })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                row["exports"] = json!(exports);
+            }
+            nations.push(row);
+        }
+        let mut out = json!({
+            "human": human.get(),
+            "nations": nations,
+            "council": crate::observation::council_view(&snap),
+        });
+        // The full 23x23 matrices as the core records them: the
+        // relationship matrix (symmetric) is needed to see alliances
+        // between other nations (per-row intel is our perspective only);
+        // the standing matrix carries the pair scores the war/peace
+        // penalties act on; the policy matrix carries each major's own
+        // per-target policy (needed for bilateral proofs).
+        out["relation_matrix"] = relationships.cloned().map(Value::Array).unwrap_or(Value::Null);
+        out["standing_matrix"] = dip
+            .get("standings")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .map(Value::Array)
+            .unwrap_or(Value::Null);
+        out["trade_policy_matrix"] =
+            serde_json::to_value(policy_matrix).unwrap_or(Value::Null);
+        out
+    }
+
+    /// GET /v1/games/local/council — the Council of Governors as the core
+    /// actually records it: the decade ballot's chairman and counterpart,
+    /// their support counts, and the per-province influence sides. Only
+    /// recorded values are exposed; the ballot rebuild itself happens at
+    /// the decade boundary inside the core.
+    pub fn council(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+        crate::observation::council_view(&snap)
+    }
+
+
     /// Single-lock read of the compact map projection.
     pub fn map_view(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
@@ -1661,6 +1974,238 @@ fn run_action(
                 )),
             }
         }
+        ActionKind::SetTradeOrder {
+            commodity,
+            order,
+            quantity,
+        } => {
+            // The oil/fuel rows are gated by the advanced-production
+            // capability; the core would silently ignore the order there,
+            // so the gateway refuses it with a readable reason instead.
+            // (GameState fields are crate-private, so the capability is
+            // read from the serialized snapshot: the OilDrilling slot of
+            // the global unlocks table.)
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            let oil_unlocked = snap["technology"]["global_unlocks_by_technology"]
+                .get("oil_drilling")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if matches!(commodity, TradeCommodity::Oil | TradeCommodity::Fuel) && !oil_unlocked {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "capability_locked", "detail": format!("{commodity:?} trading unlocks with the advanced production capability (oil drilling)")}),
+                ));
+            }
+            let requested = match order {
+                TradeOrderKind::Clear => PlayerTradeOrder::None,
+                TradeOrderKind::Buy => PlayerTradeOrder::Buy,
+                TradeOrderKind::Sell => PlayerTradeOrder::Sell((*quantity).max(1)),
+            };
+            // The core enforces its own limits (4 simultaneous buy bids,
+            // sales clamped to stock and the merchant marine) and returns
+            // the effective order; we report it verbatim.
+            let effective = c.state.set_player_trade_order(human, *commodity, requested);
+            // Core gap, patched at the gateway: set_player_trade_order
+            // writes the potential but does NOT refresh
+            // remembered_trade_offers_by_resource (only the step_*
+            // controller path does). The per-turn recall
+            // (recall_trade_bids) restores item_potentials from that
+            // snapshot, so an unremembered order is silently wiped at
+            // the next trade phase — which is exactly why the P2-era
+            // 56-combination scan never saw an organic Offer Sheet.
+            // The public GameState::remember_trade_bids(nation) is the
+            // core's own snapshot (a clone_from of the potentials).
+            c.state.remember_trade_bids(human);
+            let effective_name = match effective {
+                PlayerTradeOrder::None => "none".to_owned(),
+                PlayerTradeOrder::Buy => "buy".to_owned(),
+                PlayerTradeOrder::Sell(n) => format!("sell {n}"),
+            };
+            let commodity_name = serde_json::to_value(commodity)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "?".to_owned());
+            let body = json!({
+                "commodity": commodity_name,
+                "requested": match requested {
+                    PlayerTradeOrder::None => "none",
+                    PlayerTradeOrder::Buy => "buy",
+                    PlayerTradeOrder::Sell(_) => "sell",
+                },
+                "effective": effective_name,
+            });
+            // The retail bid screen closes on the current stop; the turn
+            // only advances when the player ends their orders.
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        ActionKind::DiplomacyOrder {
+            target,
+            kind,
+            grant_amount,
+            recurring,
+            policy_score,
+            confirm,
+        } => {
+            let target_name = nation_id_name(*target);
+            // The core's toggle functions carry the retail validation (the
+            // `proposalArrayMode` rejection codes) and the treasury rules;
+            // the gateway only pre-validates the argument domains the core
+            // asserts on, so a bad argument is a 422 instead of a panic.
+            let result = match kind {
+                DiplomacyOrderKind::Consulate => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::BuildConsulate,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::Embassy => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::BuildEmbassy,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::NonAggressionPact => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::NonAggressionPact,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::Alliance => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::Alliance,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::Peace => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::PeaceTreaty,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::DeclareWar => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::DeclareWar,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::Grant => {
+                    if !matches!(grant_amount, 1_000 | 3_000 | 5_000 | 10_000) {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "validation", "detail": "grant_amount must be one of 1000, 3000, 5000, 10000"}),
+                        ));
+                    }
+                    c.state.toggle_player_diplomacy_grant(
+                        human,
+                        *target,
+                        DiplomacyGrant {
+                            amount: *grant_amount,
+                            recurring: *recurring,
+                        },
+                    )
+                }
+                DiplomacyOrderKind::Subsidy => {
+                    if !matches!(policy_score, 95 | 90 | 75 | 50 | 25 | 0) {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "validation", "detail": "policy_score must be one of 95, 90, 75, 50, 25, 0 (the subsidy ladder; the boycott is its own kind)"}),
+                        ));
+                    }
+                    c.state
+                        .toggle_player_trade_policy(human, *target, TradePolicyScore::new(*policy_score))
+                }
+                DiplomacyOrderKind::Boycott => c
+                    .state
+                    .toggle_player_trade_policy(
+                        human,
+                        *target,
+                        TradePolicyScore::BOYCOTT,
+                    ),
+            };
+            // Player-language outcome. Rejections are the core's own retail
+            // codes; the entanglement confirmation is preserved as its own
+            // decision (never silently accepted, never silently retried).
+            let (status, body) = match result {
+                imperialism_core::PlayerDiplomacyOrderResult::Applied => (
+                    StatusCode::OK,
+                    json!({
+                        "result": "applied",
+                        "target": *target,
+                        "target_name": target_name,
+                        "note": diplomacy_order_note(kind, *target),
+                    }),
+                ),
+                imperialism_core::PlayerDiplomacyOrderResult::NotApplied => (
+                    StatusCode::CONFLICT,
+                    json!({"result": "not_applied", "detail": "the cost does not fit your current diplomacy budget; nothing was charged"}),
+                ),
+                imperialism_core::PlayerDiplomacyOrderResult::SelectedNation => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"result": "selected_nation", "detail": "that is your own nation"}),
+                ),
+                imperialism_core::PlayerDiplomacyOrderResult::NeedsEntanglementConfirmation => (
+                    StatusCode::CONFLICT,
+                    json!({
+                        "result": "entanglement_confirmation_required",
+                        "target": *target,
+                        "target_name": target_name,
+                        "detail": format!("{target_name} is entangled in other wars. Accepting this treaty inherits those wars — an explicit confirmation is required."),
+                        "confirm": "re-issue the same order with confirm=true to accept the entanglements",
+                    }),
+                ),
+                imperialism_core::PlayerDiplomacyOrderResult::Rejected(rejection) => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({
+                        "result": "rejected",
+                        "rejection": serde_json::to_value(rejection).ok().and_then(|v| v.as_str().map(str::to_owned)),
+                        "detail": diplomacy_rejection_phrase(rejection),
+                    }),
+                ),
+            };
+            // Like move_civilian: no turn advance; the posted order is
+            // processed by the core's diplomacy phase when the turn runs.
+            let body_ref = &body;
+            c.seq += 1;
+            c.events.push_back(json!({
+                "seq": c.seq,
+                "request_id": req.request_id,
+                "action": action.name(),
+                "body": body_ref,
+                "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+                "revision": c.revision + 1,
+            }));
+            while c.events.len() > EVENT_CAP {
+                c.events.pop_front();
+            }
+            match status {
+                StatusCode::OK => Ok(stop_from_name(c.last_stop.as_deref())),
+                other => Err((other, body)),
+            }
+        }
         ActionKind::Advance => {
             if c.capital_selection_open {
                 // (see the field's doc: the retail dialog cannot be
@@ -1823,6 +2368,10 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         PhaseCode::MILITARY_CLEANUP.retail() as i64,
         PhaseCode::RETURN_TO_MAP.retail() as i64,
     ];
+    // The diplomacy map and the Bid and Offers screen are both reached
+    // from the strategic map during the player's orders window; the core
+    // processes the posted orders in the same turn's diplomacy phase.
+    const DIPLOMACY_MAP: &[i64] = &[PhaseCode::STRATEGIC_MAP.retail() as i64];
     match action {
         ActionKind::ConfirmCapitalSite { .. } | ActionKind::SkipCapitalSelection => {
             CAPITAL_SELECTION
@@ -1848,7 +2397,88 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         // tolerated too, mirroring city orders).
         ActionKind::EngineerConstruct { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::MoveCivilian { .. } => ENGINEER_CONSTRUCTION,
+        ActionKind::SetTradeOrder { .. } => DIPLOMACY_MAP,
+        ActionKind::DiplomacyOrder { .. } => DIPLOMACY_MAP,
         ActionKind::Advance => ADVANCEABLE,
+    }
+}
+
+/// A nation id in player words (great powers by their classic names, minor
+/// states by their display name when the core has one).
+fn nation_id_name(id: NationId) -> String {
+    let raw = serde_json::to_value(id)
+        .ok()
+        .and_then(|v| v.as_u64())
+        .unwrap_or(u64::from(id.get()));
+    if raw < 7 {
+        observation::nation_name(i64::try_from(raw).unwrap_or(i64::MAX)).to_owned()
+    } else {
+        format!("state {raw}")
+    }
+}
+
+/// Player-language explanation of an applied diplomacy order (what the core
+/// will do, and when, in the retail turn order).
+fn diplomacy_order_note(kind: &DiplomacyOrderKind, target: NationId) -> String {
+    match kind {
+        DiplomacyOrderKind::Consulate => {
+            "The consulate is charged now; the mission activates at this turn's diplomacy resolution, before the market opens.".to_owned()
+        }
+        DiplomacyOrderKind::Embassy => {
+            "The embassy is charged now; it activates at this turn's diplomacy resolution.".to_owned()
+        }
+        DiplomacyOrderKind::Grant => {
+            "The grant is paid out at this turn's diplomacy resolution. Posting the same amount again withdraws it (recurring grants are re-posted each turn automatically).".to_owned()
+        }
+        DiplomacyOrderKind::Subsidy => {
+            "The subsidy applies from the next market price calculation; setting the same level again restores the neutral policy.".to_owned()
+        }
+        DiplomacyOrderKind::Boycott => {
+            "The boycott blocks trade with that nation from the next market; any grant to it is withdrawn. Setting it again restores the neutral policy.".to_owned()
+        }
+        DiplomacyOrderKind::NonAggressionPact => format!(
+            "Independent minor states accept a non-aggression pact at this turn's diplomacy resolution (their relationship with you improves)."
+        ),
+        DiplomacyOrderKind::Alliance => {
+            "The target answers at this turn's diplomacy resolution. If it answers with a counter-offer to you, that arrives as a decision of its own.".to_owned()
+        }
+        DiplomacyOrderKind::Peace => {
+            "The target answers at this turn's diplomacy resolution. A peace between great powers restores embassies and the neutral trade policy on both sides.".to_owned()
+        }
+        DiplomacyOrderKind::DeclareWar => {
+            format!(
+                "The war declaration executes at this turn's diplomacy resolution: the relationship becomes war, trade is boycotted on both sides, missions close, and your grants to {} are withdrawn.",
+                nation_id_name(target)
+            )
+        }
+    }
+}
+
+/// The core's rejection codes in player words (manual pp. 71-81).
+fn diplomacy_rejection_phrase(
+    rejection: imperialism_core::PlayerDiplomacyRejection,
+) -> String {
+    use imperialism_core::PlayerDiplomacyRejection as R;
+    match rejection {
+        R::EmbassyRequired => "an embassy must exist before this order".into(),
+        R::AlreadyAtWar => "you are at war with that nation".into(),
+        R::AllianceRequiresGreatPower => "alliances are between great powers only".into(),
+        R::PeaceRequiresOngoingWar => "peace requires a war that is actually ongoing".into(),
+        R::AlreadyDeclaringWar => "you are already at war with that nation".into(),
+        R::TradeConsulateRequired => "you need at least a trade consulate with that nation first".into(),
+        R::AlliedNationCannotBeBoycotted => "an ally cannot be boycotted".into(),
+        R::ConsulateAlreadyPresent => "a mission already exists there (a consulate or embassy)".into(),
+        R::EmbassyRequiresConsulate => "an embassy requires a consulate first".into(),
+        R::EmbassyAlreadyPresent => "you already have an embassy there".into(),
+        R::TargetIsColony => "you cannot negotiate with a colony directly — address its master".into(),
+        R::TargetIsNotIndependent => "that state is protected by another master".into(),
+        R::NonAggressionPactRequiresMinor => "non-aggression pacts are with minor states".into(),
+        R::AlreadyHaveNonAggressionPact => "you already have a non-aggression pact with that state".into(),
+        R::AlreadyAllied => "you are already allied with that nation".into(),
+        R::JoinEmpireRequiresMinor => "only a minor state can be invited into the empire".into(),
+        R::InsufficientEmbassyFunds => "the embassy costs 5000 — your diplomacy budget cannot cover it".into(),
+        R::InsufficientConsulateFunds => "the consulate costs 500 — your diplomacy budget cannot cover it".into(),
+        R::InsufficientGrantFunds => "your diplomacy budget cannot cover that grant".into(),
     }
 }
 

@@ -5,6 +5,7 @@
 //! values; validation against game state happens in the session (phase
 //! gate + core validation), never here.
 
+use imperialism_core::{NationId, TradeCommodity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -69,6 +70,113 @@ pub fn city_order_ref(order: &str) -> Option<imperialism_core::CityOrderId> {
         ("expansion", "furniture_factory") => Some(Id::Expansion(Fac::FurnitureFactory)),
         ("expansion", "oil_refinery") => Some(Id::Expansion(Fac::OilRefinery)),
         _ => None,
+    }
+}
+
+/// Maps a gateway commodity name onto the upstream [`TradeCommodity`].
+/// Accepts the serde snake_case names and the retail display words the
+/// market tables print ("cloth" for fabric, "canned food" for food).
+pub fn trade_commodity_ref(name: &str) -> Option<imperialism_core::TradeCommodity> {
+    use imperialism_core::TradeCommodity as C;
+    let key = name.to_ascii_lowercase();
+    match key.as_str() {
+        "cotton" => Some(C::Cotton),
+        "wool" => Some(C::Wool),
+        "timber" => Some(C::Timber),
+        "coal" => Some(C::Coal),
+        "iron" => Some(C::Iron),
+        "horses" => Some(C::Horses),
+        "oil" => Some(C::Oil),
+        "food" | "canned food" | "canned_food" => Some(C::Food),
+        "fabric" | "cloth" => Some(C::Fabric),
+        "lumber" => Some(C::Lumber),
+        "paper" => Some(C::Paper),
+        "steel" => Some(C::Steel),
+        "fuel" => Some(C::Fuel),
+        "clothing" => Some(C::Clothing),
+        "furniture" => Some(C::Furniture),
+        "hardware" => Some(C::Hardware),
+        "arms" | "armaments" => Some(C::Arms),
+        _ => None,
+    }
+}
+
+/// The full retail commodity vocabulary in the market-table order
+/// (the `TradeCommodity` enum order = the retail row order).
+pub const ALL_COMMODITY_NAMES: [&str; 17] = [
+    "cotton",
+    "wool",
+    "timber",
+    "coal",
+    "iron",
+    "horses",
+    "oil",
+    "food",
+    "fabric",
+    "lumber",
+    "paper",
+    "steel",
+    "fuel",
+    "clothing",
+    "furniture",
+    "hardware",
+    "arms",
+];
+
+/// The retail Bid and Orders screen: one line per commodity.
+#[derive(Clone, Copy, Debug)]
+pub enum TradeOrderKind {
+    /// Clear the line (no buy bid, no sale).
+    Clear,
+    /// A standing buy bid (-1 in the core's potential ledger).
+    Buy,
+    /// A sale of `quantity` units (clamped to stock and the merchant
+    /// capacity by the core).
+    Sell,
+}
+
+/// The player orders on the diplomacy map (manual pp. 71-81). One entry
+/// per the core's `DiplomacyMapAction` player subset; the core's own
+/// validation decides applicability and rejection.
+#[derive(Clone, Copy, Debug)]
+pub enum DiplomacyOrderKind {
+    /// Build a trade consulate ($500; mission level, both directions).
+    Consulate,
+    /// Build an embassy ($5,000; requires a consulate).
+    Embassy,
+    /// Post one of the four grant amounts, one-time or recurring
+    /// (embassy-gated; replacing the matching grant withdraws it).
+    Grant,
+    /// Set a subsidy level on the seven-step ladder (consulate-gated).
+    Subsidy,
+    /// Boycott (clears any grant to the target; allied nations cannot be
+    /// boycotted).
+    Boycott,
+    /// Non-aggression pact (minors, after an embassy; minors accept).
+    NonAggressionPact,
+    /// Alliance (great powers; the target answers — an offer to you is a
+    /// decision card of its own).
+    Alliance,
+    /// Peace overture (requires an ongoing war; the target answers).
+    Peace,
+    /// Declaration of war (no gate beyond "not already at war").
+    DeclareWar,
+}
+
+impl DiplomacyOrderKind {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "consulate" | "trade_consulate" | "build_consulate" => Some(Self::Consulate),
+            "embassy" | "build_embassy" => Some(Self::Embassy),
+            "grant" | "aid" | "diplomatic_grant" => Some(Self::Grant),
+            "subsidy" | "trade_subsidy" => Some(Self::Subsidy),
+            "boycott" => Some(Self::Boycott),
+            "non_aggression_pact" | "npa" => Some(Self::NonAggressionPact),
+            "alliance" => Some(Self::Alliance),
+            "peace" | "peace_treaty" => Some(Self::Peace),
+            "declare_war" | "war" => Some(Self::DeclareWar),
+            _ => None,
+        }
     }
 }
 
@@ -182,6 +290,36 @@ pub enum ActionKind {
     /// else — prospecting, development, rail, purchase — is reported, never
     /// silently executed).
     MoveCivilian { unit: i32, tile: u32 },
+    /// One line of the retail Bid and Offers screen: `set_player_trade_order`
+    /// in the core. A `Buy` posts a standing -1 bid (max four simultaneous;
+    /// oil and fuel require the advanced production capability); `Sell`
+    /// posts an explicit quantity (the core clamps it to stock and merchant
+    /// capacity); `Clear` resets the line. Does not advance the turn.
+    SetTradeOrder {
+        commodity: TradeCommodity,
+        order: TradeOrderKind,
+        quantity: i16,
+    },
+    /// One order on the diplomacy map. Maps onto the core's own player
+    /// toggle functions (`toggle_player_diplomacy_*`), which carry the
+    /// retail validation and the `proposalArrayMode` rejection codes. The
+    /// entanglement confirmation (alliance with a nation entangled in other
+    /// wars) is a separate decision: the first call returns
+    /// `NeedsEntanglementConfirmation` and the order posts only when the
+    /// caller confirms.
+    DiplomacyOrder {
+        target: NationId,
+        kind: DiplomacyOrderKind,
+        /// Grant amount in dollars (1000 / 3000 / 5000 / 10000).
+        grant_amount: i32,
+        /// Whether the grant repeats every turn.
+        recurring: bool,
+        /// Subsidy ladder step (95/90/75/50/25/0; the boycott is its own
+        /// kind and ignores this).
+        policy_score: i32,
+        /// Entanglement confirmation for alliance-style treaties.
+        confirm: bool,
+    },
 }
 
 impl ActionKind {
@@ -209,6 +347,8 @@ impl ActionKind {
             Self::SetCityOrder { .. } => "set_city_order",
             Self::EngineerConstruct { .. } => "engineer_construct",
             Self::MoveCivilian { .. } => "move_civilian",
+            Self::SetTradeOrder { .. } => "set_trade_order",
+            Self::DiplomacyOrder { .. } => "diplomacy_order",
         }
     }
 }
@@ -356,6 +496,71 @@ impl TryFrom<&CommandRequest> for ActionKind {
                 Ok(Self::MoveCivilian {
                     unit: i32::try_from(unit).map_err(|e| e.to_string())?,
                     tile: u32::try_from(tile).map_err(|_| "tile out of range (0..6480)".to_string())?,
+                })
+            }
+            "set_trade_order" => {
+                let commodity = a
+                    .get("commodity")
+                    .and_then(|v| v.as_str())
+                    .and_then(trade_commodity_ref)
+                    .ok_or_else(|| {
+                        format!(
+                            "args.commodity must be one of: {}",
+                            ALL_COMMODITY_NAMES.join(", ")
+                        )
+                    })?;
+                let order = match a.get("order").and_then(|v| v.as_str()).unwrap_or("") {
+                    "clear" | "none" => TradeOrderKind::Clear,
+                    "buy" => TradeOrderKind::Buy,
+                    "sell" => TradeOrderKind::Sell,
+                    other => {
+                        return Err(format!(
+                            "args.order must be clear|buy|sell (got `{other}`)"
+                        ))
+                    }
+                };
+                let quantity = a
+                    .get("quantity")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(1)
+                    .max(1) as i16;
+                Ok(Self::SetTradeOrder { commodity, order, quantity })
+            }
+            "diplomacy_order" => {
+                let raw = a
+                    .get("target")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.target is required (nation id 0..22)")?;
+                let target = NationId::try_new(raw as u8).ok_or_else(|| {
+                    "args.target out of range (0..22; 0-6 great powers, 7-22 minor states)"
+                        .to_string()
+                })?;
+                let kind = a
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .and_then(DiplomacyOrderKind::from_name)
+                    .ok_or_else(|| {
+                        format!(
+                            "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war"
+                        )
+                    })?;
+                let grant_amount = a
+                    .get("grant_amount")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(1000) as i32;
+                let recurring = a.get("recurring").and_then(|v| v.as_bool()).unwrap_or(false);
+                let policy_score = a
+                    .get("policy_score")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(95) as i32;
+                let confirm = a.get("confirm").and_then(|v| v.as_bool()).unwrap_or(false);
+                Ok(Self::DiplomacyOrder {
+                    target,
+                    kind,
+                    grant_amount,
+                    recurring,
+                    policy_score,
+                    confirm,
                 })
             }
             other => Err(format!("unknown action '{other}'")),

@@ -72,8 +72,7 @@ pub fn nation_name(id: i64) -> &'static str {
 /// decision produces its answering actions even when the raw phase has not
 /// caught up (measured: diplomacy offers arrive while the phase still reads
 /// Trade).
-fn stop_actions(state: &GameState, last_stop: Option<&str>) -> Vec<Value> {
-    let mut out = Vec::new();
+fn stop_actions(state: &GameState, last_stop: Option<&str>) -> Vec<Value> {    let mut out = Vec::new();
     match last_stop {
         Some("diplomacy_offer") | Some("diplomacy_war_join") => {
             if state.current_diplomacy_offer().is_some() {
@@ -254,10 +253,10 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, huma
     }
     if phase == 13 || phase == 6 || last_stop == Some("diplomacy_offer") || last_stop == Some("diplomacy_war_join") {
         if let Some(offer) = state.current_diplomacy_offer() {
-            return serde_json::to_value(&offer).unwrap_or(Value::Null);
+            return diplomacy_offer_card(v, &offer);
         }
         if let Some(wj) = state.current_diplomacy_war_join() {
-            return serde_json::to_value(&wj).unwrap_or(Value::Null);
+            return diplomacy_war_join_card(v, &wj);
         }
     }
     // Trade offer (P2): the offer sheet as a real player decision —
@@ -289,15 +288,9 @@ fn pending_decision(state: &GameState, phase: i64, last_stop: Option<&str>, huma
                     .and_then(|x| x.as_i64())
                     .map(|b| b / 10)
                     .unwrap_or(0);
-            let name_of = |n: u8| {
-                if n < 7 {
-                    nation_name(n as i64).to_owned()
-                } else if n < 23 {
-                    format!("minor state {}", n - 6)
-                } else {
-                    format!("nation {}", n)
-                }
-            };
+            // Retail display names for both sides (majors and minors);
+            // the raw national register, not a guess.
+            let name_of = |n: u8| nation_display(v, i64::from(n));
             return json!({
                 "kind": "trade_offer",
                 "buyer": name_of(offer.buyer.get()),
@@ -523,4 +516,255 @@ fn city_orders(state: &GameState, human: MajorNationId) -> Value {
         }
     }
     json!(out)
+}
+
+// ---------------------------------------------------------------------------
+// P3 decision cards: the incoming diplomacy decisions, translated.
+//
+// The core hands the gateway a raw prompt (who, which policy); the card
+// below adds what the player can actually see in the state (current
+// relationship, the relevant alliances and wars) and the consequences the
+// core's own resolution code will apply for each answer. No outcome is
+// invented here: every consequence string traces to a branch of
+// `accept_diplomacy_offer` / `apply_war_join_decision` in the pinned core
+// (diplomacy_phase/{offers,war}.rs).
+// ---------------------------------------------------------------------------
+
+pub fn nation_display(v: &Value, id: i64) -> String {
+    let table = if id < 7 {
+        v["nations"]["majors"].get(id.to_string())
+    } else {
+        v["nations"]["minors"].get(id.to_string())
+    };
+    table
+        .and_then(|t| t.get("common").and_then(|c| c.get("display_name")))
+        .and_then(|n| n.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            if id < 7 {
+                Some(nation_name(id).to_owned())
+            } else {
+                Some(format!("state {id}"))
+            }
+        })
+        .unwrap_or_else(|| format!("nation {id}"))
+}
+
+/// The relationship rows the card can safely quote (the core's own matrix).
+fn relationship_rows(v: &Value, nation: i64) -> (Vec<Value>, Vec<Value>) {
+    let relationships = &v["diplomacy"]["relationships"];
+    let row = relationships
+        .get(usize::try_from(nation).unwrap_or(0))
+        .and_then(|r| r.as_array());
+    let mut allies = Vec::new();
+    let mut wars = Vec::new();
+    for (other, cell) in row.into_iter().flatten().enumerate() {
+        let Some(kind) = cell.as_str() else {
+            continue;
+        };
+        if other == usize::try_from(nation).unwrap_or(0) {
+            continue;
+        }
+        let name = nation_display(v, i64::try_from(other).unwrap_or(i64::MAX));
+        match kind {
+            "alliance" => allies.push(json!({"nation": other, "name": name})),
+            "war" => wars.push(json!({"nation": other, "name": name})),
+            _ => {}
+        }
+    }
+    (allies, wars)
+}
+
+fn diplomacy_offer_card(v: &Value, offer: &imperialism_core::DiplomacyOfferPrompt) -> Value {
+    let human = i64::from(offer.nation.get());
+    let source = i64::from(offer.source.get());
+    let source_name = nation_display(v, source);
+    let relationship = v["diplomacy"]["relationships"]
+        .get(human as usize)
+        .and_then(|r| r.get(source as usize))
+        .and_then(|c| c.as_str())
+        .unwrap_or("peace")
+        .to_owned();
+    let standing = v["diplomacy"]["standings"]
+        .get(human as usize)
+        .and_then(|r| r.get(source as usize))
+        .and_then(|c| c.as_i64())
+        .unwrap_or(0);
+    let (source_allies, source_wars) = relationship_rows(v, source);
+    let (our_allies, our_wars) = relationship_rows(v, human);
+    let mut card = json!({
+        "kind": "diplomacy_offer",
+        "proposal_nation": source,
+        "proposal_name": source_name,
+        "relationship": relationship,
+        "standing": standing,
+        "their_allies": source_allies,
+        "their_wars": source_wars,
+        "our_allies": our_allies,
+        "our_wars": our_wars,
+    });
+    // The consequences, straight from the core's resolution branches.
+    let (summary, accept, refuse) = match offer.policy {
+        imperialism_core::DiplomacyPolicy::Alliance => (
+            format!("{source_name} proposes an alliance."),
+            "You become allies. Each side then declares war on the other side's current enemies — check their wars before you accept. Accepting a peace later between your two camps would break the affected alliances.",
+            "The proposal lapses. A rejection notice goes to the proposer; nothing else changes.",
+        ),
+        imperialism_core::DiplomacyPolicy::PeaceTreaty => (
+            format!("{source_name} offers a peace treaty."),
+            "The relationship becomes peace; the war stamps on both sides are lifted and, between great powers, embassies and the neutral trade policy are restored on both sides. Your own allies who are at war with {source_name} are forced to peace as well.",
+            "The offer lapses; the war continues as it is.",
+        ),
+        imperialism_core::DiplomacyPolicy::NonAggressionPact => (
+            format!("{source_name} offers a non-aggression pact."),
+            "A non-aggression pact is recorded between you and {source_name} and the relationship improves.",
+            "The offer lapses.",
+        ),
+        imperialism_core::DiplomacyPolicy::JoinEmpire => (
+            format!("{source_name} invites you to join its empire."),
+            "You become part of {source_name}'s empire (retail only poses this to minor states; you should not receive it as a great power).",
+            "The invitation lapses.",
+        ),
+        imperialism_core::DiplomacyPolicy::JoinEmpireWithWarEntanglements => (
+            format!("{source_name} (a minor state at war) will join your empire — if you confirm you also inherit its wars."),
+            "The minor state passes to your empire and you enter every war it is currently in.",
+            "The minor state stays where it is; the wars are not inherited.",
+        ),
+        _ => (
+            format!("{source_name} has a proposal for you."),
+            "Accepting applies the proposal as the core resolves it.",
+            "The proposal lapses.",
+        ),
+    };
+    card["summary"] = json!(summary);
+    card["accept"] = json!(accept);
+    card["refuse"] = json!(refuse);
+    card["raw"] = serde_json::to_value(offer).unwrap_or(Value::Null);
+    card
+}
+
+fn diplomacy_war_join_card(v: &Value, wj: &imperialism_core::DiplomacyWarJoinPrompt) -> Value {
+    let nation = i64::from(wj.nation.get());
+    let source = i64::from(wj.source.get());
+    let target = i64::from(wj.target.get());
+    let source_name = nation_display(v, source);
+    let target_name = nation_display(v, target);
+    let (source_allies, source_wars) = relationship_rows(v, source);
+    let (target_allies, target_wars) = relationship_rows(v, target);
+    let (summary, accept, refuse) = match wj.kind {
+        imperialism_core::DiplomacyWarJoinKind::DefendMinor => (
+            format!("{source_name} has attacked {target_name}, your protected state. Defend it?"),
+            "You declare war on {source_name} and {target_name} passes to your empire.",
+            "Nothing happens; the war continues without you.",
+        ),
+        imperialism_core::DiplomacyWarJoinKind::AnnexMinor => (
+            format!("{target_name} will fall to {source_name}. You may take it for yourself instead."),
+            "{target_name} passes to your empire (no new war).",
+            "{source_name} takes {target_name}.",
+        ),
+        imperialism_core::DiplomacyWarJoinKind::JoinTargetAlly => (
+            format!("You are allied with {target_name}, and {source_name} has declared war on it. Will you enter the war?"),
+            "You declare war on {source_name}.",
+            "You make peace with {target_name} — the alliance is broken.",
+        ),
+        imperialism_core::DiplomacyWarJoinKind::JoinSourceAlly => (
+            format!("You are allied with {source_name}, which is at war with {target_name}. Will you continue?"),
+            "You declare war on {target_name}.",
+            "You make peace with {source_name} — the alliance is broken.",
+        ),
+    };
+    let mut card = json!({
+        "kind": "diplomacy_war_join",
+        "you": nation,
+        "source_nation": source,
+        "source_name": source_name,
+        "target_nation": target,
+        "target_name": target_name,
+        "their_allies": source_allies,
+        "their_wars": source_wars,
+        "target_allies": target_allies,
+        "target_wars": target_wars,
+        "summary": summary,
+        "accept": accept,
+        "refuse": refuse,
+    });
+    card["raw"] = serde_json::to_value(wj).unwrap_or(Value::Null);
+    card
+}
+
+/// The Council of Governors as the core actually records it (the decade
+/// ballot): chairman and counterpart, their support counts, the
+/// per-province influence sides, and the last nation processed. Only
+/// recorded values — no reconstruction of votes the core did not make.
+pub fn council_view(snap: &Value) -> Value {
+    let dip = snap.get("diplomacy");
+    let congress = dip.and_then(|d| d.get("congress"));
+    let name_of = |v: &Value| {
+        v.as_u64()
+            .map(|id| nation_name(i64::try_from(id).unwrap_or(i64::MAX)).to_owned())
+    };
+    let chairman = congress
+        .and_then(|c| c.get("chairman"))
+        .and_then(name_of);
+    let counterpart = congress
+        .and_then(|c| c.get("counterpart"))
+        .and_then(name_of);
+    let sides = dip
+        .and_then(|d| d.get("influence_sides"))
+        .and_then(|v| v.as_array());
+    let mut entries = Vec::new();
+    let mut chairman_support = congress
+        .and_then(|c| c.get("chairman_support"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let mut counterpart_support = congress
+        .and_then(|c| c.get("counterpart_support"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let mut neutral_support = congress
+        .and_then(|c| c.get("neutral_support"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    if let Some(arr) = sides {
+        // The recorded support counts can be absent pre-ballot; recount from
+        // the per-province sides when they are present.
+        chairman_support = 0;
+        counterpart_support = 0;
+        neutral_support = 0;
+        let chairman_id = congress
+            .and_then(|c| c.get("chairman"))
+            .and_then(|v| v.as_u64());
+        let counterpart_id = congress
+            .and_then(|c| c.get("counterpart"))
+            .and_then(|v| v.as_u64());
+        for (i, cell) in arr.iter().enumerate() {
+            match cell.as_u64() {
+                Some(id) if Some(id) == chairman_id => chairman_support += 1,
+                Some(id) if Some(id) == counterpart_id => counterpart_support += 1,
+                Some(_) => neutral_support += 1,
+                None => neutral_support += 1,
+            }
+            if let Some(id) = cell.as_u64() {
+                entries.push(json!({
+                    "province": i,
+                    "nation": id,
+                    "name": nation_name(i64::try_from(id).unwrap_or(i64::MAX)),
+                }));
+            }
+        }
+    }
+    json!({
+        "convened": chairman.is_some(),
+        "chairman": chairman,
+        "counterpart": counterpart,
+        "chairman_support": chairman_support,
+        "counterpart_support": counterpart_support,
+        "neutral_support": neutral_support,
+        "last_processed_nation": dip
+            .and_then(|d| d.get("last_processed_nation"))
+            .and_then(|v| v.as_u64())
+            .map(|id| nation_name(i64::try_from(id).unwrap_or(i64::MAX)).to_owned()),
+        "influence_sides": entries,
+    })
 }
