@@ -386,3 +386,45 @@ sidecar).
 New divergences get the next number, a README section stating the
 evidence class, and an `apply.sh`/`verify.sh` run before the next
 build. The upstream repo stays pinned; the lab repo stays private.
+## 0007-shipid-key-deserialize
+
+Files (1 edit, 1 file): `ids.rs`
+(`ShipId`).
+
+**What it changes.** `ShipId` is a transparent
+`u32` newtype used as the key of the mission ships maps
+(`NavyMissionState.ships`, `TaskForceState.ships`). The
+mission-data enum is **internally tagged**
+(`#[serde(tag = "kind")]`), so serde buffers its variant content
+and replays it through the private `Content` deserializer. In that
+replay, JSON object keys are delivered to the key visitor as
+*strings*; the derived `u32` visitor has no `visit_str` and fails
+with `invalid type: string "N", expected u32`. The direct
+`serde_json` value/text paths have a numeric-string key fallback,
+which is why the same map round-trips fine everywhere else and why
+the defect only bites on scenario checkpoints (their pre-seeded
+invade missions carry a non-empty ships map; random-game
+checkpoints reach a non-empty ships map only late in play, which
+none of the pre-existing fixtures did).
+
+The fix is an additive manual `Deserialize` for `ShipId` that
+accepts the plain number **and** its decimal string form
+(`visit_u32`/`visit_u64`/`visit_str`); the `Serialize` side is
+unchanged, so no previously loadable or saved document changes
+shape. Precedent for manual Deserialize impls in this file: the
+retail-ordinal ids just above.
+
+**Known/accepted.** The other internally-tagged enums
+(`TaskForceTarget`, `BattleReportUnitKind`, the units/territory/
+ai/news/diplomacy content enums) carry plain values, not maps,
+in their content — the P3/P4/P5 suites round-trip them on every
+run. The internal-tag + ID-keyed-map pattern is the general shape
+to check in any future patch that adds a map to such an enum.
+
+**Proven by.** The 1820 'Recovery of France' (s0) checkpoint, which
+carries a pre-seeded invade mission with a 15-ship beachhead map:
+load failed with the error above before this patch and loads
+after it; the regression lane
+(`agents/python/test_p5_saveload.py`) boots the scenario fresh,
+checks it mid-campaign, restores on a fresh gateway, and continues
+N turns against an unbroken control.

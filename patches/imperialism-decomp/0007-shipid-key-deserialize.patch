@@ -1,0 +1,74 @@
+diff --git a/rust/crates/imperialism-core/src/ids.rs b/rust/crates/imperialism-core/src/ids.rs
+index fdd74c527..9ef373c5f 100644
+--- a/rust/crates/imperialism-core/src/ids.rs
++++ b/rust/crates/imperialism-core/src/ids.rs
+@@ -212,10 +212,68 @@ impl OceanZoneId {
+ }
+ 
+ /// Stable identity of a ship. Retail ordinals are translated at the save boundary.
+-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
++#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+ #[serde(transparent)]
+ pub struct ShipId(pub(crate) u32);
+ 
++/// The mission-data enum is internally tagged, and serde's content
++/// replay delivers JSON map keys to the key deserializer as *string
++/// content*; a hint-based `deserialize_u32` call is rejected by that
++/// replay before any visitor runs, so a mission whose beachhead has
++/// a non-empty ships map failed to restore with `invalid type:
++/// string "N", expected u32` (patch 0007). Deserializing via
++/// `deserialize_any` and accepting the number and its decimal
++/// string form works on both the direct serde_json paths (where
++/// keys may arrive as number or string tokens) and the content
++/// replay (where keys arrive as string content). Serialization is
++/// unchanged, so no previously loadable or saved document changes
++/// shape.
++impl<'de> Deserialize<'de> for ShipId {
++    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
++    where
++        D: serde::Deserializer<'de>,
++    {
++        struct V;
++        impl<'de> serde::de::Visitor<'de> for V {
++            type Value = ShipId;
++            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
++                f.write_str("a ship id (a u32 or its decimal string form)")
++            }
++            fn visit_u32<E>(self, v: u32) -> Result<Self::Value, E>
++            where
++                E: serde::de::Error,
++            {
++                Ok(ShipId(v))
++            }
++            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E>
++            where
++                E: serde::de::Error,
++            {
++                u32::try_from(v)
++                    .map(ShipId)
++                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Unsigned(v), &self))
++            }
++            fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E>
++            where
++                E: serde::de::Error,
++            {
++                u32::try_from(v)
++                    .map(ShipId)
++                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Signed(v), &self))
++            }
++            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
++            where
++                E: serde::de::Error,
++            {
++                v.parse::<u32>()
++                    .map(ShipId)
++                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Str(v), &self))
++            }
++        }
++        deserializer.deserialize_any(V)
++    }
++}
++
+ impl ShipId {
+     #[doc(hidden)]
+     pub const fn new(value: usize) -> Self {
