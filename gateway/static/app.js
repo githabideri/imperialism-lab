@@ -83,6 +83,27 @@ const RESOURCE_STYLES = {
   horses: { letter: "H", color: "#a88868" },
 };
 
+// Two-letter terrain codes, drawn on land tiles at working zooms.
+// The retail map art conveys the same public fact with per-terrain
+// icons; a code is the legible substitute (it is the terrain kind,
+// which the manual's Terrain Tiles Table maps to possible resources).
+const TERRAIN_CODES = {
+  plains: "PL", farmland: "FA", forest: "FO", hills: "HI",
+  mountain: "MO", swamp: "SW", desert: "DE",
+};
+// The manual's Terrain Tiles Table (retail manual p.19), collapsed to
+// the core's eight terrain kinds: what each terrain can produce.
+const TERRAIN_INFO = {
+  plains: "grain, cotton, fruit, stock or horses (worked variants)",
+  farmland: "grain, cotton or fruit (worked fields)",
+  forest: "timber",
+  hills: "wool and stock; barren hills carry iron or coal (prospector first)",
+  mountain: "iron, coal, gold, gems (prospector first)",
+  swamp: "oil (driller, prospector first)",
+  desert: "oil (driller, prospector first)",
+  water: "fish for adjacent ports; rivers can host ports",
+};
+
 const UNIT_LETTERS = {
   farmer: "f", prospector: "p", forester: "o", engineer: "e",
   rancher: "r", driller: "d", miner: "m", fisherman: "f",
@@ -224,6 +245,23 @@ function drawMap() {
           ctx.beginPath();
           ctx.arc(cx, cy, Math.max(1.5, t * 0.14), 0, Math.PI * 2);
           ctx.fill();
+        }
+      }
+
+      // terrain code (legibility at working zooms; the terrain kind
+      // is public data, the map art just usually spells it with icons)
+      if (t >= 21) {
+        const code = TERRAIN_CODES[tl.terrain];
+        if (code) {
+          ctx.font = `600 ${Math.max(7, Math.round(t * 0.36))}px system-ui`;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(0,0,0,0.6)";
+          ctx.strokeText(code, sx + 1.5, sy + 1.5);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(code, sx + 1.5, sy + 1.5);
+          ctx.textBaseline = "alphabetic";
         }
       }
 
@@ -579,11 +617,12 @@ function renderLegend() {
     );
   }
   parts.push(`<div class='lrow muted' style='margin-top:4px'>shaded land = other states</div>`);
-  parts.push("<div class='lgroup'>Terrain</div>");
-  for (const [name, color] of Object.entries(TERRAIN_COLORS)) {
-    if (name === "unknown") continue;
-    parts.push(`<div class='lrow'><span class='sw' style='background:${color}'></span>${name}</div>`);
+  parts.push("<div class='lgroup'>Terrain (code on the map)</div>");
+  for (const name of ["plains", "farmland", "forest", "hills", "mountain", "swamp", "desert", "water"]) {
+    const code = TERRAIN_CODES[name] ? ` <span class='muted'>${TERRAIN_CODES[name]}</span>` : "";
+    parts.push(`<div class='lrow'><span class='sw' style='background:${TERRAIN_COLORS[name] || "#333"}'></span>${name}${code}<br><span class='muted'>→ ${TERRAIN_INFO[name]}</span></div>`);
   }
+  parts.push(`<div class='lrow muted'>mineral and oil deposits stay hidden until a prospector finds them (retail rule); the terrain tells you what to expect</div>`);
   parts.push("<div class='lgroup'>Markers</div>");
   parts.push(`<div class='lrow'><span class='sw swx' style='background:#fff'></span>town · capital = white cross</div>`);
   parts.push(`<div class='lrow'><span class='sw' style='background:none;border:1px solid #999'></span>fortified</div>`);
@@ -632,6 +671,33 @@ function revealSitebox() {
 
 // ---- site / tile inspection -------------------------------------------------
 
+// The strip directly under the map. The capital-selection loop is
+// tap, read, tap, read: the result must update in place, in thumb
+// reach, without the page scrolling away from the map. The detailed
+// card (sitebox) still renders below for the deliberate actions
+// (confirm / cancel), it just no longer yanks the page.
+function setSiteline(html) {
+  const el = $("siteline");
+  if (el) el.innerHTML = html;
+}
+function footprintSummary(footprint) {
+  const m = state.map;
+  const counts = {};
+  let rivers = 0, towns = 0;
+  for (const i of footprint || []) {
+    const tl = m.tiles[i];
+    if (!tl) continue;
+    counts[tl.terrain] = (counts[tl.terrain] || 0) + 1;
+    if (tl.river) rivers++;
+    if (tl.town) towns++;
+  }
+  const bits = Object.entries(counts).map(([k, v]) => v + " " + k).join(", ");
+  let s = bits;
+  if (rivers) s += ` · ${rivers} river${rivers > 1 ? "s" : ""}`;
+  if (towns) s += ` · ${towns} town${towns > 1 ? "s" : ""}`;
+  return s;
+}
+
 async function selectSite(tile) {
   state.selection = tile;
   state.site = tile;
@@ -649,18 +715,21 @@ async function selectSite(tile) {
     return;
   }
   if (state.site !== tile) return; // superseded by a newer selection
+  const tl = state.map.tiles[tile] || {};
+  const tname = esc(tl.terrain || "?");
   if (!p.legal) {
     $("sitebox").innerHTML =
       `<b>site ${tile} (${x}, ${y}): cannot build here</b><br>${esc(p.reason)}<br>
        <button id="sitecancel" type="button">cancel selection</button>`;
     $("sitecancel").onclick = cancelSite;
-    revealSitebox();
+    setSiteline(`<span class='sl-illegal'>site (${x}, ${y}) ${tname} — ${esc(p.reason)}</span>`);
   } else {
     state.footprint = p.footprint;
     const yields = Object.entries(p.yields || {})
-      .filter(([, v]) => v > 0).map(([k, v]) => k + " " + v).join(", ") || "none visible";
+      .filter(([, v]) => v > 0).map(([k, v]) => k + " " + v).join(", ") || "none visible yet (discovery)";
     $("sitebox").innerHTML =
       `<b>site ${tile} (${x}, ${y}): legal capital site</b><br>
+       around the site → ${esc(footprintSummary(p.footprint))}<br>
        resources around the site → ${esc(yields)}<br>
        total local food: <b>${p.total_food}</b> · sustainable population: <b>${p.sustainable_population}</b><br>
        <span class="muted">${esc(p.assumptions)}</span><br>
@@ -671,7 +740,7 @@ async function selectSite(tile) {
       sendCommand("confirm_capital_site", { tile });
     };
     $("sitecancel").onclick = cancelSite;
-    revealSitebox();
+    setSiteline(`<span class='sl-legal'>legal</span> · site (${x}, ${y}) <b>${tname}</b> — around: ${esc(footprintSummary(p.footprint))} — resources: ${esc(yields)} — food ${p.total_food} · pop ${p.sustainable_population}`);
   }
   drawMap();
   drawMinimap();
@@ -682,6 +751,7 @@ function cancelSite() {
   state.selection = null;
   state.footprint = [];
   $("sitebox").innerHTML = "<span class='muted'>Selection cancelled — nothing was built.</span>";
+  setSiteline("<span class='muted'>selection cancelled — nothing was built</span>");
   drawMap();
   drawMinimap();
 }
@@ -711,7 +781,9 @@ async function selectTile(tile) {
   if (state.moveUnit)
     html += `<div class='hint'>Unit ${state.moveUnit} is selected — clicking again moves it here.</div>`;
   $("sitebox").innerHTML = html;
-  revealSitebox();
+  const rline = t.river ? " · river" : "";
+  const resline = t.resources && t.resources.length ? ` · ${t.resources.map(esc).join(", ")}` : "";
+  setSiteline(`tile (${x}, ${y}) <b>${esc(t.terrain)}</b> · ${esc(ownerName)}${rline}${resline}${t.town ? ` · town: ${esc(t.town.name || "(unnamed)")}` : ""}`);
 }
 
 // ---- task panel (M07) ---------------------------------------------------------
@@ -812,7 +884,7 @@ function renderTask() {
   // by retail rules; the map question ("why can't I see resources?")
   // belongs in the card that is being read, not buried in the legend.
   if (t.task === "capital_selection") {
-    html += `<div class='tradecard' style='font-size:13px'><span class='muted'>What the map shows: terrain, rivers, coast, settlements. Mineral deposits (coal, iron, oil, gold, gems) stay hidden until a prospector discovers them — that is how the original plays, so judge your site by terrain and rivers.<br>Controls: drag to pan · pinch / wheel / + − to zoom · tap the minimap to jump · tap a tile to inspect it.</span></div>`;
+    html += `<div class='tradecard' style='font-size:13px'><span class='muted'><b>How to judge a site:</b> the capital tile automatically produces its terrain's resource at the highest level, so the terrain decides your opening economy — <b>FO</b> forest: timber · <b>PL/FA</b> plains/fields: grain, cotton, fruit · <b>HI</b> hills: wool or ore · <b>MO</b> mountains: iron, coal, gold, gems · <b>SW/DE</b> swamp/desert: oil. Mineral and oil deposits stay hidden until a prospector finds them (retail rule); the legend has the full terrain table.<br>Tap a tile to compare sites — the report appears in the strip right under the map, no scrolling. Controls: drag to pan · pinch / wheel / + − to zoom · tap the minimap to jump.</span></div>`;
   }
   // The trade offer card (P2): the offer sheet with the numbers a
   // decision needs — who sells what, at what price against the market,
@@ -2151,6 +2223,9 @@ async function loadMapIfNeeded(revision) {
     drawMap();
     drawMinimap();
     renderLegend();
+    if (state.phase === "CapitalSelection") {
+      setSiteline("<span class='muted'>tap a tile: its terrain and the site report appear right here, no scrolling</span>");
+    }
     if (state.mapFirstFit === false) return;
     state.mapFirstFit = true;
     // First map arrival: open on the player's own territory at a readable
