@@ -432,12 +432,48 @@ function centerOn(pxUnits, pyUnits) {
 function initMapInput() {
   const c = $("map");
   let down = null, moved = false;
+  const ptrs = new Map();
+  let pinch = null;
+  const pinchState = () => {
+    const [a, b] = [...ptrs.values()];
+    return {
+      d: Math.hypot(a.x - b.x, a.y - b.y),
+      mx: (a.x + b.x) / 2,
+      my: (a.y + b.y) / 2,
+    };
+  };
   c.addEventListener("pointerdown", (e) => {
     c.setPointerCapture(e.pointerId);
-    down = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-    moved = false;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2) {
+      // second finger lands: hand over from pan to pinch
+      pinch = { d0: pinchState().d, t0: view.t };
+      down = null;
+      moved = false;
+    } else if (ptrs.size === 1) {
+      down = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+      moved = false;
+    }
   });
   c.addEventListener("pointermove", (e) => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptrs.size === 2) {
+      const s = pinchState();
+      if (pinch.d0 > 0 && s.d > 0) {
+        const r = c.getBoundingClientRect();
+        const px = s.mx - r.left, py = s.my - r.top;
+        const uxA = (px - view.x) / view.t, uyA = (py - view.y) / view.t;
+        view.t = Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1],
+                          Math.max(ZOOM_STEPS[0], pinch.t0 * (s.d / pinch.d0)));
+        view.x = px - uxA * view.t;
+        view.y = py - uyA * view.t;
+        $("zoomlabel").textContent = "zoom " + Math.round(view.t) + "px";
+        clampPan();
+        drawMap();
+        drawMinimap();
+      }
+      return;
+    }
     if (!down) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (!moved && Math.hypot(dx, dy) > 4) moved = true;
@@ -451,6 +487,20 @@ function initMapInput() {
   });
   c.addEventListener("pointerup", (e) => {
     c.releasePointerCapture(e.pointerId);
+    ptrs.delete(e.pointerId);
+    if (pinch) {
+      if (ptrs.size < 2) {
+        // last finger of the pinch: keep the survivor as a pure pan so a
+        // release can never fire a tile pick
+        pinch = null;
+        const rest = [...ptrs.values()];
+        if (rest.length) {
+          down = { x: rest[0].x, y: rest[0].y, vx: view.x, vy: view.y };
+          moved = true;
+        }
+      }
+      return;
+    }
     const wasDrag = moved;
     down = null;
     moved = false;
@@ -461,6 +511,12 @@ function initMapInput() {
     if (state.phase === "CapitalSelection") selectSite(i);
     else if (state.moveUnit) moveCivilian(state.moveUnit, i);
     else selectTile(i);
+  });
+  c.addEventListener("pointercancel", (e) => {
+    ptrs.delete(e.pointerId);
+    if (pinch && ptrs.size < 2) pinch = null;
+    down = null;
+    moved = false;
   });
   c.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -533,6 +589,22 @@ function renderLegend() {
   parts.push(`<div class='lrow'><span class='sw' style='background:none;border:1px solid #999'></span>fortified</div>`);
   parts.push(`<div class='lrow'><span class='sw' style='background:#2e6f9e;border-radius:50%'></span>river</div>`);
   parts.push(`<div class='lrow muted'>P/D = port / depot · lv = development level</div>`);
+  parts.push("<div class='lgroup'>Resources visible to you</div>");
+  {
+    const seen = {};
+    for (const tl of state.map.tiles) for (const r of tl.resources || []) seen[r] = (seen[r] || 0) + 1;
+    const names = Object.keys(seen).sort();
+    if (names.length) {
+      for (const r of names) {
+        const st = RESOURCE_STYLES[r] || { letter: r[0].toUpperCase(), color: "#ddd" };
+        parts.push(`<div class='lrow'><span class='sw' style='background:${st.color}'></span>${r} ×${seen[r]}</div>`);
+      }
+    } else {
+      parts.push(`<div class='lrow muted'>none yet — mineral deposits stay hidden until a prospector discovers them (retail rule); developed land shows its produce</div>`);
+    }
+  }
+  parts.push("<div class='lgroup'>Controls</div>");
+  parts.push(`<div class='lrow muted'>drag to pan · pinch / wheel / + − to zoom · tap the minimap to jump</div>`);
   el.innerHTML = parts.join("");
   const lg = $("legend");
   // At phone-size maps the legend would cover a big share of the map,
@@ -736,6 +808,12 @@ function renderTask() {
   const t = state.task;
   if (!t) { box.innerHTML = "<span class='muted'>…</span>"; return; }
   let html = `<b style='font-size:15px'>${esc(t.label)}</b><br>${esc(t.description)}`;
+  // Capital placement is the one turn-0 decision the player makes blind
+  // by retail rules; the map question ("why can't I see resources?")
+  // belongs in the card that is being read, not buried in the legend.
+  if (t.task === "capital_selection") {
+    html += `<div class='tradecard' style='font-size:13px'><span class='muted'>What the map shows: terrain, rivers, coast, settlements. Mineral deposits (coal, iron, oil, gold, gems) stay hidden until a prospector discovers them — that is how the original plays, so judge your site by terrain and rivers.<br>Controls: drag to pan · pinch / wheel / + − to zoom · tap the minimap to jump · tap a tile to inspect it.</span></div>`;
+  }
   // The trade offer card (P2): the offer sheet with the numbers a
   // decision needs — who sells what, at what price against the market,
   // and whether the buyer can pay.
@@ -2075,11 +2153,20 @@ async function loadMapIfNeeded(revision) {
     renderLegend();
     if (state.mapFirstFit === false) return;
     state.mapFirstFit = true;
-    // First map arrival: fit the whole world, then center on the player's
-    // nation so the home territory is obvious before any action.
-    fitWholeMap();
-    const n = state.map.nations && state.map.nations.find((n) => n.id === state.human);
-    if (n && n.label) centerOn(n.label.x, n.label.y);
+    // First map arrival: open on the player's own territory at a readable
+    // zoom. The retail map is a local window you pan, never a world view,
+    // and a phone screen cannot pick 4px tiles. "whole map" keeps the
+    // overview on demand.
+    view.t = 21;
+    let hx = 54, hy = 30;
+    if (state.capital != null) {
+      const u = tileUnits(state.capital, 108);
+      hx = u.x + 0.5; hy = u.y + 0.5;
+    } else {
+      const n = state.map.nations && state.map.nations.find((n) => n.id === state.human);
+      if (n && n.label) { hx = n.label.x; hy = n.label.y; }
+    }
+    centerOn(hx, hy);
   }
   if (state.map) {
     // data is in: the floating minimap/legend may appear, the waiting

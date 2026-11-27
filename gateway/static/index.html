@@ -2,6 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// When the page is mounted under a path (e.g. the test instance under
+// /labtest), relative asset URLs must resolve against that path, not
+// the parent directory: without this, /labtest without a trailing
+// slash silently loaded the root instance's app.js.
+(function () {
+  var p = location.pathname.replace(/\/+$/, "");
+  if (p && p !== "/") {
+    var b = document.createElement("base");
+    b.href = p + "/";
+    document.head.appendChild(b);
+  }
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Imperialism Lab</title>
 <link rel="stylesheet" href="style.css">

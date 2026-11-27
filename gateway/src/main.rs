@@ -612,10 +612,19 @@ async fn main() {
             "/app.js",
             get(|| async {
                 (
-                    [(
-                        header::CONTENT_TYPE,
-                        HeaderValue::from_static("text/javascript; charset=utf-8"),
-                    )],
+                    [
+                        (
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static("text/javascript; charset=utf-8"),
+                        ),
+                        (
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("no-store"),
+                        ),
+                    ],
+                    // the browser must never serve a stale copy of the UI:
+                    // without a cache header the browser heuristically cached
+                    // a previous app.js and served it after this update
                     include_str!("../static/app.js"),
                 )
             }),
@@ -627,7 +636,8 @@ async fn main() {
                     [(
                         header::CONTENT_TYPE,
                         HeaderValue::from_static("text/css; charset=utf-8"),
-                    )],
+                    ),
+                    (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
                     include_str!("../static/style.css"),
                 )
             }),
