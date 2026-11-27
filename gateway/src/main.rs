@@ -217,6 +217,42 @@ fn authorize(headers: &axum::http::HeaderMap, session: &GameSession) -> Result<(
     }
 }
 
+/// Serves the retail art extracted OUTSIDE the git repository
+/// (`scripts/export-retail-art.sh` writes to /srv/imperialism-lab-assets).
+/// The files are copyrighted game art: they live on disk only and must
+/// never be committed. The browser UI uses them for the optional
+/// "original art" map rendering.
+async fn art_file(Path(file): Path<String>) -> Response {
+    let dir = std::env::var("IMPERIALISM_ART_DIR")
+        .unwrap_or_else(|_| "/srv/imperialism-lab-assets/art".to_owned());
+    let ok_name = !file.is_empty()
+        && !file.contains('/')
+        && !file.contains("..")
+        && !file.contains('\\')
+        && (file.ends_with(".bmp") || file.ends_with(".json"));
+    if !ok_name {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
+    match std::fs::read(format!("{dir}/{file}")) {
+        Ok(bytes) => {
+            let ctype = if file.ends_with(".bmp") {
+                "image/bmp"
+            } else {
+                "application/json"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, HeaderValue::from_static(ctype)),
+                    (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
 async fn health(State(session): State<GameSession>) -> impl IntoResponse {
     let turn = session.turn_json();
     let phase = turn["phase"].as_i64().unwrap_or(-1);
@@ -642,6 +678,7 @@ async fn main() {
                 )
             }),
         )
+        .route("/art/{file}", get(art_file))
         .route("/v1/health", get(health))
         .route("/v1/setup/options", get(setup_options))
         .route("/v1/games/local/observation", get(observation))

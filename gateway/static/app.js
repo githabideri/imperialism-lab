@@ -67,6 +67,317 @@ function ownerColor(o) {
   return `hsl(${hue} 32% 46%)`;
 }
 
+// ---- Original (retail) art mode ----------------------------------------
+// A toggleable rendering variant that uses the game's own visual language.
+// The retail strategic map is drawn procedurally (colored hex tiles); the
+// original *assets* are the sprite families (flags, coats of arms, unit and
+// ship sprites) and the game's 256-color DIB palette (Data/950.BMP). The
+// art is extracted on the lab machine only (never committed; see
+// scripts/export-retail-art.sh) and served read-only from /art/.
+//
+// viewMgrColor is a port of the decompiled retail TViewMgr::GetColor table
+// (upstream imperialism-formats retail_palette.rs); palette950.json is the
+// decoded 950.BMP palette. The owner-map overview below is a port of the
+// decompiled TMapPreviewView composition (satellite_preview.rs): 3px hex
+// micro-tiles, the decompiled border rules, majors colored by their
+// decompiled palette index, every minor state one gray, sea transparent.
+const RETAIL = {
+  on: false,
+  loading: false,
+  ready: false,
+  palette: null,   // 256 x [r,g,b]
+  flags: null,     // Image: flag atlas (23 cells, 32x24, nation N at x=32N)
+  coats: {},       // nation id -> Image (coat of arms 4550 + nation id)
+  infantry: null,  // Image: map unit sprite
+  ship: null,      // Image: map ship sprite
+};
+
+// Decompiled retail TViewMgr::GetColor (the exact table in retail_palette.rs).
+function viewMgrColor(code) {
+  if (code > 200) {
+    if (code < 0x2b68) {
+      if (code == 0x2b67) return 0;
+      switch (code) {
+        case 0xc9: return 0x2d;
+        case 0xca: return 0x30;
+        case 0xcb: return 0x2e;
+        case 0xcc: return 0x27;
+        case 0xcd: return 0x24;
+        case 0xce: return 0x26;
+        case 0xcf: return 0x18;
+        case 0xd0: return 0x14;
+        default: return 0xff;
+      }
+    }
+    switch (code) {
+      case 0x2b68: return 0x13;
+      case 0x2b69: return 0xcb;
+      case 0x2b6a: return 0x5c;
+      case 0x2b6b: return 0xd2;
+      case 0x2b6c: return 0x28;
+      case 0x2b6d: return 1;
+      default: return 0xff;
+    }
+  }
+  if (code === 200) return 0x20;
+  switch (code) {
+    case 0: return 0x16;
+    case 1: return 0x2a;
+    case 2: case 0x40: return 0x22;
+    case 3: case 0x3c: case 0x4e: return 0x1c;
+    case 4: return 0x2b;
+    case 5: return 0x1e;
+    case 6: return 0x2e;
+    case 7: case 0x35: return 10;
+    case 8: case 0x3d: return 0xb;
+    case 9: return 0xd;
+    case 10: case 0x43: return 0x29;
+    case 0xb: return 0xde;
+    case 0xc: case 0x47: return 0xdf;
+    case 0xd: case 0x49: return 0xfa;
+    case 0xe: case 0x38: return 0x2c;
+    case 0xf: case 0x4a: return 0x31;
+    case 0x10: return 0x33;
+    case 0x11: return 0x41;
+    case 0x12: return 0x48;
+    case 0x13: return 0xd0;
+    case 0x14: return 0xcd;
+    case 0x15: return 0xce;
+    case 0x25: case 0x3f: return 0x20;
+    case 0x32: return 0x1a;
+    case 0x33: return 0x2d;
+    case 0x34: return 0x18;
+    case 0x37: return 0xbd;
+    case 0x3a: return 0xc6;
+    case 0x3b: return 0x27;
+    case 0x3e: return 0x15;
+    case 0x41: return 0x1b;
+    case 0x42: return 0x21;
+    case 0x44: return 0x17;
+    case 0x45: return 0x5f;
+    case 0x46: return 0xbe;
+    case 0x48: return 100;
+    case 0x4b: return 0x66;
+    case 0x4c: return 0x89;
+    case 0x4d: return 0xad;
+    case 0x4f: return 0xe7;
+    case 0x50: return 0xe6;
+    case 0x51: return 0xf6;
+    case 0x52: return 0xc;
+    case 0x53: return 0xef;
+    case 0x54: return 0xf9;
+    default: return 0xff;
+  }
+}
+
+function retailRgb(idx) {
+  const p = RETAIL.palette;
+  if (!p) return null;
+  const e = p[idx];
+  return e ? "rgb(" + e[0] + "," + e[1] + "," + e[2] + ")" : null;
+}
+
+// Nation colors from the original palette. On the main map every nation
+// 0..21 keeps its own decompiled color; on the owner-map overview the
+// decompiled rule applies: the seven majors are distinct, every minor
+// state is the same gray (decompiled nation_owner_palette).
+function retailNationColor(id, ownerMap) {
+  if (id === null || id === undefined || id < 0) return null;
+  if (ownerMap && id >= 7) return retailRgb(0x0b);
+  if (id < 22) return retailRgb(viewMgrColor(id));
+  return ownerColor(id);
+}
+
+function retailCoatSrc(nationId) {
+  // The decompiled UI looks coats up in the picture archives in the
+  // order pictenu, pictpaid, pictwv0, pictuniv; the extractor prefixes
+  // the archive, so we try the same order.
+  return ["pictenu", "pictpaid", "pictwv0", "pictuniv"]
+    .map((a) => a + "_" + (4550 + nationId) + ".BMP.bmp");
+}
+
+function loadImg(url) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error("art load failed: " + url));
+    im.src = url;
+  });
+}
+
+async function tryLoadCoat(nationId) {
+  for (const name of retailCoatSrc(nationId)) {
+    try {
+      return await loadImg(BASE + "/art/" + name);
+    } catch (e) { /* try the next archive */ }
+  }
+  return null;
+}
+
+async function loadRetailArt() {
+  if (RETAIL.loading || RETAIL.ready) return;
+  RETAIL.loading = true;
+  setSiteline("Loading the original art (palette, flags, coats of arms, sprites)…");
+  const base = BASE + "/art/";
+  try {
+    const [palette, flags, infantry, ship] = await Promise.all([
+      fetch(base + "palette950.json").then((r) => {
+        if (!r.ok) throw new Error("palette950 missing");
+        return r.json();
+      }),
+      loadImg(base + "pictwv0_8699.BMP.bmp"),  // flag atlas
+      loadImg(base + "pictuniv_2112.BMP.bmp"), // unit sprite
+      loadImg(base + "pictuniv_570.BMP.bmp"),  // ship sprite
+    ]);
+    RETAIL.palette = palette;
+    RETAIL.flags = flags;
+    RETAIL.infantry = infantry;
+    RETAIL.ship = ship;
+    if (state.human !== null && state.human < 22) {
+      RETAIL.coats[state.human] = await tryLoadCoat(state.human);
+    }
+    RETAIL.ready = true;
+    RETAIL.on = true;
+    localStorage.setItem("imp-art", "1");
+    updateArtButton();
+    drawMap(); drawMinimap();
+    renderLegend();
+    setSiteline(
+      "Original art: on — the map uses the game's own palette, flags, coats of arms and sprites; " +
+      "the legend carries the original owner map. Toggle it off from the map bar."
+    );
+  } catch (e) {
+    RETAIL.on = false;
+    updateArtButton();
+    setSiteline("Could not load the original art (" + e.message + ") — staying on the standard map.");
+  } finally {
+    RETAIL.loading = false;
+  }
+}
+
+function toggleRetailArt() {
+  if (RETAIL.ready) {
+    RETAIL.on = !RETAIL.on;
+    localStorage.setItem("imp-art", RETAIL.on ? "1" : "0");
+    updateArtButton();
+    drawMap(); drawMinimap();
+    renderLegend();
+    setSiteline(RETAIL.on
+      ? "Original art: on."
+      : "Original art: off — back to the standard map.");
+  } else {
+    loadRetailArt();
+  }
+}
+
+function updateArtButton() {
+  const b = $("arttoggle");
+  if (!b) return;
+  b.classList.toggle("active", RETAIL.on);
+  b.textContent = RETAIL.on ? "original art ✓" : "original art";
+}
+
+// The retail owner map: 324x180, exactly as the decompiled TMapPreviewView
+// composes it (retail odd-row hex packing, decompiled border micro-tile
+// rules, TViewMgr::GetColor nation palette, minors gray, sea transparent).
+function buildOwnerMap() {
+  if (!state.map || !RETAIL.palette) return null;
+  const W = 324, H = 180;
+  const cv = document.createElement("canvas");
+  cv.width = W;
+  cv.height = H;
+  cv.className = "ownmap";
+  const ctx = cv.getContext("2d");
+  const tiles = state.map.tiles;
+  const ownerAt = (r, c) => {
+    if (r < 0 || r >= 60 || c < 0 || c >= 108) return -1; // bounded, like the decomp
+    const o = tiles[r * 108 + c].owner;
+    return o === null || o === undefined || o < 0 ? -1 : o;
+  };
+  // retail neighbor order: 0=NE 1=E 2=SE 3=SW 4=W 5=NW
+  const nb = (r, c, d) => {
+    const odd = r & 1;
+    switch (d) {
+      case 0: return ownerAt(r - 1, c + (odd ? 1 : 0));
+      case 1: return ownerAt(r, c + 1);
+      case 2: return ownerAt(r + 1, c + (odd ? 1 : 0));
+      case 3: return ownerAt(r + 1, c + (odd ? 0 : -1));
+      case 4: return ownerAt(r, c - 1);
+      case 5: return ownerAt(r - 1, c + (odd ? 0 : -1));
+    }
+    return -1;
+  };
+  const BORDER = -2;
+  const colOf = (v) => (v === BORDER ? "#000000" : retailNationColor(v, true));
+  for (let r = 0; r < 60; r++) {
+    const odd = r & 1;
+    for (let c = 0; c < 108; c++) {
+      const o = ownerAt(r, c);
+      const n = [0, 1, 2, 3, 4, 5].map((d) => nb(r, c, d));
+      const ul = (o === n[5]) ? o
+        : ((odd && n[5] === n[4]) || (!odd && n[5] === n[0] && n[4] === n[0])) ? n[5]
+        : BORDER;
+      const um = odd ? (o === n[5] ? o : BORDER)
+        : (o === n[0] || o === n[5] ? o : BORDER);
+      const ur = odd ? (o === n[0] || (o === n[1] && o === n[5]) ? o : BORDER)
+        : (o === n[0] ? o : BORDER);
+      const lf = (o === n[4]) ? o : BORDER;
+      const micro = [[ul, um, ur], [lf, o, o], [lf, o, o]];
+      const px = 3 * c + odd, py = 3 * r;
+      for (let ly = 0; ly < 3; ly++) {
+        for (let lx = 0; lx < 3; lx++) {
+          const x = px + lx, y = py + ly;
+          if (x < 0 || x >= W || y < 0 || y >= H) continue;
+          const col = colOf(micro[ly][lx]);
+          if (col) {
+            ctx.fillStyle = col;
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+    }
+  }
+  return cv;
+}
+
+function flagCell(nationId) {
+  // One 32x24 flag from the loaded atlas, color-keyed (the atlas keys on
+  // its own palette index 0x10, which in the plain image reads as the
+  // magenta border color).
+  if (!RETAIL.flags || nationId === null || nationId === undefined || nationId >= 23) return null;
+  const cv = document.createElement("canvas");
+  cv.width = 24;
+  cv.height = 18;
+  cv.className = "flagcell";
+  const key = (function () {
+    try {
+      const k = document.createElement("canvas");
+      k.width = 1; k.height = 1;
+      const kc = k.getContext("2d");
+      kc.drawImage(RETAIL.flags, 0, 0, 1, 1, 0, 0, 1, 1);
+      return kc.getImageData(0, 0, 1, 1).data;
+    } catch (e) { return null; }
+  })();
+  try {
+    const tmp = document.createElement("canvas");
+    tmp.width = 32; tmp.height = 24;
+    const tc = tmp.getContext("2d");
+    tc.drawImage(RETAIL.flags, nationId * 32, 0, 32, 24, 0, 0, 32, 24);
+    if (key) {
+      const img = tc.getImageData(0, 0, 32, 24);
+      for (let i = 0; i < img.data.length; i += 4) {
+        if (img.data[i] === key[0] && img.data[i + 1] === key[1] &&
+            img.data[i + 2] === key[2] && img.data[i + 3] === key[3]) img.data[i + 3] = 0;
+      }
+      tc.putImageData(img, 0, 0);
+    }
+    const ctx = cv.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tmp, 0, 0, 32, 24, 0, 0, 24, 18);
+  } catch (e) { /* leave the cell blank */ }
+  return cv;
+}
+
 const RESOURCE_STYLES = {
   grain: { letter: "G", color: "#e8c84a" },
   fish: { letter: "F", color: "#5aa8d9" },
@@ -201,7 +512,7 @@ function drawMap() {
       ctx.fillRect(sx, sy, t + 0.5, t + 0.5);
 
       // ownership tint (preserves terrain: semi-transparent)
-      const oc = ownerColor(tl.owner);
+      const oc = RETAIL.on ? (retailNationColor(tl.owner, false) || ownerColor(tl.owner)) : ownerColor(tl.owner);
       if (oc) {
         ctx.globalAlpha = tl.owner < 7 ? 0.42 : 0.3;
         ctx.fillStyle = oc;
@@ -316,16 +627,22 @@ function drawMap() {
         tl.units.slice(0, 3).forEach((un, k) => {
           const ux = sx + t * (0.25 + 0.25 * k);
           const uy = sy + t * 0.8;
-          ctx.fillStyle = ownerColor(un.owner) || "#ccc";
-          ctx.beginPath();
-          ctx.arc(ux, uy, Math.max(2, t * 0.13), 0, Math.PI * 2);
-          ctx.fill();
-          if (t >= 16) {
-            ctx.font = `${Math.max(7, Math.round(t * 0.28))}px system-ui`;
-            ctx.fillStyle = "#000";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(UNIT_LETTERS[un.type] || "?", ux, uy);
+          if (RETAIL.on && RETAIL.ready && RETAIL.infantry && t >= 13) {
+            // original unit sprite (magenta-keyed in the source art)
+            const s = Math.max(8, Math.round(t * 0.5));
+            ctx.drawImage(RETAIL.infantry, ux - s / 2, uy - s, s, s * 1.2);
+          } else {
+            ctx.fillStyle = RETAIL.on ? (retailNationColor(un.owner, false) || "#ccc") : (ownerColor(un.owner) || "#ccc");
+            ctx.beginPath();
+            ctx.arc(ux, uy, Math.max(2, t * 0.13), 0, Math.PI * 2);
+            ctx.fill();
+            if (t >= 16) {
+              ctx.font = `${Math.max(7, Math.round(t * 0.28))}px system-ui`;
+              ctx.fillStyle = "#000";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText(UNIT_LETTERS[un.type] || "?", ux, uy);
+            }
           }
         });
       }
@@ -345,7 +662,8 @@ function drawMap() {
     }
   }
 
-  // capital marker (on top of everything)
+  // capital marker (on top of everything); in original-art mode the
+  // nation's own coat of arms stands beside the cross.
   if (state.capital != null) {
     const u = tileUnits(state.capital, 108);
     const cx = view.x + (u.x + 0.5) * t;
@@ -358,6 +676,13 @@ function drawMap() {
       ctx.moveTo(cx - s, cy); ctx.lineTo(cx + s, cy);
       ctx.moveTo(cx, cy - s); ctx.lineTo(cx, cy + s);
       ctx.stroke();
+      if (RETAIL.on && RETAIL.ready && state.human !== null) {
+        const coat = RETAIL.coats[state.human];
+        if (coat) {
+          const cs = Math.max(18, Math.round(t * 1.1));
+          ctx.drawImage(coat, cx + s + 4, cy - cs / 2, cs, cs);
+        }
+      }
     }
   }
 
@@ -466,6 +791,16 @@ function centerOn(pxUnits, pyUnits) {
 }
 
 // ---- map interactions ----------------------------------------------------
+
+function initArtToggle() {
+  const b = $("arttoggle");
+  if (b) {
+    b.onclick = (e) => {
+      e.preventDefault();
+      toggleRetailArt();
+    };
+  }
+}
 
 function initMapInput() {
   const c = $("map");
@@ -611,10 +946,26 @@ function renderLegend() {
   const parts = ["<div class='lgroup'>Nations</div>"];
   for (const n of state.map.nations) {
     const you = n.id === state.human ? " (you)" : "";
-    parts.push(
-      `<div class='lrow'><span class='sw' style='background:${NATION_COLORS[n.id]}'></span>` +
-      `${n.name}${you}</div>`
-    );
+    const sw = RETAIL.on
+      ? `<span class='sw' style='background:${retailNationColor(n.id, false) || NATION_COLORS[n.id]}'></span>`
+      : `<span class='sw' style='background:${NATION_COLORS[n.id]}'></span>`;
+    parts.push(`<div class='lrow'>${sw}${n.name}${you}</div>`);
+  }
+  if (RETAIL.on) {
+    parts.push("<div class='lgroup'>Original art (retail)</div>");
+    parts.push(`<div class='lrow muted'>the map above uses the game's own palette and sprites; the original owner map below is the decompiled TMapPreviewView (majors distinct, minors gray, sea empty)</div>`);
+    parts.push(`<div class='lrow ownmaprow'><span id='ownmapslot'></span></div>`);
+    if (RETAIL.flags) {
+      parts.push(`<div class='lrow muted'>major flags (from the original atlas):</div><div class='lrow flagrow'>`);
+      for (let id = 0; id < 7; id++) {
+        parts.push(`<span class='flagcellwrap' data-flag='${id}'></span>`);
+      }
+      parts.push(`</div>`);
+    }
+    if (state.human !== null && RETAIL.coats[state.human]) {
+      parts.push(`<div class='lrow owncoatrow'><span id='owncoatslot'></span><span class='muted'>your coat of arms (original)</span></div>`);
+    }
+    parts.push(`<div class='lrow muted'>toggle: the “original art” button in the map bar</div>`);
   }
   parts.push(`<div class='lrow muted' style='margin-top:4px'>shaded land = other states</div>`);
   parts.push("<div class='lgroup'>Terrain (code on the map)</div>");
@@ -645,6 +996,26 @@ function renderLegend() {
   parts.push("<div class='lgroup'>Controls</div>");
   parts.push(`<div class='lrow muted'>drag to pan · pinch / wheel / + − to zoom · tap the minimap to jump</div>`);
   el.innerHTML = parts.join("");
+  if (RETAIL.on && state.map) {
+    const slot = $("ownmapslot");
+    if (slot) {
+      const om = buildOwnerMap();
+      if (om) slot.appendChild(om);
+    }
+    if (RETAIL.flags) {
+      el.querySelectorAll(".flagcellwrap").forEach((w) => {
+        const f = flagCell(parseInt(w.dataset.flag, 10));
+        if (f) w.appendChild(f);
+      });
+    }
+    const cs = $("owncoatslot");
+    if (cs && state.human !== null && RETAIL.coats[state.human]) {
+      const im = new Image();
+      im.className = "owncoat";
+      im.src = RETAIL.coats[state.human].src;
+      cs.appendChild(im);
+    }
+  }
   const lg = $("legend");
   // At phone-size maps the legend would cover a big share of the map,
   // so it starts collapsed below 1100px in either orientation (user can
@@ -2217,6 +2588,10 @@ async function loadMapIfNeeded(revision) {
     try {
       state.map = await api("/v1/games/local/map");
       state.lastMapRevision = revision;
+
+    // A persisted original-art preference restores itself once the map
+    // (and with it the palette's nation data) exists.
+    if (localStorage.getItem("imp-art") === "1" && !RETAIL.ready && !RETAIL.loading) { loadRetailArt().catch(() => {}); }
     } catch (e) {
       return; // transient fetch error: the loading notice stays up
     }
@@ -2271,7 +2646,8 @@ $("diagtoggle").addEventListener("change", (e) => {
   renderTask();
 });
 
-initMapInput();
+initArtToggle();
+  initMapInput();
 async function bootPage() {
   setMapNotice("Contacting the lab…", true);
   try {
