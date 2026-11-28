@@ -590,25 +590,18 @@ async fn checkpoint(
         .and_then(|t| t.get("economic_turn"))
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+    // F03: the shared exclusive writer (unique name, O_EXCL claim,
+    // unique tmp + rename). The dir was validated above.
+    let name = match session.write_checkpoint_exclusive(&doc, turn) {
+        Ok(n) => n,
+        Err(r) => return Err((r.0, axum::Json(serde_json::json!(r.1))).into_response()),
+    };
+    let size = std::fs::metadata(std::path::Path::new(&dir).join(&name))
+        .map(|m| m.len())
         .unwrap_or(0);
-    let path = format!("{dir}/ckpt-turn{turn}-{ts}.json");
-    let raw = serde_json::to_vec_pretty(&doc).expect("checkpoint serialize");
-    let tmp = format!("{path}.tmp");
-    std::fs::write(&tmp, &raw)
-        .and_then(|_| std::fs::rename(&tmp, &path))
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": format!("write {path}: {e}")})),
-            )
-                .into_response()
-        })?;
     Ok((
         StatusCode::CREATED,
-        Json(serde_json::json!({"path": path, "turn": turn, "size": raw.len()})),
+        Json(serde_json::json!({"path": format!("{dir}/{name}"), "turn": turn, "size": size})),
     ))
 }
 

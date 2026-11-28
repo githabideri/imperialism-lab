@@ -1028,38 +1028,76 @@ pub fn engineers(&self) -> Value {
     /// (capital selection; nothing of value) the replacement proceeds
     /// without a snapshot; otherwise the replacement is refused (409)
     /// until the game reaches a savable point.
+    /// F03: unique, immutable checkpoint name: the turn (sort order),
+    /// a millisecond timestamp, and a process-local sequence. Two saves
+    /// in the same second (or the same millisecond) can never collide,
+    /// and names are never reused.
+    fn unique_checkpoint_name(turn: u64) -> String {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static SEQ: AtomicU32 = AtomicU32::new(0);
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        format!("ckpt-turn{turn}-{millis}-{:04x}.json", SEQ.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// F03: write a checkpoint document to a NEW file, exclusively. The
+    /// target name is claimed with O_EXCL (a retry loop with fresh names
+    /// on collision), so no save can ever overwrite an existing one; the
+    /// bytes land through a unique temporary and an atomic rename.
+    /// Returns the file name.
+    pub fn write_checkpoint_exclusive(&self, doc: &Value, turn: u64) -> Result<String, (StatusCode, Value)> {
+        let dir = self.checkpoint_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "checkpoint_dir", "detail": format!("{dir}: {e}")}),
+            )
+        })?;
+        let raw = serde_json::to_vec_pretty(doc).expect("checkpoint serialize");
+        for _ in 0..8 {
+            let name = Self::unique_checkpoint_name(turn);
+            let path = std::path::Path::new(&dir).join(&name);
+            match std::fs::File::create_new(&path) {
+                Ok(_) => {
+                    let tmp = std::path::Path::new(&dir).join(format!(".{name}.tmp-{}", std::process::id()));
+                    match std::fs::write(&tmp, &raw).and_then(|_| std::fs::rename(&tmp, &path)) {
+                        Ok(()) => return Ok(name),
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&tmp);
+                            let _ = std::fs::remove_file(&path);
+                            return Err((
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                json!({"error": "checkpoint_write", "detail": format!("{dir}/{name}: {e}")}),
+                            ));
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    return Err((
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"error": "checkpoint_create", "detail": format!("{dir}/{}: {e}", name)}),
+                    ))
+                }
+            }
+        }
+        Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"error": "checkpoint_collision", "detail": format!("{dir}: eight name attempts collided; retry")}),
+        ))
+    }
+
     pub fn auto_checkpoint_before_replace(&self) -> Result<Option<String>, (StatusCode, Value)> {
         match self.checkpoint_document() {
             Ok(doc) => {
-                let dir = self.checkpoint_dir();
-                std::fs::create_dir_all(&dir).map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        json!({"error": "checkpoint_dir", "detail": format!("{dir}: {e}")}),
-                    )
-                })?;
                 let turn = doc
                     .get("turn")
                     .and_then(|t| t.get("economic_turn"))
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let name = format!("ckpt-turn{turn}-{ts}.json");
-                let path = format!("{dir}/{name}");
-                let raw = serde_json::to_vec_pretty(&doc).expect("checkpoint serialize");
-                let tmp = format!("{path}.tmp");
-                std::fs::write(&tmp, &raw)
-                    .and_then(|_| std::fs::rename(&tmp, &path))
-                    .map_err(|e| {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            json!({"error": "checkpoint_write", "detail": format!("{path}: {e}")}),
-                        )
-                    })?;
-                Ok(Some(name))
+                self.write_checkpoint_exclusive(&doc, turn).map(Some)
             }
             Err(e) => {
                 let c = self.core.lock().unwrap_or_else(|p| p.into_inner());
@@ -1067,6 +1105,19 @@ pub fn engineers(&self) -> Value {
                 if turn == 0 {
                     // Opening game (capital selection in progress): the
                     // marker game carries nothing worth a snapshot.
+                    Ok(None)
+                } else if c.poisoned
+                    || matches!(observation::phase_of(&c.state), 22 | 25)
+                {
+                    // F12: a finished campaign (TopTenScores/Elimination)
+                    // or a poisoned session cannot complete a turn, so it
+                    // cannot be saved; refusing the replacement would
+                    // strand the player behind an impossible prerequisite.
+                    // The replacement proceeds without a snapshot (there
+                    // is no intact state to preserve).
+                    eprintln!(
+                        "imperialism-lab gateway: terminal/poisoned session (turn {turn}): no snapshot; replacement proceeds as recovery"
+                    );
                     Ok(None)
                 } else {
                     Err((
@@ -1213,11 +1264,6 @@ pub fn engineers(&self) -> Value {
     /// destroys the current game. Before the replacement the current game
     /// is auto-snapshotted (see auto_checkpoint_before_replace).
     pub fn load_checkpoint(&self, name: &str) -> (StatusCode, Value) {
-        let auto = match self.auto_checkpoint_before_replace() {
-            Ok(a) => a,
-            Err(r) => return r,
-        };
-        let _ = auto; // the snapshot (if taken) is discoverable in the list
         if name.is_empty()
             || name.contains('/')
             || name.contains("..")
@@ -1229,8 +1275,14 @@ pub fn engineers(&self) -> Value {
                 json!({"error": "validation", "detail": "checkpoint name must be a plain .json file name"}),
             );
         }
+        // F03: the restore target is read and validated BEFORE the
+        // pre-replacement autosave. The autosave gets a fresh unique name
+        // (millisecond + process sequence), so it can never be the file
+        // being restored, and it is created exclusively; a fast
+        // save -> change -> load within one second can no longer replace
+        // the target with the changed game before the read.
         let path = std::path::Path::new(&self.checkpoint_dir()).join(name);
-        let raw = match std::fs::read_to_string(&path) {
+        let pre = match std::fs::read_to_string(&path) {
             Ok(r) => r,
             Err(e) => {
                 return (
@@ -1239,6 +1291,35 @@ pub fn engineers(&self) -> Value {
                 )
             }
         };
+        match serde_json::from_str::<Value>(&pre) {
+            Ok(pre_doc) => {
+                let v = pre_doc.get("version").and_then(Value::as_u64).unwrap_or(1);
+                if !matches!(v, 1 | 2) {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "unsupported_version", "detail": format!("{name}: version {v}")}),
+                    );
+                }
+                if pre_doc.get("phase").and_then(Value::as_i64) != Some(5) {
+                    return (
+                        StatusCode::CONFLICT,
+                        json!({"error": "wrong_boundary", "detail": format!("{name}: not saved at the PlayerOrders boundary")}),
+                    );
+                }
+            }
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_checkpoint", "detail": format!("{name}: {e}")}),
+                )
+            }
+        }
+        let auto = match self.auto_checkpoint_before_replace() {
+            Ok(a) => a,
+            Err(r) => return r,
+        };
+        let _ = auto; // the snapshot (if taken) is discoverable in the list
+        let raw = pre; // already read and validated above
         let doc: Value = match serde_json::from_str(&raw) {
             Ok(d) => d,
             Err(e) => {
@@ -1322,7 +1403,6 @@ pub fn engineers(&self) -> Value {
                         observation::phase_name(observation::phase_of(&state)))}),
             );
         }
-        // The app re-injects the retail story-id catalog on every load
         // The app re-injects the retail story-id catalog on every load
         // (ui/load_save.rs); the serialized state does not carry it.
         state.set_game_data(imperialism_core::GameData::from_news_story_ids(
