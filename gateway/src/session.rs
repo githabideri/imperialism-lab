@@ -993,11 +993,12 @@ pub fn engineers(&self) -> Value {
         crate::gamefactory::setup_options(&self.assets)
     }
 
-    /// Whether this instance may create new games and load checkpoints from
-    /// the browser (the isolated test instance). Production keeps
-    /// `IMPERIALISM_SESSIONS` unset: its game is what it booted with, and a
-    /// restart restores the saved checkpoint instead of substituting a fresh
-    /// campaign.
+    /// Informational flag reported by the instance endpoint. Since
+    /// 2026-11-28 new games and checkpoint loads are possible on every
+    /// instance; they are protected by the auto-checkpoint safety net in
+    /// [`GameSession::auto_checkpoint_before_replace`] instead of by a
+    /// hard 403. A production restart always restores its boot checkpoint
+    /// regardless of what the browser did in the meantime.
     pub fn sessions_enabled(&self) -> bool {
         env_flag("IMPERIALISM_SESSIONS")
     }
@@ -1006,18 +1007,76 @@ pub fn engineers(&self) -> Value {
         env_str_or("IMPERIALISM_CHECKPOINT_DIR", "/var/lib/imperialism-lab/checkpoints")
     }
 
+    /// Safety net for new-game / checkpoint-load on ANY instance (the
+    /// 2026-11-28 change: these are no longer test-instance-only). If
+    /// the current game is at a savable boundary it is snapshotted into
+    /// the checkpoint directory first, so a replacement is never a loss.
+    /// If it cannot be saved and the game is still on its opening turn
+    /// (capital selection; nothing of value) the replacement proceeds
+    /// without a snapshot; otherwise the replacement is refused (409)
+    /// until the game reaches a savable point.
+    pub fn auto_checkpoint_before_replace(&self) -> Result<Option<String>, (StatusCode, Value)> {
+        match self.checkpoint_document() {
+            Ok(doc) => {
+                let dir = self.checkpoint_dir();
+                std::fs::create_dir_all(&dir).map_err(|e| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"error": "checkpoint_dir", "detail": format!("{dir}: {e}")}),
+                    )
+                })?;
+                let turn = doc
+                    .get("turn")
+                    .and_then(|t| t.get("economic_turn"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let name = format!("ckpt-turn{turn}-{ts}.json");
+                let path = format!("{dir}/{name}");
+                let raw = serde_json::to_vec_pretty(&doc).expect("checkpoint serialize");
+                let tmp = format!("{path}.tmp");
+                std::fs::write(&tmp, &raw)
+                    .and_then(|_| std::fs::rename(&tmp, &path))
+                    .map_err(|e| {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"error": "checkpoint_write", "detail": format!("{path}: {e}")}),
+                        )
+                    })?;
+                Ok(Some(name))
+            }
+            Err(e) => {
+                let c = self.core.lock().unwrap_or_else(|p| p.into_inner());
+                let turn = c.state.turn().economic_turn;
+                if turn == 0 {
+                    // Opening game (capital selection in progress): the
+                    // marker game carries nothing worth a snapshot.
+                    Ok(None)
+                } else {
+                    Err((
+                        StatusCode::CONFLICT,
+                        json!({"error": "auto_checkpoint_unavailable",
+                               "detail": format!("{e} (turn {turn})"),
+                               "player": "This game cannot be snapshotted right now (mid-turn or a decision is pending). Complete the current turn first, then start a new game or load a checkpoint."}),
+                    ))
+                }
+            }
+        }
+    }
+
     /// POST /v1/games/local/new-game — replace the in-memory game with a
     /// freshly created one (retail random start or a named scenario). The
     /// game is built BEFORE the session is touched: a failed creation never
-    /// destroys the current game. Gated by IMPERIALISM_SESSIONS.
+    /// destroys the current game. Before any replacement the current game
+    /// is auto-snapshotted (see auto_checkpoint_before_replace).
     pub async fn new_game(&self, setup_json: &Value) -> (StatusCode, Value) {
-        if !self.sessions_enabled() {
-            return (
-                StatusCode::FORBIDDEN,
-                json!({"error": "sessions_disabled",
-                       "detail": "this instance is fixed to its boot configuration (the production game). New games and checkpoint loads live on the test instance."}),
-            );
-        }
+        let auto = match self.auto_checkpoint_before_replace() {
+            Ok(a) => a,
+            Err(r) => return r,
+        };
         let setup = match crate::gamefactory::GameSetup::from_json(setup_json) {
             Ok(s) => s,
             Err(e) => {
@@ -1088,6 +1147,7 @@ pub fn engineers(&self) -> Value {
                 "revision": 0,
                 "human_nation": created.human.get(),
                 "seed": created.seed,
+                "auto_checkpoint": auto,
                 "phase": observation::phase_name(phase),
             }),
         )
@@ -1137,15 +1197,14 @@ pub fn engineers(&self) -> Value {
     /// POST /v1/games/local/checkpoints/load — restore a saved checkpoint
     /// into this instance (the browser's load button). The checkpoint is
     /// parsed and validated BEFORE the session is touched: a bad file never
-    /// destroys the current game. Gated by IMPERIALISM_SESSIONS.
+    /// destroys the current game. Before the replacement the current game
+    /// is auto-snapshotted (see auto_checkpoint_before_replace).
     pub fn load_checkpoint(&self, name: &str) -> (StatusCode, Value) {
-        if !self.sessions_enabled() {
-            return (
-                StatusCode::FORBIDDEN,
-                json!({"error": "sessions_disabled",
-                       "detail": "this instance is fixed to its boot configuration (the production game). Checkpoint loads live on the test instance."}),
-            );
-        }
+        let auto = match self.auto_checkpoint_before_replace() {
+            Ok(a) => a,
+            Err(r) => return r,
+        };
+        let _ = auto; // the snapshot (if taken) is discoverable in the list
         if name.is_empty()
             || name.contains('/')
             || name.contains("..")

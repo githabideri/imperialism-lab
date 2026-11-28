@@ -1183,6 +1183,10 @@ async function loadRetailMapArt(refreshPictures) {
     console.error("retail-map load failed: " + (e && e.message ? e.message : e));
   } finally {
     RM.loading = false;
+    if (RM.pendingRefresh) {
+      RM.pendingRefresh = false;
+      loadRetailMapArt(false);
+    }
   }
 }
 
@@ -1702,6 +1706,26 @@ const state = {
 
 // view: pan origin in px + tile size in px (discrete zoom steps)
 const view = { x: 0, y: 0, t: 11 };
+// Watch mode (2026-11-28): the pan/zoom position survives page reloads,
+// so refreshing while watching a played world does not jump the view.
+function restoreView() {
+  if (view.restored) return;
+  view.restored = true;
+  try {
+    const v = JSON.parse(localStorage.getItem("imp-view") || "null");
+    if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.t)) {
+      view.x = v.x; view.y = v.y;
+      if (ZOOM_STEPS.indexOf(v.t) >= 0) view.t = v.t;
+    }
+  } catch (e) { /* ignore */ }
+}
+let _viewSaveTimer = null;
+function persistView() {
+  if (_viewSaveTimer) clearTimeout(_viewSaveTimer);
+  _viewSaveTimer = setTimeout(() => {
+    try { localStorage.setItem("imp-view", JSON.stringify(view)); } catch (e) {}
+  }, 400);
+}
 const ZOOM_STEPS = [4, 8, 13, 21, 34, 54, 64]; // 64 = the retail native tile size
 
 // ---- api ----------------------------------------------------------------
@@ -1726,6 +1750,8 @@ function mapWUnits() { return 108.5; } // odd rows extend half a tile past col 1
 function mapHUnits() { return 60; }
 
 function drawMap() {
+  restoreView();
+  persistView();
   const c = $("map"), ctx = c.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   const cw = c.clientWidth, ch = c.clientHeight;
@@ -2431,11 +2457,28 @@ async function selectTile(tile) {
   if (t.depot) html += ` · depot`;
   if (t.fortified) html += ` · fortified`;
   if (t.railway) html += ` · railway`;
-  if (t.units && t.units.length)
-    html += `<br>units: ${t.units.map((u) => `${u.unit} ${u.type}`).join(", ")}`;
+  if (t.units && t.units.length) {
+    // 2026-11-28: interactive worker rows (the decompiled original manages
+    // civilians from its panels; the web UI picks the worker straight off
+    // the map and reuses the move-check flow).
+    html += `<br><div class='econ-sec'>workers on this tile</div><div class='people-row'>`;
+    for (const u of t.units) {
+      const nm = (typeof CIV_NAMES !== "undefined" && CIV_NAMES[u.type]) || u.type;
+      const sel = state.moveUnit === u.unit;
+      html += `<button class='actionbtn small${sel ? " picked" : ""}' data-civ="${u.unit}">${nm} #${u.unit}</button>`;
+    }
+    html += `</div>`;
+  }
   if (state.moveUnit)
-    html += `<div class='hint'>Unit ${state.moveUnit} is selected — clicking again moves it here.</div>`;
+    html += `<div class='hint'>Worker ${state.moveUnit} is picked up — tap a destination tile to move (the game checks the move first), tap the worker again to cancel.</div>`;
   $("sitebox").innerHTML = html;
+  $("sitebox").querySelectorAll("[data-civ]").forEach((b) => {
+    b.onclick = () => {
+      const u = parseInt(b.dataset.civ, 10);
+      state.moveUnit = state.moveUnit === u ? null : u;
+      selectTile(tile);
+    };
+  });
   const rline = t.river ? " · river" : "";
   const resline = t.resources && t.resources.length ? ` · ${t.resources.map(esc).join(", ")}` : "";
   setSiteline(`tile (${x}, ${y}) <b>${esc(t.terrain)}</b> · ${esc(ownerName)}${rline}${resline}${t.town ? ` · town: ${esc(t.town.name || "(unnamed)")}` : ""}`);
@@ -3203,7 +3246,7 @@ async function refreshSaveBox() {
   const box = $("savebox");
   const canSave = state.phase === "PlayerOrders";
   let html = "";
-  if (state.needsResume && state.instance.sessions) {
+  if (state.needsResume) {
     try {
       const j = await api("/v1/games/local/checkpoints");
       const cks = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn);
@@ -3222,11 +3265,8 @@ async function refreshSaveBox() {
   }
   html += `<button id="savenow" type="button" ${canSave ? "" : "disabled"}>save this game</button>
            <span id="savemsg" class='muted'>${esc(lastSaveMsg)}</span>`;
-  if (state.instance.sessions) {
-    html += `<button id="listckpts" type="button" style="margin-top:6px">saved checkpoints…</button><div id="ckplist"></div>`;
-  } else {
-    html += `<span class='muted' style='display:block;margin-top:6px'>This production instance can save, but loading checkpoints happens on the test instance.</span>`;
-  }
+  html += `<button id="listckpts" type="button" style="margin-top:6px">saved checkpoints…</button><div id="ckplist"></div>
+           <span class='muted' style='display:block;margin-top:6px'>Starting a new game or loading a checkpoint replaces the loaded game; a snapshot of it is taken automatically first (while it is savable), so nothing is lost.</span>`;
   box.innerHTML = html;
   const rl = $("resumeload");
   if (rl) {
@@ -3240,7 +3280,7 @@ async function refreshSaveBox() {
         latest = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn)[0];
       } catch (e) { /* ignore */ }
       if (!latest) return;
-      if (!confirm(`Load ${latest.name} (turn ${latest.turn})? The current in-memory game will be replaced.`)) { state.needsResume = true; refreshSaveBox(); return; }
+      if (!confirm(`Load ${latest.name} (turn ${latest.turn})? The current game will be replaced; a snapshot of it is taken automatically first.`)) { state.needsResume = true; refreshSaveBox(); return; }
       justStarted = true;
       try {
         const r = await api("/v1/games/local/checkpoints/load", { name: latest.name });
@@ -3277,7 +3317,7 @@ async function refreshSaveBox() {
           "<span class='muted'>no checkpoints saved yet</span>";
         el.querySelectorAll("button[data-n]").forEach((b) => {
           b.onclick = async () => {
-            if (!confirm("Load this checkpoint? The current in-memory game will be replaced.")) return;
+            if (!confirm("Load this checkpoint? The current game will be replaced; a snapshot of it is taken automatically first.")) return;
             justStarted = true;
             try {
               const r = await api("/v1/games/local/checkpoints/load", { name: b.dataset.n });
@@ -3301,10 +3341,8 @@ let setupOptions = null;
 
 async function refreshSetupBox() {
   const box = $("setupbox");
-  if (!state.instance.sessions) {
-    $("setupwrap").style.display = "none";
-    return;
-  }
+  // 2026-11-28: the new-game form is reachable on every instance (the
+  // replacement is protected by the gateway's auto-snapshot).
   $("setupwrap").style.display = "";
   if (!setupOptions) {
     try {
@@ -3367,6 +3405,10 @@ async function refreshSetupBox() {
           random_clock: parseInt($("setclock").value || "0", 10) }
       : { mode: "scenario", scenario_id: parseInt($("setscenario").value, 10),
           nation: parseInt($("setscennation").value, 10) };
+    if (!confirm("Start this new game? The currently loaded game will be replaced; a snapshot of it is taken automatically first.")) {
+      msg.textContent = "";
+      return;
+    }
     msg.textContent = "starting…";
     justStarted = true;
     try {
@@ -3379,6 +3421,24 @@ async function refreshSetupBox() {
     }
   };
 }
+
+// Watch mode (2026-11-28): the page is a live view of the lab. Every 10
+// seconds (only while the tab is visible) it re-reads the revision; if
+// the game moved, the page refreshes IN PLACE (no reload: the map
+// position and the original-art setting are untouched).
+let lastObsRevision = null;
+async function pollRevision() {
+  if (document.visibilityState !== "visible" || !state.token) return;
+  try {
+    const o = await api("/v1/games/local/observation");
+    if (lastObsRevision === null) {
+      lastObsRevision = o.revision;
+    } else if (o.revision !== lastObsRevision) {
+      await fullRefresh();
+    }
+  } catch (e) { /* connection problems are owned by fullRefresh */ }
+}
+setInterval(pollRevision, 10000);
 
 // ---- commands ------------------------------------------------------------------
 
@@ -3763,6 +3823,7 @@ async function fullRefresh() {
     setMapNotice("Loading the map…", !state.map);
     const obs = await api("/v1/games/local/observation");
     lastErrorKind = "ok";
+    lastObsRevision = obs.revision;
     const turn = obs.turn.economic_turn;
     if (justStarted) {
       if (turn > 2) justStarted = false;
@@ -3876,7 +3937,14 @@ async function loadMapIfNeeded(revision) {
     // A persisted original-art preference restores itself once the map
     // (and with it the palette's nation data) exists.
     if (localStorage.getItem("imp-art") === "1" && !RETAIL.ready && !RETAIL.loading) { loadRetailArt().catch(() => {}); }
-    if (RETAIL.on) { RM.tiles = null; RM.row = null; RM.tileCache.clear(); loadRetailMapArt(); }
+    // Watch mode (2026-11-28): refresh only the per-tile render payload
+    // (the static atlas does not change between revisions) and keep the
+    // old tiles on screen until the new ones are fully ready, so the map
+    // never flashes back to the placeholder while a turn is running.
+    if (RETAIL.on) {
+      if (RM.loading) RM.pendingRefresh = true;
+      else loadRetailMapArt(false);
+    }
     if (OC.open && RM.tiles) { OC.oc = null; loadOceanView(); }
     } catch (e) {
       return; // transient fetch error: the loading notice stays up
@@ -3934,6 +4002,18 @@ $("diagtoggle").addEventListener("change", (e) => {
 
 initArtToggle();
 initOceanView();
+initGameBtn();
+
+function initGameBtn() {
+  const b = $("gamebtn");
+  if (!b) return;
+  b.addEventListener("click", () => {
+    const el = $("setupwrap");
+    if (!el) return;
+    el.style.display = "";
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
   initMapInput();
 async function bootPage() {
   setMapNotice("Contacting the lab…", true);

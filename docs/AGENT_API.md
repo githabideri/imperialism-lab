@@ -96,10 +96,10 @@ All routes are `GET` except where marked. `?` = optional query.
 | `GET /v1/games/local/port-zones` | ocean port zones (navy formation sites) |
 | `GET /v1/games/local/events` | the bounded event log: every command's per-action result |
 | `POST /v1/games/local/commands` | one or a batch of actions (section 4) |
-| `POST /v1/games/local/new-game` | replace the in-memory game (gated) |
+| `POST /v1/games/local/new-game` | replace the in-memory game. Every instance; the current game is auto-snapshotted first (409 if it is mid-turn and unsavable and not an opening game) |
 | `POST /v1/games/local/checkpoint` | save the game to a checkpoint file |
 | `GET /v1/games/local/checkpoints` | list saved checkpoints |
-| `POST /v1/games/local/checkpoints/load` | restore one |
+| `POST /v1/games/local/checkpoints/load` | restore one. Every instance; the current game is auto-snapshotted first (same 409 rule) |
 | `GET /v1/games/local/state` | **omniscient diagnostic only** — not part of the player contract |
 
 **measured:** 20 observation batches (5 routes x 4 cadences, 0-0.5 s
@@ -299,7 +299,7 @@ vocabulary.
 |---|---|---|
 | 400 | `validation` | the request is malformed or out of range (e.g. a tile outside 0..6479) |
 | 401 | (unauthenticated) | the bearer token is missing or wrong |
-| 403 | `sessions_disabled` | the multi-session surface is not enabled for this build of the service |
+| 409 | `auto_checkpoint_unavailable` | the current game is mid-turn (or a decision is pending) and cannot be snapshotted yet; complete the turn, then start a new game or load a checkpoint (2026-11-28: new-game/checkpoint-load are no longer test-instance-only) |
 | 404 | `not_found` | unknown game / unknown checkpoint / unknown route |
 | 404 | (404 body) | an unauthenticated probe of a resource the service does not expose |
 | 409 | `wrong_phase` | the action is legal, but not in the current phase (the game did not change) |

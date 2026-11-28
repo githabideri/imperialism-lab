@@ -608,8 +608,9 @@ async fn newspaper(
     Ok(Json(session.newspaper()))
 }
 
-/// `POST /v1/games/local/new-game` — replace the in-memory game (gated by
-/// IMPERIALISM_SESSIONS; the production instance refuses with 403).
+/// `POST /v1/games/local/new-game` — replace the in-memory game. Any
+/// instance; the current game is auto-snapshotted first (409 if it is
+/// mid-turn and unsavable and not an opening game).
 async fn new_game(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
@@ -641,7 +642,8 @@ async fn checkpoints_list(
 }
 
 /// `POST /v1/games/local/checkpoints/load` — restore a saved checkpoint
-/// into this instance (gated; the production instance refuses with 403).
+/// into this instance. Any instance; the current game is auto-snapshotted
+/// first (409 if it is mid-turn and unsavable and not an opening game).
 async fn checkpoints_load(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
