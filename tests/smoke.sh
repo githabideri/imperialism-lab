@@ -140,7 +140,7 @@ esac
 co=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/city-orders")
 nco2=$(echo "$co" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["orders"]))')
 check "city-orders rows" "47" "$nco2"
-haslimit=$(echo "$co" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if all(set(o)>= {"order","quantity","limit","constraint"} for o in json.load(sys.stdin)["orders"]) else 0)')
+haslimit=$(echo "$co" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if all(set(o)>= {"order","quantity","limit","constraint"} for o in d["orders"]) else 0)')
 check "city-orders fields" "1" "$haslimit"
 
 # 15. roster read model (civilian / military / ships families)

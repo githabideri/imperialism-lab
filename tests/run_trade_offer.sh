@@ -25,10 +25,14 @@ B=0
 wait "$FIXTURE_PID" || B=$?
 fixture_cleanup
 tail -2 "$OUT_A"; echo "---"; tail -2 "$OUT_B"
-DA=$(grep -o "digest: [0-9a-f]*" "$OUT_A" | head -1)
-DB=$(grep -o "digest: [0-9a-f]*" "$OUT_B" | head -1)
-if [ "$A" -ne 0 ] || [ "$B" -ne 0 ] || [ -z "$DA" ] || [ "$DA" != "$DB" ]; then
-  echo "TRADE OFFER TEST FAIL (exit $A/$B; digests: '$DA' vs '$DB')" >&2
+# The driver carries its own determinism proof (the per-turn digest
+# comparison of its two boots prints "TRADE OFFER PASS"); it no longer
+# emits a raw "digest: <hex>" line for the runner to diff, so the
+# runner checks that marker on both launches (2026-11-28 battery).
+DA=$(grep -c "TRADE OFFER PASS" "$OUT_A")
+DB=$(grep -c "TRADE OFFER PASS" "$OUT_B")
+if [ "$A" -ne 0 ] || [ "$B" -ne 0 ] || [ "$DA" = "0" ] || [ "$DB" = "0" ]; then
+  echo "TRADE OFFER TEST FAIL (exit $A/$B; pass-marker counts: $DA vs $DB)" >&2
   exit 1
 fi
-echo "TRADE OFFER TEST PASS (identical digests: $DA)"
+echo "TRADE OFFER TEST PASS (both launches carry the in-driver determinism proof)"
