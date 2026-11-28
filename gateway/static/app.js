@@ -3657,7 +3657,9 @@ async function loadEconomy() {
         if (tags.length && t.owner === state.human) {
           seen.add(t.i);
           const town = t.town ? t.town.name : "";
-          infra.push(`${tags.join("/")} at tile ${t.i}${town ? " (" + town + ")" : ""}`);
+          // F20: town names are player-chosen strings — the one
+          // unescaped user-name surface in this view.
+          infra.push(`${tags.join("/")} at tile ${t.i}${town ? " (" + esc(town) + ")" : ""}`);
         }
       }
       if (infra.length) {

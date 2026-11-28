@@ -268,19 +268,17 @@ async fn art_file(Path(file): Path<String>) -> Response {
 }
 
 async fn health(State(session): State<GameSession>) -> impl IntoResponse {
-    let turn = session.turn_json();
-    let phase = turn["phase"].as_i64().unwrap_or(-1);
+    // F20: liveness + build/config identity only. Turn, phase, revision,
+    // the human nation and the scenario map are LIVE game state; they
+    // moved back behind the bearer gate (the observation endpoint
+    // carries them). Config flags (sessions_enabled, checkpoint_dir)
+    // stay: the browser's TEST/PRODUCTION badge reads them, and they
+    // are not per-game state.
     (
         StatusCode::OK,
         Json(serde_json::json!({
             "ok": true,
             "upstream_commit": UPSTREAM_COMMIT,
-            "scenario_map": turn["scenario_map"],
-            "economic_turn": turn["economic_turn"],
-            "phase": phase_name(phase),
-            "phase_code": phase,
-            "revision": session.revision(),
-            "human_nation": session.human_nation().get(),
             "sessions_enabled": session.sessions_enabled(),
             "checkpoint_dir": session.checkpoint_dir(),
         })),
@@ -695,9 +693,31 @@ async fn command(
 
 #[tokio::main]
 async fn main() {
+    // F20: a missing token already panicked; an EMPTY one did not, and
+    // `authorize` compares supplied to expected — so an empty token
+    // authorized the (absent) header against itself. Non-empty, or the
+    // gateway refuses to start.
     let token = std::env::var("IMPERIALISM_LAB_TOKEN")
-        .expect("IMPERIALISM_LAB_TOKEN is required");
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| {
+            panic!("IMPERIALISM_LAB_TOKEN must be set to a non-empty secret (an empty token would self-authorize)")
+        });
     let bind = env_str("IMPERIALISM_BIND", "127.0.0.1:8587");
+    // F20: the security model is loopback + Tailscale Serve as the only
+    // front. A non-loopback bind would put the game state on the wire
+    // with a single shared bearer token; refuse it at startup.
+    let host = if let Some(br) = bind.strip_prefix('[') {
+        br.split(']').next().unwrap_or("").to_owned()
+    } else {
+        bind.split(':').next().unwrap_or("").to_owned()
+    };
+    if host != "127.0.0.1" && host != "::1" {
+        panic!(
+            "IMPERIALISM_BIND must be loopback (127.0.0.1 or ::1); front it with `tailscale serve` instead of exposing it directly (got {bind})"
+        );
+    }
 
     let mut session = boot();
     session.set_token(token);
