@@ -147,8 +147,8 @@ brackets; "measured" = verified in the deployed browser this session,
 > **Playtest invitation — "Choose a capital deliberately"** (10-15
 > minutes, browser, ~2026-11-25).
 >
-> URL: `the lab's test instance (Tailscale Serve, /labtest/ path)` (Tailscale
-> network; paste the lab token into the "bearer token" field). Use the
+> URL: the lab's test instance, served over Tailscale at the `/labtest/`
+> path (paste the lab token into the "bearer token" field). Use the
 > "New game" box: pick *historical scenario s0 — Recovery of France
 > 1820* (France) — or a random world if you prefer your own nation.
 >

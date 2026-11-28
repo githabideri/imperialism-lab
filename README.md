@@ -19,6 +19,21 @@ docs/             API contract, upstream findings, verification evidence
 upstream/         (gitignored) pinned checkout of agluszak/imperialism-decomp
 ```
 
+## What this repo is (and is not)
+
+An adapter project: our Rust gateway, a small browser client, a Python
+agent client, patches against the upstream, tests, and documentation.
+It is **not** the game, and it vendors no game code and no game assets
+(see `NOTICE`): the upstream decompilation is a pinned build
+dependency, and the retail art is extracted from a local retail install
+at runtime and served by the gateway, never committed.
+
+Building needs a Rust toolchain (the upstream declares 1.97.1), a
+checkout of the upstream at the pinned commit under `upstream/`, and a
+retail install of the game (for the art export; the gateway runs
+without it, on the standard map).
+
+
 ## Run (on the lab LXC)
 
 ```sh

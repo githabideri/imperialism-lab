@@ -1,0 +1,24 @@
+# NOTICE
+
+imperialism-lab is an adapter, gateway, and documentation project built
+around a decompilation of Imperialism (1997, Interplay) that is not ours:
+
+    agluszak/imperialism-decomp, pinned at commit
+    a46830297f984167c4e0bfb9633030b284476e19
+
+That upstream project is a decompilation/reconstruction of a commercial
+game and its license is unresolved. Accordingly, this repository:
+
+- does not vendor its source. The build expects a checkout of the
+  upstream at the pinned commit under `upstream/` (see README and
+  `docs/BUILD_BASELINE.md`);
+- contains only our own code, eight named patches (unified diffs that
+  modify that code and therefore carry a few of its lines as diff
+  context), our test suites, and our documentation;
+- contains no game assets: no binaries, no picture archives, no art.
+  The browser client fetches retail art from a local retail install at
+  runtime (`scripts/export-retail-art.sh` extracts it).
+
+Our code (gateway/, agents/, tools/, tests/, docs/, patches/, scripts/)
+is licensed MIT (see `LICENSE`). The retail user manual is cited by
+reference only; no passages of it are reproduced here.

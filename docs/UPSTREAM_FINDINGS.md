@@ -150,7 +150,10 @@ PostCombatReports, DecadeCinematic.
   otherwise-identical runs (capability-sync timing in the first
   turns); the early slots and all gameplay-relevant state are
   unaffected.
-- Upstream license unresolved: this repo stays private.'
+- Upstream license unresolved: it is referenced by pinned SHA only and
+  never vendored into this repo. This repo's own code, patches, tests,
+  and docs publish under the MIT license (see `LICENSE`); the upstream
+  is credited in `NOTICE`, and no game assets ship with it.
 
 ## 2026-11-24 evening: TownNaming investigation (ChatGPT amendment, evidence per hierarchy)
 

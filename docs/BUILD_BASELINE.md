@@ -13,7 +13,7 @@ reports never depend on session memory.
 | Game data at boot | the retail strings archive `Data/STR#ENU.GOB` (loaded into `RetailAssets` at boot; source of season names, town-name pools, UI strings) |
 | Checkpoint format | lab v2 (version field `2`: full `GameState` JSON incl. RNG + the live `next_region_marker_id` metadata; PlayerOrders-only boundary). v1 (no counter) remains restorable with the retail-faithful reset. |
 | Standard fixture | random game, difficulty Normal, nation 2 (Prussia), seed-text 42, clock 0, runtime seed 42 |
-| Production | systemd `imperialism-lab` on CT 118, loopback `127.0.0.1:8587`, bearer token from `/etc/imperialism-lab.env` (0640, never in docs), Tailscale Serve `the lab's Tailscale Serve URL`; `Restart=no` by design; in-memory game resets on service restart, checkpoints survive in `/var/lib/imperialism-lab/checkpoints/` |
+| Production | systemd service on a dedicated lab LXC (a Proxmox container in the owner's home lab), gateway bound to loopback only, bearer token from a 0640 env file outside the repo (never in docs), reached over Tailscale Serve; `Restart=no` by design; in-memory game resets on service restart, checkpoints survive in the checkpoint directory |
 
 ## Known display corrections applied 2026-11-25 (P0 audits)
 

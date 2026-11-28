@@ -176,8 +176,8 @@ match yields an Offer Sheet. Work:
 
 ## Environment (the CT)
 
-  (from the estate machine; you run on the CT as root, gateway as
-  user `imperialism`).
+- The lab machine is a Proxmox LXC in the owner's home lab; the gateway
+  runs as an unprivileged user.
 - Lab: /srv/imperialism-lab (git main). Upstream pin:
   /srv/imperialism-lab/upstream (a4683029). Patches:
   patches/imperialism-decomp/ (0001-0005).

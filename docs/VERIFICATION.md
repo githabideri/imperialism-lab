@@ -57,7 +57,7 @@ No panics, no process death across all commands.
   which made browsers display the HTML source instead of rendering —
   fixed in the static routes.
 - Full interaction verified with an automated browser (agent-browser)
-  against `the lab's Tailscale Serve URL`: page renders the
+  against the lab's Tailscale Serve URL: page renders the
   108x60 map (seven major nations colour-coded, water/terrain otherwise),
   turn panel (turn 44 / 1914 / Prussia), current stop (pending town
   naming), action button; clicking `name_pending_town` prompts for a
