@@ -911,10 +911,23 @@ pub fn engineers(&self) -> Value {
     /// bearer gate is the caller's responsibility).
     pub fn state_value(&self) -> Result<serde_json::Value, String> {
         let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        serde_json::to_value(&core.state).map_err(|e| e.to_string())
+        let mut v = serde_json::to_value(&core.state).map_err(|e| e.to_string())?;
+        // F05: the continuation metadata the checkpoint codec carries
+        // outside the retail-serializable state is part of the full
+        // state projection; digests over /state must see it.
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert(
+                "region_marker_id".to_owned(),
+                serde_json::json!(core.state.region_marker_id()),
+            );
+            obj.insert(
+                "interior_planning".to_owned(),
+                serde_json::json!(core.state.interior_planning()),
+            );
+        }
+        Ok(v)
     }
-
-    /// Serialize the current game at a stable boundary for restore after a
+        /// Serialize the current game at a stable boundary for restore after a
     /// restart: the driver must be idle at PlayerOrders with no pending
     /// interactive stop (the point the retail turn machine rests between
     /// turns). The RNG state is part of the serialized state, so a restored
@@ -1257,19 +1270,59 @@ pub fn engineers(&self) -> Value {
                 )
             }
         };
+        // F05: a v2 document is an EXACT-continuation document, so the
+        // continuation metadata is required, not optional: a v2 file
+        // missing it is refused, not silently downgraded to a lossy
+        // restore. v1 documents predate the metadata: they take the
+        // explicitly labelled compatibility path.
+        let exact = version == 2;
+        if exact
+            && (doc.get("region_marker_id").and_then(Value::as_i64).is_none()
+                || doc.get("interior_planning").map_or(true, |v| v.is_null()))
+        {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "incomplete_v2",
+                    "detail": format!("{name}: v2 checkpoint missing continuation metadata (region_marker_id / interior_planning); it was written by a build that does not carry it, so it cannot be an exact restore")}),
+            );
+        }
+        if !exact {
+            eprintln!("imperialism-lab gateway: {name}: v1 compatibility restore (retail-faithful reset of continuation metadata)");
+        }
         if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
             state.set_region_marker_id(id as i32);
         }
-        // v2 checkpoints carry the per-major interior-minister planning
-        // fields (not in the retail format; a reset would make the
-        // restored minister re-request work already in flight).
+        // The per-major interior-minister planning fields (not in the
+        // retail format; a reset would make the restored minister
+        // re-request work already in flight).
         if let Some(v) = doc.get("interior_planning") {
-            if let Ok(items) = serde_json::from_value::<
+            match serde_json::from_value::<
                 Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>
             >(v.clone()) {
-                state.restore_interior_planning(&items);
+                Ok(items) => state.restore_interior_planning(&items),
+                Err(e) if exact => {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "bad_interior_planning",
+                            "detail": format!("{name}: {e}")}),
+                    )
+                }
+                Err(_) => {}
             }
         }
+        // F05: verify the DESERIALIZED phase against the document tag —
+        // the tag alone does not prove the state sits at the boundary
+        // the document claims.
+        if observation::phase_of(&state) != 5 {
+            return (
+                StatusCode::CONFLICT,
+                json!({"error": "phase_mismatch",
+                    "detail": format!("{name}: the document claims the PlayerOrders boundary but the restored state is at phase {} ({})",
+                        observation::phase_of(&state),
+                        observation::phase_name(observation::phase_of(&state)))}),
+            );
+        }
+        // The app re-injects the retail story-id catalog on every load
         // The app re-injects the retail story-id catalog on every load
         // (ui/load_save.rs); the serialized state does not carry it.
         state.set_game_data(imperialism_core::GameData::from_news_story_ids(
@@ -3045,7 +3098,21 @@ fn run_action(
             let stop = c.state.advance_turn();
             let body = json!({"order": order, "quantity": quantity, "result": result});
             record(c, req, action, &body, &stop);
-            Ok(stop)
+            // F16: the core's verdict belongs in the response envelope, not
+            // only in the event stream. A rejected order is a 422 refusal.
+            // The session still advanced (the retail dialog close advances
+            // the phase machine whatever the row's outcome), so the event
+            // and the phase advance are recorded before this answer; a
+            // replay of the request returns the same original outcome.
+            match update {
+                imperialism_core::CityOrderUpdate::Applied => Ok(stop),
+                imperialism_core::CityOrderUpdate::Rejected(limit) => Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "rejected",
+                        "detail": format!("order `{order}` quantity {quantity}: the core refused it (limit {} / {:?})",
+                            limit.maximum, limit.constraint)}),
+                )),
+            }
         }
         ActionKind::EngineerConstruct { unit, choice } => {
             let choice_name = choice.clone();

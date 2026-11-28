@@ -64,8 +64,12 @@ PLAYER_ROUTES = [
 
 
 def digest(value):
-    """sha256 over the canonical (key-sorted) JSON form of a document."""
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    """F05: sha256 over the document in serialization (insertion)
+    order, not key-sorted: the gateway serializes ordered maps in the
+    core's iteration order, which is continuation-significant, so the
+    fingerprint must be order-sensitive to catch what sorting would
+    hide."""
+    return hashlib.sha256(json.dumps(value, sort_keys=False).encode()).hexdigest()
 
 
 # ---------------------------------------------------------------------------

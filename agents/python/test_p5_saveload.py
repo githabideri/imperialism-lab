@@ -32,6 +32,53 @@ import json
 import os
 import sys
 
+def decide(boots_deterministic, da_c, dc_c, dc2_c=None):
+    """F02-strict verdict for the save/restore exactness test.
+
+    A PASS requires the restored continuation to equal the uninterrupted
+    control.  Where fresh boots are not bit-identical, the control
+    comparison is not valid; agreement of two independent restores is
+    then a documented finding, and it must never be printed as a claim
+    that the continuation matched the control.
+    Returns (status, text) with status in {"pass", "fail", "finding"}.
+    """
+    if boots_deterministic:
+        if da_c == dc_c:
+            return ("pass",
+                    "unbroken control continuation == restored "
+                    "continuation (fresh boots deterministic)")
+        return ("fail",
+                "exact restore diverged from the uninterrupted control "
+                "(A=%s C=%s)" % (da_c[:16], dc_c[:16]))
+    if dc2_c is None or dc_c != dc2_c:
+        return ("fail",
+                "two independent restores diverge (C=%s C2=%s)"
+                % (dc_c[:16], (dc2_c or "missing")[:16]))
+    return ("finding",
+            "documented: fresh scenario boots are not bit-identical; "
+            "restored continuation is exact within the restore family "
+            "(C==C2) and is not comparable to the uninterrupted control")
+
+
+def _selftest():
+    """The gate must reject the failure modes it exists to catch."""
+    x, y, z = "a" * 32, "b" * 32, "c" * 32
+    assert decide(True, x, x)[0] == "pass"
+    assert decide(True, x, y)[0] == "fail", \
+        "must fail: deterministic boots, control diverged"
+    assert decide(True, x, y, z)[0] == "fail", \
+        "must fail: deterministic boots, control diverged (C2 irrelevant)"
+    assert decide(False, x, y, z)[0] == "fail", \
+        "must fail: restore family diverged"
+    assert decide(False, x, y, y)[0] == "finding"
+    print("SELFTEST: save/restore verdict logic rejects false success")
+
+
+if "--selftest" in sys.argv:
+    _selftest()
+    sys.exit(0)
+
+
 from p5common import LabGame
 
 PORT_A = 8653
@@ -151,7 +198,7 @@ def main():
         a2.kill()
 
     boots_deterministic = (da_b == da2_b) and (da_c == da2_c)
-    verdict = None
+    dc2_c = None
     if not boots_deterministic:
         c2 = LabGame(PORT_C, shared_ckdir=fixdir)
         try:
@@ -159,42 +206,15 @@ def main():
             _, dc2_c = drive(c2, "C2", to_warm=False, cont=CONT)
         finally:
             c2.kill()
-        if dc_c == dc2_c:
-            verdict = ("fresh scenario boots are NOT bit-identical "
-                       "(finding); restore+continue is deterministic "
-                       "across two independent restores")
-        else:
-            raise SystemExit(
-                "FAIL: continuation digests diverge (A=%s C=%s C2=%s)"
-                % (da_c[:12], dc_c[:12], dc2_c[:12]))
-    else:
-        if da_c == dc_c:
-            verdict = ("unbroken control continuation == restored "
-                       "continuation (fresh scenario boots are "
-                       "deterministic)")
-        else:
-            # control diverged; prove restore+continue determinism
-            # with a second independent restore instead
-            c2 = LabGame(PORT_C, shared_ckdir=fixdir)
-            try:
-                check(c2, c2.checkpoint_load(name), "C2")
-                _, dc2_c = drive(c2, "C2", to_warm=False, cont=CONT)
-            finally:
-                c2.kill()
-            if dc_c == dc2_c:
-                verdict = ("restore+continue deterministic across two "
-                           "fresh gateways (fresh scenario boots are "
-                           "NOT bit-identical: boundary digests "
-                           "differ) — reported as a finding")
-            else:
-                raise SystemExit(
-                    "FAIL: neither the control nor the double-restore "
-                    "continuation matched (A=%s C=%s C2=%s)"
-                    % (da_c[:12], dc_c[:12], dc2_c[:12]))
-
+    status, verdict = decide(boots_deterministic, da_c, dc_c, dc2_c)
     print("VERDICT: %s" % verdict)
-    print("PASS: s0 scenario checkpoint restores on a fresh gateway "
-          "and the continuation matches the control")
+    if status == "fail":
+        raise SystemExit("FAIL: %s" % verdict)
+    if status == "finding":
+        print("RESULT: %s" % verdict)
+    else:
+        print("PASS: s0 scenario checkpoint restores on a fresh gateway "
+              "and the continuation matches the control")
 
 
 if __name__ == "__main__":

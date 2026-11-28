@@ -112,21 +112,34 @@ fn boot() -> GameSession {
                 doc.get("state").cloned().unwrap_or(serde_json::Value::Null),
             )
             .unwrap_or_else(|e| panic!("checkpoint {path}: bad state: {e}"));
-            // v2 checkpoints carry the live region-marker counter (v1 did not;
-            // those restore with the retail-faithful reset to 1).
-            if let Some(id) = doc.get("region_marker_id").and_then(serde_json::Value::as_i64) {
-                state.set_region_marker_id(id as i32);
-            }
-            // v2 checkpoints carry the per-major interior-minister planning
-            // fields (not in the retail format; a reset would make the
-            // restored minister re-request work already in flight).
-            if let Some(v) = doc.get("interior_planning") {
-                if let Ok(items) = serde_json::from_value::<
-                    Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>
-                >(v.clone()) {
-                    state.restore_interior_planning(&items);
+            // F05: v2 is an exact-continuation format — the continuation
+            // metadata is required, not optional; a v2 document missing
+            // it is refused instead of silently downgraded. v1 documents
+            // predate the metadata and take the compatibility path.
+            if version == 2 {
+                match (
+                    doc.get("region_marker_id").and_then(serde_json::Value::as_i64),
+                    doc.get("interior_planning").cloned(),
+                ) {
+                    (Some(id), Some(ip)) if !ip.is_null() => {
+                        state.set_region_marker_id(id as i32);
+                        let items: Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)> =
+                            serde_json::from_value(ip)
+                                .unwrap_or_else(|e| panic!("checkpoint {path}: bad interior_planning: {e}"));
+                        state.restore_interior_planning(&items);
+                    }
+                    _ => panic!(
+                        "checkpoint {path}: v2 document missing continuation metadata (region_marker_id / interior_planning)"
+                    ),
                 }
+            } else {
+                eprintln!("imperialism-lab gateway: {path}: v1 compatibility restore (retail-faithful reset of continuation metadata)");
             }
+            if observation::phase_of(&state) != 5 {
+                panic!("checkpoint {path}: restored state is not at the PlayerOrders boundary (phase {})",
+                    observation::phase_of(&state));
+            }
+            // The app re-injects the retail story-id catalog on every load
             // The app re-injects the retail story-id catalog on every load
             // (ui/load_save.rs); the serialized state does not carry it.
             state.set_game_data(imperialism_core::GameData::from_news_story_ids(
@@ -562,7 +575,9 @@ async fn checkpoint(
             // decision is never answered here to make saving possible.
             (StatusCode::CONFLICT, Json(serde_json::json!({"error": "save_unavailable", "detail": e, "player": "Saving is available at the end of your orders phase, with no decision pending. If a choice is waiting (a trade offer, a report, a battle), resolve it first."}))).into_response()
         })?;
-    let dir = env_str("IMPERIALISM_CHECKPOINT_DIR", "/var/tmp/imperialism-lab-checkpoints");
+    // F03: the same default as list/load/autosave, so a default-config
+    // save is visible to the default-config load list.
+    let dir = env_str("IMPERIALISM_CHECKPOINT_DIR", "/var/lib/imperialism-lab/checkpoints");
     std::fs::create_dir_all(&dir).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,

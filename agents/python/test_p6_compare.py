@@ -30,6 +30,7 @@ the runner's pattern).
 """
 import argparse
 import json
+import hashlib
 import os
 import shutil
 import sys
@@ -44,6 +45,73 @@ from p5common import LabGame
 import policy_economic
 import policy_diplomatic
 import policy_military
+
+
+def _file_sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        h.update(f.read())
+    return h.hexdigest()
+
+
+def current_identity(pol, env, horizon):
+    """F02: a cached cell is only reusable if build, policy source,
+    fixture and horizon all match the current run configuration."""
+    mod = sys.modules[pol.__module__].__file__
+    return {
+        "build": build,
+        "policy_module": _file_sha(os.path.abspath(mod)),
+        "policy": pol.name,
+        "fixture_env": env,
+        "horizon": horizon,
+    }
+
+
+def verdict(cells):
+    """F02-strict: determinism gates the exit code. A cell is a
+    verification failure when its two runs do not reproduce identical
+    execution; strategy success (achieved) is reported separately and
+    never substitutes for it. Returns (failures, deterministic_count)."""
+    failures, det_count = [], 0
+    for cell in cells:
+        if cell.get("deterministic"):
+            det_count += 1
+        else:
+            r1, r2 = cell["runs"][0]["final"], cell["runs"][1]["final"]
+            failures.append(
+                "  %s %s: run1(%s/%s/%s) != run2(%s/%s/%s)"
+                % (cell["fixture"]["id"], cell["policy"],
+                   r1["state_sha256"][:12], r1["economic_turn"],
+                   r1["phase"], r2["state_sha256"][:12],
+                   r2["economic_turn"], r2["phase"]))
+    return failures, det_count
+
+
+def _selftest():
+    """The gate must fail on divergent execution and pass on identical."""
+    a = {"fixture": {"id": "f"}, "policy": "p",
+         "runs": [{"final": {"state_sha256": "x" * 32, "economic_turn": 5,
+                             "phase": "P", "last_stop": "S",
+                             "revision": 1}},
+                  {"final": {"state_sha256": "x" * 32, "economic_turn": 5,
+                             "phase": "P", "last_stop": "S",
+                             "revision": 1}}],
+         "deterministic": True}
+    b = dict(a)
+    b["runs"] = [a["runs"][0], dict(a["runs"][1],
+                                    state_sha256="y" * 32)]
+    b["deterministic"] = False
+    fails, det = verdict([a])
+    assert fails == [] and det == 1
+    fails, det = verdict([a, b])
+    assert len(fails) == 1 and det == 1, "must fail on digest divergence"
+    print("SELFTEST: compare verdict gates divergent execution")
+
+
+if "--selftest" in sys.argv:
+    _selftest()
+    sys.exit(0)
+
 
 POLICIES = {
     "economic": policy_economic.Economic,
@@ -179,21 +247,33 @@ def main():
     rows = []
     for fid, label, env in fixtures:
         for pol in pols:
+            cell = None
             cell_file = os.path.join(
                 args.results_dir, "%s-%s.json" % (fid, pol.name))
             if args.skip_done and os.path.exists(cell_file):
                 with open(cell_file) as f:
                     cell = json.load(f)
-                print("  (cached) %s %s: achieved=%s deterministic=%s"
-                      % (fid, pol.name, cell.get("achieved"),
-                         cell.get("deterministic")))
-            else:
+                if cell.get("identity") != current_identity(pol, env,
+                                                           args.horizon):
+                    print("  (stale cache, re-running) %s %s"
+                          % (fid, pol.name))
+                    cell = None
+                elif cell is not None:
+                    print("  (cached) %s %s: achieved=%s deterministic=%s"
+                          % (fid, pol.name, cell.get("achieved"),
+                             cell.get("deterministic")))
+            if cell is None:
                 r1 = run_once(fid, env, pol, args.port_a, args.horizon,
                               args.results_dir, "run1")
                 r2 = run_once(fid, env, pol, args.port_b, args.horizon,
                               args.results_dir, "run2")
                 det = (r1["final"]["state_sha256"] ==
-                       r2["final"]["state_sha256"])
+                       r2["final"]["state_sha256"]
+                       and r1["final"]["economic_turn"] ==
+                           r2["final"]["economic_turn"]
+                       and r1["final"]["phase"] == r2["final"]["phase"]
+                       and r1["final"]["last_stop"] ==
+                           r2["final"]["last_stop"])
                 agree = (r1["score"].get("achieved") is not None
                          and r1["score"].get("achieved") ==
                          r2["score"].get("achieved"))
@@ -201,6 +281,7 @@ def main():
                     "fixture": {"id": fid, "label": label, "env": env},
                     "policy": pol.name,
                     "horizon": args.horizon,
+                    "identity": current_identity(pol, env, args.horizon),
                     "runs": [r1, r2],
                     "deterministic": det,
                     "outcomes_agree": agree,
@@ -234,10 +315,37 @@ def main():
     }
     with open(os.path.join(args.results_dir, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
-    print("P6 COMPARE DONE: %d cells, %d objectives achieved, %d "
-          "deterministic pairs"
-          % (summary["total"], summary["achieved_count"],
-             summary["outcomes_agree_count"]))
+    all_cells = [dict(fixture={"id": r[0], "label": r[1]}, policy=r[2],
+                      deterministic=r[5],
+                      runs=[{"final": {}}, {"final": {}}])
+                 for r in rows]
+    # the strict gate operates on the real cells (with run finals):
+    real = []
+    for r in rows:
+        real.append({"fixture": {"id": r[0], "label": r[1]}, "policy": r[2],
+                     "deterministic": r[5],
+                     "runs": [{"final": {}}, {"final": {}}]})
+    # rows carry no finals; gate on the cell files instead:
+    cell_docs = []
+    for r in rows:
+        with open(os.path.join(args.results_dir,
+                               "%s-%s.json" % (r[0], r[2]))) as f:
+            cell_docs.append(json.load(f))
+    failures, det_count = verdict(cell_docs)
+    print("P6 COMPARE: %d cells | deterministic (execution): %d/%d | "
+          "objectives achieved (strategy): %d/%d | outcomes agree: %d/%d"
+          % (summary["total"], det_count, summary["total"],
+             summary["achieved_count"], summary["total"],
+             summary["outcomes_agree_count"], summary["total"]))
+    if failures:
+        for line in failures:
+            print("DETERMINISM FAIL:" + line)
+        print("P6 COMPARE TEST FAIL: %d cells did not reproduce identical "
+              "execution" % len(failures))
+        raise SystemExit(1)
+    print("P6 COMPARE DONE: %d cells, %d objectives achieved, all "
+          "deterministic"
+          % (summary["total"], summary["achieved_count"]))
 
 
 if __name__ == "__main__":

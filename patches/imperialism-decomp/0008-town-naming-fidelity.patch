@@ -1,102 +1,44 @@
-Subject: [PATCH] lab 0008: town naming fidelity
+Subject: [PATCH] lab 0008: town naming - deterministic generated names (documented extension)
 
-The decompiled core named every major capital with the literal
-placeholder strings "Frog City"/"FrogCity" (its unconnected
-town-name dialog only rolls a suggestion slot). This patch gives
-every home town a generated name from the same ethnic toponym
-grammar family that names provinces and ships, drawn from a
-dedicated, checkpoint-persisted LCG stream (town_names) seeded
-from the runtime seed, so names are deterministic per world and
-never disturb the zone-status, map-generation or CRT streams.
+EVIDENCE CLASS: this is a presentation/behaviour EXTENSION, not a
+replication of the retail naming mechanism. The retail town-name dialog
+(TTownNameDialog, STR#7250) offers the player eight fixed suggestion
+strings; it does not free-generate names. This patch instead gives every
+home town a name drawn from the decompilation's ethnic toponym grammar
+(the same family that names provinces and ships), from a dedicated
+checkpoint-persisted LCG stream (RngState.town_names) seeded from the
+runtime seed: names are deterministic per world and never disturb the
+zone-status, map-generation or CRT streams. The original placeholder
+strings ("Frog City"/"FrogCity") marked unconnected marker towns.
+Regenerated 2026-11-28 as the exact delta pin+0001..0007 -> applied
+tree, including the two test RngState constructors the first 0008
+omitted (which left the published test build uncompilable).
 
---- a/rust/crates/imperialism-core/src/rng.rs
-+++ b/rust/crates/imperialism-core/src/rng.rs
-@@ -92,6 +92,11 @@
-     pub crt_rand: RetailCrtRng,
-     pub map_generation: RetailLcg,
-     pub zone_status: RetailLcg,
-+    /// LAB patch 0008: dedicated town-name stream (separate from the
-+    /// zone-status stream so naming never disturbs zone outcomes).
-+    /// Pre-patch documents load with [`RngState::default_town_names`].
-+    #[serde(default = "crate::rng::default_town_names")]
-+    pub town_names: RetailLcg,
- }
- 
- impl RngState {
-@@ -118,6 +123,11 @@
-     }
- }
- 
-+/// LAB patch 0008: fixed default for pre-patch documents.
-+pub fn default_town_names() -> RetailLcg {
-+    RetailLcg::from_state(0x77aa_55cc)
-+}
-+
- #[cfg(test)]
- mod tests {
-     use super::*;
-@@ -127,7 +137,17 @@
-             crt_rand: RetailCrtRng::from_state(crt_rand),
-             map_generation: RetailLcg::from_state(0x1122_3344),
-             zone_status: RetailLcg::from_state(0x5566_7788),
-+            town_names: RetailLcg::from_state(0x99aa_bbcc),
-         }
-+    }
-+
-+    #[test]
-+    /// LAB patch 0008: pre-patch documents (no `town_names` field) load
-+    /// with the fixed default stream.
-+    fn pre_patch_documents_load_with_the_default_town_names_stream() {
-+        let json = r#"{"crt_rand": 123, "map_generation": 456, "zone_status": 789}"#;
-+        let rng: RngState = serde_json::from_str(json).unwrap();
-+        assert_eq!(rng.town_names, default_town_names());
-     }
- 
-     #[test]
+Regenerated as the exact delta pin+0001..0007 -> applied tree, replacing the
+first 0008 (which left two test RngState constructors unfixed).
 
---- a/rust/crates/imperialism-core/src/mapped_flavor_text.rs
-+++ b/rust/crates/imperialism-core/src/mapped_flavor_text.rs
-@@ -3011,6 +3011,14 @@
-     generate_variant(rng, NATION_VARIANTS[usize::from(nation.get())])
- }
+--- a/rust/crates/imperialism-core/src/city_industry.rs
++++ b/rust/crates/imperialism-core/src/city_industry.rs
+@@ -153,7 +153,8 @@
+             crt_rand: RetailCrtRng::from_state(1),
+             map_generation: RetailLcg::from_state(2),
+             zone_status: RetailLcg::from_state(3),
+-        };
++    town_names: crate::rng::default_town_names(),
++};
  
-+/// LAB patch 0008: town names draw from the same ethnic toponym grammar
-+/// family that names provinces and ships; the retail town-name dialog
-+/// (STR# 7250 suggestions) belongs to this family. Exposed so the lab's
-+/// rename tooling can regenerate historical placeholder names.
-+pub fn generate_town_name(rng: &mut RetailLcg, nation: NationId) -> String {
-+    generate_ethnic_name(rng, nation)
-+}
-+
- #[cfg(test)]
- mod tests {
-     use super::*;
-
---- a/rust/crates/imperialism-core/src/nations.rs
-+++ b/rust/crates/imperialism-core/src/nations.rs
-@@ -156,6 +156,8 @@
-     /// `treasury`, whether the slot is the `human` player, and its scenario
-     /// `city`. Normal+ human homes remain unset until capital selection places them;
-     /// Introductory/Easy and AI homes are placed during random-game construction.
-+    /// The town carries its LAB patch 0008 generated name (the decompiled
-+    /// placeholder was the literal "Frog City"/"FrogCity" marker string).
-     pub(crate) fn for_random_start(
-         nation: MajorNationId,
-         treasury: i32,
-@@ -164,11 +166,10 @@
-         foreign_minister_personality: ForeignMinisterPersonality,
-         city: CityState,
-         display_name: String,
-+        town_name: String,
-     ) -> Self {
-         let mut town = TownState::for_frog_city(TileId::new(0), nation.nation());
--        if human {
--            town.name = "Frog City".to_owned();
--        }
-+        town.name = town_name;
-         Self {
-             auto: (!human).then(AutoGreatPowerState::default),
-             common: NationCommonState::from_parts(
+         assert_eq!(
+             state.allocate_random_resource_counts(5, &mut output, &mut rng),
+@@ -177,7 +178,8 @@
+             crt_rand: RetailCrtRng::from_state(1),
+             map_generation: RetailLcg::from_state(2),
+             zone_status: RetailLcg::from_state(3),
+-        };
++    town_names: crate::rng::default_town_names(),
++};
+         assert_eq!(
+             state.allocate_random_resource_counts(0, &mut output, &mut rng),
+             0
 
 --- a/rust/crates/imperialism-core/src/city_site.rs
 +++ b/rust/crates/imperialism-core/src/city_site.rs
@@ -167,44 +109,30 @@ never disturb the zone-status, map-generation or CRT streams.
          assert_eq!(state.map[home].owner_nation, Some(TileOwnerTag::new(6)));
          assert!(state.map[home].flags.is_city());
 
---- a/rust/crates/imperialism-core/src/city_industry.rs
-+++ b/rust/crates/imperialism-core/src/city_industry.rs
-@@ -153,7 +153,9 @@
-             crt_rand: RetailCrtRng::from_state(1),
-             map_generation: RetailLcg::from_state(2),
-             zone_status: RetailLcg::from_state(3),
--        };
-+        ,
-+    town_names: crate::rng::default_town_names(),
-+};
- 
-         assert_eq!(
-             state.allocate_random_resource_counts(5, &mut output, &mut rng),
-@@ -177,7 +179,9 @@
-             crt_rand: RetailCrtRng::from_state(1),
-             map_generation: RetailLcg::from_state(2),
-             zone_status: RetailLcg::from_state(3),
--        };
-+        ,
-+    town_names: crate::rng::default_town_names(),
-+};
-         assert_eq!(
-             state.allocate_random_resource_counts(0, &mut output, &mut rng),
-             0
-
---- a/rust/crates/imperialism-core/src/trade.rs
-+++ b/rust/crates/imperialism-core/src/trade.rs
-@@ -761,7 +761,9 @@
-                 crt_rand: RetailCrtRng::from_state(1),
-                 map_generation: RetailLcg::from_state(1),
-                 zone_status: RetailLcg::from_state(1),
--            },
-+            ,
-+    town_names: crate::rng::default_town_names(),
-+},
-             market: crate::TradeMarketState::default(),
-             technology: crate::TechnologyState::default(),
-             diplomacy: crate::DiplomacyState::for_random_start(
+--- a/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
++++ b/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
+@@ -34,6 +34,7 @@
+     difficulty: Difficulty,
+     localized_names: bool,
+     zone_status_rng: &mut RetailLcg,
++    town_names_rng: &mut RetailLcg,
+ ) {
+     let province_adjacency = build_province_adjacency(world);
+     for nation in MajorNationId::all().rev() {
+@@ -66,8 +67,11 @@
+         let (_, mut home_town) = major
+             .towns
+             .shift_remove_entry(&old_tile)
+-            .expect("random great power has its initial FrogCity marker");
+-        home_town.name = "FrogCity".to_owned();
++            .expect("random great power has its initial home-town marker");
++        // LAB patch 0008: the placed AI capital keeps its generated name
++        // (draw order follows the 6..0 major rebuild, after the 0..6
++        // bootstrap draws).
++        home_town.name = crate::mapped_flavor_text::generate_town_name(town_names_rng, nation.nation());
+         home_town.owner_nation = nation.nation();
+         major.towns.insert(home, home_town);
+         // `QueueMapActionMissionsForPortZoneCandidates` runs only for setup-mode-2 AI.
 
 --- a/rust/crates/imperialism-core/src/create_random_game/mod.rs
 +++ b/rust/crates/imperialism-core/src/create_random_game/mod.rs
@@ -320,30 +248,6 @@ never disturb the zone-status, map-generation or CRT streams.
  }
  /// `TMapMgr::ChooseNationSetupProfilesForOpenSlots` followed by the foreign-minister
 
---- a/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
-+++ b/rust/crates/imperialism-core/src/create_random_game/city_placement.rs
-@@ -34,6 +34,7 @@
-     difficulty: Difficulty,
-     localized_names: bool,
-     zone_status_rng: &mut RetailLcg,
-+    town_names_rng: &mut RetailLcg,
- ) {
-     let province_adjacency = build_province_adjacency(world);
-     for nation in MajorNationId::all().rev() {
-@@ -66,8 +67,11 @@
-         let (_, mut home_town) = major
-             .towns
-             .shift_remove_entry(&old_tile)
--            .expect("random great power has its initial FrogCity marker");
--        home_town.name = "FrogCity".to_owned();
-+            .expect("random great power has its initial home-town marker");
-+        // LAB patch 0008: the placed AI capital keeps its generated name
-+        // (draw order follows the 6..0 major rebuild, after the 0..6
-+        // bootstrap draws).
-+        home_town.name = crate::mapped_flavor_text::generate_town_name(town_names_rng, nation.nation());
-         home_town.owner_nation = nation.nation();
-         major.towns.insert(home, home_town);
-         // `QueueMapActionMissionsForPortZoneCandidates` runs only for setup-mode-2 AI.
 --- a/rust/crates/imperialism-core/src/lib.rs
 +++ b/rust/crates/imperialism-core/src/lib.rs
 @@ -175,7 +175,17 @@
@@ -365,6 +269,131 @@ never disturb the zone-status, map-generation or CRT streams.
  pub use scenario::ScenarioInstruction;
  pub use tables::{
      MAJOR_NATION_COUNT, MINOR_NATION_COUNT, MajorNationTable, MinorNationTable, NATION_COUNT,
+
+--- a/rust/crates/imperialism-core/src/mapped_flavor_text.rs
++++ b/rust/crates/imperialism-core/src/mapped_flavor_text.rs
+@@ -3011,6 +3011,14 @@
+     generate_variant(rng, NATION_VARIANTS[usize::from(nation.get())])
+ }
+ 
++/// LAB patch 0008: town names draw from the same ethnic toponym grammar
++/// family that names provinces and ships; the retail town-name dialog
++/// (STR# 7250 suggestions) belongs to this family. Exposed so the lab's
++/// rename tooling can regenerate historical placeholder names.
++pub fn generate_town_name(rng: &mut RetailLcg, nation: NationId) -> String {
++    generate_ethnic_name(rng, nation)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+
+--- a/rust/crates/imperialism-core/src/nations.rs
++++ b/rust/crates/imperialism-core/src/nations.rs
+@@ -156,6 +156,8 @@
+     /// `treasury`, whether the slot is the `human` player, and its scenario
+     /// `city`. Normal+ human homes remain unset until capital selection places them;
+     /// Introductory/Easy and AI homes are placed during random-game construction.
++    /// The town carries its LAB patch 0008 generated name (the decompiled
++    /// placeholder was the literal "Frog City"/"FrogCity" marker string).
+     pub(crate) fn for_random_start(
+         nation: MajorNationId,
+         treasury: i32,
+@@ -164,11 +166,10 @@
+         foreign_minister_personality: ForeignMinisterPersonality,
+         city: CityState,
+         display_name: String,
++        town_name: String,
+     ) -> Self {
+         let mut town = TownState::for_frog_city(TileId::new(0), nation.nation());
+-        if human {
+-            town.name = "Frog City".to_owned();
+-        }
++        town.name = town_name;
+         Self {
+             auto: (!human).then(AutoGreatPowerState::default),
+             common: NationCommonState::from_parts(
+
+--- a/rust/crates/imperialism-core/src/recruitment.rs
++++ b/rust/crates/imperialism-core/src/recruitment.rs
+@@ -575,6 +575,7 @@
+             crt_rand: RetailCrtRng::from_state(1),
+             map_generation: RetailLcg::from_state(0),
+             zone_status: RetailLcg::from_state(0),
++            town_names: crate::rng::default_town_names(),
+         };
+         state.nations.majors[&MajorNationId::new(0)] = nation;
+         state
+
+--- a/rust/crates/imperialism-core/src/rng.rs
++++ b/rust/crates/imperialism-core/src/rng.rs
+@@ -92,6 +92,11 @@
+     pub crt_rand: RetailCrtRng,
+     pub map_generation: RetailLcg,
+     pub zone_status: RetailLcg,
++    /// LAB patch 0008: dedicated town-name stream (separate from the
++    /// zone-status stream so naming never disturbs zone outcomes).
++    /// Pre-patch documents load with [`RngState::default_town_names`].
++    #[serde(default = "crate::rng::default_town_names")]
++    pub town_names: RetailLcg,
+ }
+ 
+ impl RngState {
+@@ -118,6 +123,11 @@
+     }
+ }
+ 
++/// LAB patch 0008: fixed default for pre-patch documents.
++pub fn default_town_names() -> RetailLcg {
++    RetailLcg::from_state(0x77aa_55cc)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -127,7 +137,17 @@
+             crt_rand: RetailCrtRng::from_state(crt_rand),
+             map_generation: RetailLcg::from_state(0x1122_3344),
+             zone_status: RetailLcg::from_state(0x5566_7788),
++            town_names: RetailLcg::from_state(0x99aa_bbcc),
+         }
++    }
++
++    #[test]
++    /// LAB patch 0008: pre-patch documents (no `town_names` field) load
++    /// with the fixed default stream.
++    fn pre_patch_documents_load_with_the_default_town_names_stream() {
++        let json = r#"{"crt_rand": 123, "map_generation": 456, "zone_status": 789}"#;
++        let rng: RngState = serde_json::from_str(json).unwrap();
++        assert_eq!(rng.town_names, default_town_names());
+     }
+ 
+     #[test]
+
+--- a/rust/crates/imperialism-core/src/test_support.rs
++++ b/rust/crates/imperialism-core/src/test_support.rs
+@@ -165,6 +165,7 @@
+             crt_rand: RetailCrtRng::from_state(1),
+             map_generation: RetailLcg::from_state(1),
+             zone_status: RetailLcg::from_state(1),
++            town_names: crate::rng::default_town_names(),
+         },
+         market: TradeMarketState::default(),
+         technology: crate::TechnologyState::default(),
+
+--- a/rust/crates/imperialism-core/src/trade.rs
++++ b/rust/crates/imperialism-core/src/trade.rs
+@@ -761,7 +761,8 @@
+                 crt_rand: RetailCrtRng::from_state(1),
+                 map_generation: RetailLcg::from_state(1),
+                 zone_status: RetailLcg::from_state(1),
+-            },
++    town_names: crate::rng::default_town_names(),
++},
+             market: crate::TradeMarketState::default(),
+             technology: crate::TechnologyState::default(),
+             diplomacy: crate::DiplomacyState::for_random_start(
+
 --- a/rust/crates/imperialism-formats/src/legacy_save/project.rs
 +++ b/rust/crates/imperialism-formats/src/legacy_save/project.rs
 @@ -1081,6 +1081,9 @@
@@ -377,3 +406,4 @@ never disturb the zone-status, map-generation or CRT streams.
              },
              market: trade_market_state(&self.market),
              technology: technology_state(&self.technology),
+

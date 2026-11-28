@@ -132,8 +132,12 @@ class LabGame(Game):
                     body={"name": name}, method="POST", token=self.token)
 
     def state_digest(self):
+        """F05: the digest is over the document in serialization order.
+        The gateway serializes ordered maps in the core's iteration
+        order, and that order is continuation-significant; sorting
+        keys would erase the very property the P5 work established."""
         st = self.full_state()
-        raw = json.dumps(st, sort_keys=True).encode()
+        raw = json.dumps(st, sort_keys=False).encode()
         return hashlib.sha256(raw).hexdigest()
 
     def tactical_fingerprint(self):

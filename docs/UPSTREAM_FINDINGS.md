@@ -157,6 +157,11 @@ PostCombatReports, DecadeCinematic.
 
 ## 2026-11-24 evening: TownNaming investigation (ChatGPT amendment, evidence per hierarchy)
 
+> **Evidence class (2026-11-28, external review): documented extension.** The retail
+> town-name dialog offers eight fixed suggestion strings (STR#7250); it does not
+> free-generate. The generated names here are a deterministic presentation
+> choice, not the original naming mechanism.
+
 The original C++ (decomp/ tree, in the pinned checkout) was traced for the
 town-naming question. Findings, with confidence levels:
 
