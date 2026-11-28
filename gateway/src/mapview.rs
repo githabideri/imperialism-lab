@@ -170,9 +170,14 @@ pub fn build_map_view(snapshot: &Value, human: u8) -> Value {
 
     // Units by tile. Civilians carry a tile location; military units sit
     // in provinces (no tile in this engine), so the map shows civilians.
+    // F07: viewer-relative: only the player's own civilian units are
+    // listed (the original's strategic map shows no foreign civilians).
     let mut civ_by_tile: std::collections::HashMap<u64, Vec<Value>> = std::collections::HashMap::new();
     if let Some(units) = snapshot["civilian_units"].as_object() {
         for (id, u) in units {
+            if u["owner_nation"].as_u64() != Some(human as u64) {
+                continue;
+            }
             if u["location"]["OnMap"].is_null() {
                 continue;
             }
@@ -236,10 +241,20 @@ pub fn build_map_view(snapshot: &Value, human: u8) -> Value {
             "coast": coast[i],
             "border": border[i],
             "resources": resources,
-            "dev": {
-                "surface": dev.and_then(|d| d.get("surface")).and_then(Value::as_i64),
-                "extractive": dev.and_then(|d| d.get("extractive")).and_then(Value::as_i64),
-            },
+            // F07: the development figures are visible only on tiles
+            // whose resource this player can see.
+            "dev": json!({
+                "surface": if visible {
+                    dev.and_then(|d| d.get("surface")).and_then(Value::as_i64)
+                } else {
+                    None
+                },
+                "extractive": if visible {
+                    dev.and_then(|d| d.get("extractive")).and_then(Value::as_i64)
+                } else {
+                    None
+                },
+            }),
             "town": town,
             "units": units,
         }));

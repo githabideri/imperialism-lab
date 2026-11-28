@@ -280,9 +280,16 @@ pub fn city_orders(&self) -> Value {
 pub fn roster(&self) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    // F07: viewer-relative: the roster is the player's own force count,
+    // not the world's (the original's army/roster screens show only
+    // the player's units and fleet).
+    let human = c.human.get();
     let mut civilian: serde_json::Map<String, Value> = serde_json::Map::new();
     if let Some(units) = snap["civilian_units"].as_object() {
         for u in units.values() {
+            if u["owner_nation"].as_u64() != Some(human as u64) {
+                continue;
+            }
             let kind = u["unit_type"].as_str().unwrap_or("?").to_owned();
             let owner = u["owner_nation"].as_u64().unwrap_or(0);
             let cell = civilian
@@ -305,6 +312,9 @@ pub fn roster(&self) -> Value {
     let mut military: serde_json::Map<String, Value> = serde_json::Map::new();
     if let Some(units) = snap["military_units"].as_object() {
         for u in units.values() {
+            if u["owner_nation"].as_u64() != Some(human as u64) {
+                continue;
+            }
             let kind = u["unit_type"].as_str().unwrap_or("?").to_owned();
             let owner = u["owner_nation"].as_u64().unwrap_or(0);
             let cell = military
@@ -327,6 +337,9 @@ pub fn roster(&self) -> Value {
     let mut ships: serde_json::Map<String, Value> = serde_json::Map::new();
     if let Some(list) = snap["ships"].as_object() {
         for s in list.values() {
+            if s["nation"].as_u64() != Some(human as u64) {
+                continue;
+            }
             let kind = s["ship_type"].as_str().unwrap_or("?").to_owned();
             let owner = s["nation"].as_u64().unwrap_or(0);
             let cell = ships.entry(kind).or_insert_with(|| json!({}));
@@ -352,6 +365,9 @@ pub fn roster(&self) -> Value {
     let mut ship_fleet: serde_json::Map<String, Value> = serde_json::Map::new();
     if let Some(majors) = snap["nations"]["majors"].as_object() {
         for (nation, m) in majors {
+            if nation != &human.to_string() {
+                continue;
+            }
             let mut per_type: serde_json::Map<String, Value> = serde_json::Map::new();
             if let Some(obj) = m["city"]["ship_order_count_by_type"].as_object() {
                 for (name, count) in obj {
@@ -1770,6 +1786,10 @@ pub fn engineers(&self) -> Value {
                 .get(usize::from(id))
                 .cloned()
                 .and_then(|v| v.as_str().map(str::to_owned));
+            // F07: the exact treasury is the player's own books only;
+            // foreign nations carry the standing and the bands instead
+            // (the original's diplomacy screen shows no foreign
+            // treasury figures).
             let mut row = json!({
                 "nation": id,
                 "name": name,
@@ -1782,9 +1802,11 @@ pub fn engineers(&self) -> Value {
                 "trade_policy": trade_policy,
                 "grant": grant,
                 "posted_policy": posted,
-                "treasury": common.get("treasury"),
                 "territory": common.get("owned_regions").and_then(|r| r.as_array()).map(|r| r.len()),
             });
+            if id == human.get() {
+                row["treasury"] = common.get("treasury").cloned().unwrap_or(Value::Null);
+            }
             if is_major {
                 if let Some(arr) = common
                     .get("trade_policy_by_nation")
@@ -1799,13 +1821,16 @@ pub fn engineers(&self) -> Value {
                 let major_id = MajorNationId::new(id);
                 let military = c.state.diplomacy_military_power_band(major_id);
                 let industry = c.state.diplomacy_industry_band(major_id);
-                let population = entry["city"]["population"]
-                    .get("count")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0);
                 row["military_band"] = json!(military);
                 row["industry_band"] = json!(industry);
-                row["population"] = json!(population);
+                // F07: the exact population is own books only.
+                if id == human.get() {
+                    let population = entry["city"]["population"]
+                        .get("count")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    row["population"] = json!(population);
+                }
             } else {
                 let minor_id = MinorNationId::new(id);
                 let favorite = c.state.favorite_trade_partner(minor_id);

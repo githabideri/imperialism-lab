@@ -305,6 +305,23 @@ pub fn build_map_render(state: &Value, human: u8) -> Value {
                 )
             };
 
+            // F07: viewer-relative. The development level and the
+            // resource ids ride the payload only when the resource is
+            // visible to this player; an undiscovered deposit must not
+            // be inferable from the tile row (the retail map draws
+            // nothing at a hidden deposit).
+            let (s_val, e_val) = if vis {
+                (Value::from(dev["surface"].as_u64().unwrap_or(0) as u8),
+                 Value::from(dev["extractive"].as_u64().unwrap_or(0) as u8))
+            } else {
+                (Value::Null, Value::Null)
+            };
+            let (r1_val, r2_val) = if vis {
+                (r1.map(Value::from).unwrap_or(Value::Null),
+                 r2.map(Value::from).unwrap_or(Value::Null))
+            } else {
+                (Value::Null, Value::Null)
+            };
             json!([
                 terrain_repr(t["terrain"].as_str().unwrap_or("water")),
                 t["gate"].as_i64().unwrap_or(0).clamp(0, 15) as u8,
@@ -318,10 +335,10 @@ pub fn build_map_render(state: &Value, human: u8) -> Value {
                 nation_or_null(&t["secondary_owner_nation"], nations_count),
                 nation_or_null(&t["former_owner_nation"], nations_count),
                 flag_bits(t["flags"].as_str().unwrap_or("")),
-                dev["surface"].as_u64().unwrap_or(0) as u8,
-                dev["extractive"].as_u64().unwrap_or(0) as u8,
-                r1.map(Value::from).unwrap_or(Value::Null),
-                r2.map(Value::from).unwrap_or(Value::Null),
+                s_val,
+                e_val,
+                r1_val,
+                r2_val,
                 dir_bits(t["transport_links"].as_str().unwrap_or("")),
                 dir_bits(t["pending_rail_links"].as_str().unwrap_or("")),
                 fort,
