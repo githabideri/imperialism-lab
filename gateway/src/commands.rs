@@ -245,6 +245,12 @@ pub struct CommandRequest {
     /// The revision the client last observed (optional staleness check).
     #[serde(default)]
     pub expected_revision: Option<u64>,
+    /// F12: the session (generation) id the client last observed
+    /// (optional). A replacement (new game / checkpoint load) rotates
+    /// the session and resets the revision; this check catches the
+    /// replacement that a revision check cannot (both sides at 0).
+    #[serde(default)]
+    pub expected_session_id: Option<u64>,
 }
 
 impl CommandRequest {

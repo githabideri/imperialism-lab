@@ -76,6 +76,12 @@ struct Core {
     /// panic on corrupted state.
     poisoned: bool,
     revision: u64,
+    /// F12: the session (generation) id. Rotated on every replacement
+    /// (new game / checkpoint load), which resets the revision to 0;
+    /// the pair (session_id, revision) is therefore a unique position
+    /// in the game's history and lets a client detect that the game it
+    /// last observed has been replaced, not merely advanced.
+    session_id: u64,
     events: VecDeque<Value>,
     seq: u64,
     replay_order: Vec<String>,
@@ -884,6 +890,7 @@ pub fn engineers(&self) -> Value {
                 poisoned: false,
             end: None,
                 revision: 0,
+                session_id: 0,
                 events: VecDeque::new(),
                 seq: 0,
                 replay_order: Vec::new(),
@@ -1137,10 +1144,11 @@ pub fn engineers(&self) -> Value {
     /// destroys the current game. Before any replacement the current game
     /// is auto-snapshotted (see auto_checkpoint_before_replace).
     pub async fn new_game(&self, setup_json: &Value) -> (StatusCode, Value) {
-        let auto = match self.auto_checkpoint_before_replace() {
-            Ok(a) => a,
-            Err(r) => return r,
-        };
+        // Post-battery fix (F03): the request body is validated
+        // BEFORE the pre-replace autosave. An invalid body (bad
+        // nation, bad difficulty, ...) is a 422 and must never reach
+        // the snapshot gate; a valid body in an unsavable phase is
+        // the only request that gets the 409 auto-checkpoint answer.
         let setup = match crate::gamefactory::GameSetup::from_json(setup_json) {
             Ok(s) => s,
             Err(e) => {
@@ -1149,6 +1157,20 @@ pub fn engineers(&self) -> Value {
                     json!({"error": "invalid_setup", "detail": e}),
                 )
             }
+        };
+        // Post-battery fix: semantic validation (scenario exists, nation
+        // selectable) also precedes the gate, so the 409 the gate returns
+        // is only ever the answer to a VALID request in an unsavable
+        // phase.
+        if let Err(e) = crate::gamefactory::validate_new_game(&self.assets, &setup) {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "invalid_setup", "detail": e}),
+            );
+        }
+        let auto = match self.auto_checkpoint_before_replace() {
+            Ok(a) => a,
+            Err(r) => return r,
         };
         let runtime_seed = setup_json["runtime_seed"]
             .as_u64()
@@ -1184,6 +1206,8 @@ pub fn engineers(&self) -> Value {
             c.poisoned = false;
             c.end = None;
             c.revision = 0;
+            // F12: a replacement is a new session generation.
+            c.session_id += 1;
             c.events.clear();
             c.seq = 0;
             c.replay.clear();
@@ -1441,6 +1465,8 @@ pub fn engineers(&self) -> Value {
             c.poisoned = false;
             c.end = None;
             c.revision = 0;
+            // F12: a replacement is a new session generation.
+            c.session_id += 1;
             c.events.clear();
             c.seq = 0;
             c.replay.clear();
@@ -1484,11 +1510,22 @@ pub fn engineers(&self) -> Value {
 
     /// Single-lock read: the whole observation document built in one pass so
     /// the JSON can never show a half-applied state.
+    /// F12: the session (generation) id of the current game. Single-lock
+    /// read; every replacement (new game / checkpoint load) rotates it.
+    pub fn session_id(&self) -> u64 {
+        self.core.lock().unwrap_or_else(|e| e.into_inner()).session_id
+    }
+
     pub fn observation(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
         // safe, only further mutations are refused.
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-        observation::build_observation(&c.state, c.revision, c.human, c.last_stop.as_deref(), &self.assets)
+        let mut o = observation::build_observation(&c.state, c.revision, c.human, c.last_stop.as_deref(), &self.assets);
+        // F12: the observation carries the session identity, so a client
+        // can later prove (or disprove) that it is still talking to the
+        // game it observed.
+        o["session_id"] = serde_json::json!(c.session_id);
+        o
     }
 
     /// Single-lock read of the serialized `turn` table (health route).
@@ -2394,6 +2431,21 @@ fn apply_locked(
         }
     }
 
+    // F12: session (generation) identity first. A revision is only
+    // meaningful inside one session — after a replacement it restarts
+    // at 0 — so a client that observed session 3 must not be able to
+    // issue commands against a fresh session 4 that happens to sit at
+    // the same revision.
+    if let Some(expected) = req.expected_session_id {
+        if expected != c.session_id {
+            return Err((
+                StatusCode::CONFLICT,
+                json!({"error": "stale_session",
+                       "expected": expected, "actual": c.session_id,
+                       "detail": "the game you last observed has been replaced (new game or checkpoint load); re-observe before issuing commands"}),
+            ));
+        }
+    }
     // Stale revision: the caller's view is older than ours.
     if let Some(expected) = req.expected_revision {
         if expected != c.revision {

@@ -24,10 +24,10 @@ What this lane now proves on the same 1815 Prussia random fixture
       "applied") makes the factory produce 1 arm per production
       cycle. On the first cycle with >= 3 arms in stock and >= 3 low
       workers (measured: cycle 4) the lane posts
-      `military_recruit:regular_infantry` quantity 3 and asserts the
-      EVENT result reads "applied" — the F16-proof way of reading
-      acceptance (the envelope is asserted separately, below, as the
-      known defect).
+      `military_recruit:regular_infantry` quantity 3 and asserts both
+      the envelope (accepted — the core admits the order at entry
+      once the resources exist, the post-F16 honest shape) and the
+      EVENT result reading "applied".
   R1a The ordered KIND appears: exactly 3 new units of kind
       "regulars" (the slot's 1815 recipe), with new ids, one cycle
       after the order — the core's `produce_city_units` commit.
@@ -43,10 +43,12 @@ What this lane now proves on the same 1815 Prussia random fixture
       are the control arm's ids shifted by exactly the three ordered
       units — the shared global id sequence showing the recruit's
       footprint.
-  R2  The t0 warship order is the live F16 witness: the response
-      envelope says "accepted" while the event result is
-      "rejected (limit 0 / Resources)" — the lane asserts BOTH, and
-      asserts the slot's own `limiting_constraint` is "resources".
+  R2  The t0 warship order is the live F16 witness, post-fix:
+      refuse-at-issue is canonical (retail validates orders at
+      entry), so the envelope is an honest 422 refusal naming the
+      core's reason (limit 0 / Resources), the event stream keeps
+      the audit record, and the slot shows its limiting constraint
+      with a zero queued quantity.
   R3  The armies/navy views carry the P4 shape (unchanged from the
       original lane).
   R4  Two independent boots of the ordered arm: byte-identical
@@ -158,11 +160,21 @@ def run_arm(gw, do_recruit):
     gw.drain_to_player_orders()
     human = gw.observation()["turn"]["human_nation"]
 
-    # R2: the t0 warship order — the live F16 witness.
+    # R2: the t0 warship order — the live F16 witness, post-fix.
+    # Refuse-at-issue is canonical: the core refuses the order at
+    # entry (the opening city has no steel, the ship's limit is 0)
+    # and retail's city dialog validates orders at entry the same
+    # way — you cannot queue an unaffordable order. The post-F16
+    # envelope is honest: a 422 refusal naming the core's reason.
+    # The event stream keeps the audit record, and the slot stays
+    # visible with its limiting constraint but a zero queued
+    # quantity (nothing was enqueued).
     r = gw._cmd("set_city_order",
                 {"order": "ship:warship_early_primary", "quantity": 2})
-    assert r.get("status") == "accepted", \
+    assert r.get("http_status") == 422 and r.get("error") == "rejected", \
         "warship order envelope unexpected: %r" % r
+    assert "limit 0 / Resources" in r.get("detail", ""), \
+        "refusal detail should name the core's reason: %r" % r
     ws_res = event_result(gw, "ship:warship_early_primary")
     assert ws_res == "rejected (limit 0 / Resources)", \
         "warship order event result unexpected: %r (F16 witness)" % ws_res
@@ -174,6 +186,8 @@ def run_arm(gw, do_recruit):
     constraint = slot.get("limiting_constraint")
     assert constraint == "resources", \
         "warship slot limiting_constraint %r (expected resources)" % constraint
+    assert slot.get("quantity") == 0, \
+        "refused order must not enqueue a quantity: %r" % slot
 
     # Chain start: build the arms factory, then feed it.
     r = gw._cmd("set_city_order",
@@ -357,7 +371,7 @@ def main():
     # --- R2: the F16 witness and the slot precondition ---------------
     assert a1["ws_result"] == c["ws_result"] == "rejected (limit 0 / Resources)"
     assert a1["constraint"] == c["constraint"] == "resources"
-    print("R2 warship order: envelope accepted, event %r, slot %r"
+    print("R2 warship order: honest 422 refusal, event %r, slot %r"
           % (a1["ws_result"], a1["constraint"]))
 
     # --- R4: determinism across the two ordered boots ----------------

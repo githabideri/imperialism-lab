@@ -83,6 +83,15 @@ def loc_tile(v):
     return v
 
 
+# The F17 launcher scrubs every IMPERIALISM_* var from the driver's
+# environment (including any the runner exported), so the lane owns
+# its checkpoint dir: a fresh unique dir per run under /var/tmp
+# (never the production checkpoint dir), owned by the user running it.
+import tempfile
+
+CKPT_DIR = tempfile.mkdtemp(prefix="imp-ckpt-mre-")
+
+
 def boot():
     global _proc
     p = subprocess.Popen(
@@ -96,7 +105,8 @@ def boot():
              "IMPERIALISM_DIFFICULTY": "normal",
              "IMPERIALISM_RANDOM_SEED": "42",
              "IMPERIALISM_RANDOM_CLOCK": "0",
-             "IMPERIALISM_SEED": "42"},
+             "IMPERIALISM_SEED": "42",
+             "IMPERIALISM_CHECKPOINT_DIR": CKPT_DIR},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not KEEP:
         atexit.register(p.terminate)
@@ -283,11 +293,15 @@ def main():
     # capital's depot + port + level-1 fort (lab patch 0002).
     advance_one_turn()
 
-    # Recruit a land regiment (the P4 surface).
+    # A city order on the P4 surface. (Post-F16 refuse-at-issue is
+    # canonical: the old turn-1 recruit was always refused — the
+    # opening city has no arms — and the pre-F16 "accepted" envelope
+    # hid it. The retail chain is metalworks first; measured viable
+    # at turn 1 after the opening auto-build.)
     r = post("set_city_order",
-             order="military_recruit:regular_infantry", quantity=3)
-    assert r.get("status") == "accepted", f"recruit rejected: {r}"
-    print("recruit order accepted (regular_infantry x3)")
+             order="expansion:metalworks", quantity=1)
+    assert r.get("status") == "accepted", f"metalworks rejected: {r}"
+    print("metalworks order accepted (expansion:metalworks x1)")
 
     # --- the port cycle (the transport suite's proven loop) -----------
     # move the engineer to a coastal site (the action endpoint says

@@ -173,6 +173,49 @@ def main():
         print(f"scenario boot ok: s0 ('{s0['title']}') -> nation "
               f"{r['human_nation']}, capital selection")
 
+        # The scenario game opens its capital selection mid-scenario
+        # (turn 20, not turn 0). The pre-replace autosave gate only
+        # opens at a savable boundary (PlayerOrders), so the game is
+        # settled first: place the first legal capital site, close the
+        # pending stops, advance to PlayerOrders. From there every
+        # replacement below is safe (a snapshot is always possible) and
+        # the rejection tests keep their game-untouched assertions.
+        for _ in range(40):
+            obs, _ = call("/v1/games/local/observation")
+            phase = obs["turn"]["phase"]
+            if phase == "PlayerOrders":
+                break
+            if phase == "CapitalSelection":
+                human = obs["turn"]["human_nation"]
+                tiles = call("/v1/games/local/map")[0]["tiles"]
+                placed = False
+                for t in tiles:
+                    if t.get("owner") != human or t.get("terrain") not in \
+                            {"plains", "farmland", "forest", "desert"}:
+                        continue
+                    if not call(
+                            "/v1/games/local/capital-preview?tile=%d" % t["i"]
+                    )[0].get("legal"):
+                        continue
+                    r2, c2 = call("/v1/games/local/commands",
+                                  {"action": "confirm_capital_site",
+                                   "args": {"tile": t["i"]}})
+                    if c2 is None or c2 == 200:
+                        placed = True
+                        break
+                assert placed, "no legal capital site for the scenario game"
+            else:
+                stop = obs.get("last_stop")
+                if stop:
+                    call("/v1/games/local/commands",
+                         {"action": "close_" + stop.split(":")[0],
+                          "args": {}})
+                else:
+                    call("/v1/games/local/commands", {"action": "advance"})
+        else:
+            raise SystemExit("scenario game never reached PlayerOrders")
+        print("scenario game settled to PlayerOrders (savable boundary)")
+
         # --- invalid setups ----------------------------------------------
         cases = [
             ({"mode": "random", "nation": 7, "difficulty": "normal"},
@@ -222,19 +265,28 @@ def main():
         gw.terminate()
         gw.wait(timeout=15)
 
-    # --- production-shaped instance refuses the same call ----------------
+    # --- production-shaped instance: same call is now permitted ----------
+    # Since 2026-11-28 new games are no longer gated to test instances
+    # (the hard 403 sessions_disabled was removed; the
+    # auto-checkpoint safety net is the protection). The boot fixture
+    # is a turn-0 opening game (capital selection in progress), which
+    # the snapshot gate treats as carrying nothing of value, so the
+    # replacement proceeds with auto_checkpoint: null and the new
+    # game is immediately observable.
     gw2 = boot("0")
     try:
         wait_ready(gw2)
-        st0, _ = call("/v1/games/local/state")
         r, code = call("/v1/games/local/new-game",
                        {"mode": "random", "nation": 2, "difficulty": "normal",
                         "seed_text": "42", "random_clock": 0})
-        assert code == 403, (code, r)
-        assert r.get("error") == "sessions_disabled", r
-        st1, _ = call("/v1/games/local/state")
-        assert digest(st1) == digest(st0), "game mutated by a rejected new-game"
-        print("production instance ok: new-game refused (403), game untouched")
+        assert code is None or code == 201, (code, r)
+        assert r.get("created") is True, r
+        assert r.get("human_nation") == 2, r
+        assert r.get("auto_checkpoint") is None, \
+            "turn-0 opening game has nothing to snapshot: %r" % r
+        st, _ = call("/v1/games/local/state")
+        assert st is not None
+        print("production instance ok: new-game permitted, auto_checkpoint null (turn-0), new game observable")
         print("NEW GATEWAY-FLAG PASS")
     finally:
         gw2.terminate()

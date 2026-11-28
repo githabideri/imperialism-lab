@@ -102,6 +102,50 @@ impl GameSetup {
     }
 }
 
+/// Post-battery fix: every new-game request is validated BEFORE the
+/// pre-replace auto-snapshot gate. These are the cheap checks that do
+/// not need the map generator: an invalid request (bad nation, missing
+/// scenario, non-selectable scenario nation) is a 422 and must never
+/// reach the gate — the gate's 409 is reserved for valid requests in
+/// an unsavable phase.
+pub fn validate_new_game(assets: &RetailAssets, setup: &GameSetup) -> Result<(), String> {
+    match setup {
+        GameSetup::Checkpoint { .. } => Err(
+            "checkpoint restore is the boot path; use the checkpoint load command in-session".into(),
+        ),
+        GameSetup::Random {
+            seed_text: _,
+            clock: _,
+            nation,
+            difficulty: _,
+        } => {
+            MajorNationId::try_new(*nation)
+                .map(|_| ())
+                .ok_or_else(|| format!("nation {nation} out of range (0..6)"))
+        }
+        GameSetup::Scenario { id, nation } => {
+            let smid = ScenarioMapId::new(*id as u16);
+            assets
+                .scenario_map(smid)
+                .map_err(|e| format!("missing scenario s{id}: {e:?}"))?;
+            assets
+                .scenario_script(smid)
+                .map_err(|e| format!("missing scenario s{id}: {e:?}"))?;
+            let info = read_scenario_info(assets, *id)?;
+            if let Some(n) = nation {
+                let h = MajorNationId::try_new(*n)
+                    .ok_or_else(|| format!("nation {n} out of range (0..6)"))?;
+                if info.difficulty_by_nation[h].is_none() {
+                    return Err(format!(
+                        "nation {n} is not selectable in scenario s{id} (the scenario's own metadata does not list it)"
+                    ));
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
 pub fn create_game(
     assets: &RetailAssets,
     runtime_seed: u32,

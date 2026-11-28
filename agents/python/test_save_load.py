@@ -51,6 +51,16 @@ def call(path, token, body=None):
         return {}, None  # gateway not up yet
 
 
+# The F17 launcher scrubs every IMPERIALISM_* var from the driver's
+# environment (including any the runner exported), so the lane owns
+# its checkpoint dir: a fresh unique dir per run, owned by the user
+# running it (a fixed shared path is sticky-ownership-fragile when
+# different users run the lane).
+import tempfile
+
+CKPT_DIR = os.environ.get("IMPERIALISM_CHECKPOINT_DIR") or \
+    tempfile.mkdtemp(prefix="imp-ckpt-saveload-")
+
 def boot(token, sessions, extra=None):
 # the test owns its fixture: never inherit the production env
     # (IMPERIALISM_* carries the production game, e.g. a
@@ -179,7 +189,7 @@ def main():
     token_a = f"slA-{int(time.time())}"
     token_b = f"slB-{int(time.time())}"
     gw_a = boot(token_a, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/tmp/imperialism-lab-checkpoints-test"})
+                               CKPT_DIR})
     atexit.register(gw_a.terminate)
     try:
         wait_ready(token_a, gw_a)
@@ -241,7 +251,7 @@ def main():
         gw_a.wait(timeout=15)
 
         gw_b = boot(token_b, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                                   "/var/tmp/imperialism-lab-checkpoints-test"})
+                                   CKPT_DIR})
         atexit.register(gw_b.terminate)
         try:
             wait_ready(token_b, gw_b)
@@ -265,20 +275,25 @@ def main():
             gw_a.wait(timeout=15)
 
     # --- leg D: production-shaped instance + invalid names --------------
+    # Since 2026-11-28 loads are no longer gated to test instances
+    # (the hard 403 sessions_disabled was removed; the
+    # auto-checkpoint safety net is the protection), so a production-
+    # shaped instance answers like any other: a missing file is 404
+    # not_found, and a rejected load never mutates the game.
     token_d = f"slD-{int(time.time())}"
     gw_d = boot(token_d, "0", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/tmp/imperialism-lab-checkpoints-test"})
+                               CKPT_DIR})
     atexit.register(gw_d.terminate)
     try:
         wait_ready(token_d, gw_d)
         st0, _ = call("/v1/games/local/state", token=token_d)
         r, code = call("/v1/games/local/checkpoints/load",
                        body={"name": "nope.json"}, token=token_d)
-        assert code == 403, (code, r)
-        assert r.get("error") == "sessions_disabled", r
+        assert code == 404, (code, r)
+        assert r.get("error") == "not_found", r
         st1, _ = call("/v1/games/local/state", token=token_d)
         assert digest(st1) == digest(st0), "rejected load mutated the game"
-        print("leg D ok: production instance refuses loads (403), game untouched")
+        print("leg D ok: production instance: missing file 404 not_found, game untouched")
         print("SAVE/LOAD LEG D PASS")
     finally:
         gw_d.terminate()
@@ -287,7 +302,7 @@ def main():
     # 422s (missing file / traversal) on a sessions-enabled instance:
     token_e = f"slE-{int(time.time())}"
     gw_e = boot(token_e, "1", {"IMPERIALISM_CHECKPOINT_DIR":
-                               "/var/tmp/imperialism-lab-checkpoints-test"})
+                               CKPT_DIR})
     try:
         wait_ready(token_e, gw_e)
         st0, _ = call("/v1/games/local/state", token=token_e)

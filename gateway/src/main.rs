@@ -625,6 +625,17 @@ async fn new_game(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, Response> {
     authorize(&headers, &session)?;
+    // F12: a client may prove it is replacing the game it last
+    // observed; a different generation is a conflict, not a silent
+    // replacement of a game the client has not seen.
+    if let Some(expected) = body["expected_session_id"].as_u64() {
+        if expected != session.session_id() {
+            return Ok((StatusCode::CONFLICT,
+                Json(serde_json::json!({"error": "stale_session",
+                                        "expected": expected,
+                                        "actual": session.session_id()}))));
+        }
+    }
     let (status, resp) = session.new_game(&body).await;
     Ok((status, Json(resp)))
 }
@@ -658,6 +669,15 @@ async fn checkpoints_load(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, Response> {
     authorize(&headers, &session)?;
+    // F12: same replacement-proof as new-game.
+    if let Some(expected) = body["expected_session_id"].as_u64() {
+        if expected != session.session_id() {
+            return Ok((StatusCode::CONFLICT,
+                Json(serde_json::json!({"error": "stale_session",
+                                        "expected": expected,
+                                        "actual": session.session_id()}))));
+        }
+    }
     let name = body["name"].as_str().unwrap_or("");
     let (status, resp) = session.load_checkpoint(name);
     Ok((status, Json(resp)))
