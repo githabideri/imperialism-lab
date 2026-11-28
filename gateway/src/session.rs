@@ -2465,8 +2465,7 @@ fn apply_locked(
     let phase = phase_of(&c.state);
     let last_stop = c.last_stop.as_deref();
     if !matches!(action, ActionKind::Advance)
-        && !stop_allows(&action, last_stop)
-        && !permitted_phases(&action).contains(&phase)
+        && !gate_allows(&action, last_stop, phase)
     {
         return Err((
             StatusCode::CONFLICT,
@@ -2474,6 +2473,7 @@ fn apply_locked(
                 "error": "wrong_phase",
                 "action": action.name(),
                 "phase": observation::phase_name(phase),
+                "stop": last_stop.unwrap_or(""),
             }),
         ));
     }
@@ -3958,6 +3958,33 @@ fn state_difficulty(state: &GameState) -> Option<imperialism_core::Difficulty> {
 /// these as modal dialogs at whatever point the driver happens to be, and
 /// the player's close/answer action is legal then. The phase gate below
 /// still applies when no matching stop is pending.
+/// F08: while a DECISION is pending, the stop is the only authority.
+///
+/// The old gate was an OR over two sources: `stop_allows(action,
+/// last_stop) || permitted_phases(action).contains(phase)`. That is
+/// wrong whenever the turn driver has parked on a pending decision —
+/// the phase code lags the stop. A turn stopped at the deal book still
+/// reads QuarterGate, and QuarterGate is one of the phases the
+/// session-end actions "permit", so close_game_score sailed through
+/// the gate at the deal-book stop and hit the core's own assert
+/// (poisoned session). While a decision is pending only the stop
+/// decides which command is legal; the phase fallback applies only
+/// when no decision is pending (None right after boot, or the
+/// turn-in-progress stops player_orders / turn_alerts, where the
+/// player's ordinary orders are exactly what the phase lists
+/// describe).
+fn decision_pending(last_stop: Option<&str>) -> bool {
+    !matches!(last_stop, None | Some("player_orders") | Some("turn_alerts"))
+}
+
+fn gate_allows(action: &ActionKind, last_stop: Option<&str>, phase: i64) -> bool {
+    if decision_pending(last_stop) {
+        stop_allows(action, last_stop)
+    } else {
+        stop_allows(action, last_stop) || permitted_phases(action).contains(&phase)
+    }
+}
+
 fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
     match action {
         ActionKind::AnswerDiplomacyOffer { .. } | ActionKind::AnswerDiplomacyWarJoin { .. } => {
@@ -3998,6 +4025,9 @@ fn stop_allows(action: &ActionKind, last_stop: Option<&str>) -> bool {
         ActionKind::AutoResolveNavalBattle | ActionKind::ResolveNavalBattle => {
             last_stop == Some("naval_battle")
         }
+        // F08: naming was previously gated by phase only; with the stop
+        // authoritative while a decision is pending it needs its own arm.
+        ActionKind::NamePendingTown { .. } => last_stop == Some("town_naming"),
         _ => false,
     }
 }
