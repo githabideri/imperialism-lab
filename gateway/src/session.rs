@@ -13,7 +13,8 @@ use imperialism_core::{
     CivilianOrderRejection, CivilianTileAction, CivilianUnitId, DiplomacyGrant, DiplomacyPolicy,
     GameState, MilitaryUnitId, NavalAggression, NavyOrder, OceanZoneId, PlayerTradeOrder, TileId,
     TradePolicyScore, ProvinceId, TaskForceId, TaskForceTarget,
-    ArmyActionRejection, BattleSide, HoverAction, TacticalHex,
+    ArmyActionRejection, ArmyMapClickOutcome, ArmyMapCursorState, BattleSide, HoverAction,
+    TacticalHex,
 };
 use serde_json::{Value, json};
 
@@ -2760,6 +2761,7 @@ fn run_action(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "validation", "detail": format!("hex {hex} out of range (0..435)")}),
                 ))?;
+                tactical_side_guard(c, c.human)?;
                 match c.state.army_action_at(h) {
                     Ok((act, progress)) => {
                         let action_name = format!("{:?}", act).to_lowercase();
@@ -2788,6 +2790,7 @@ fn run_action(
                 }
             }
             ActionKind::TacticalEndMove => {
+                tactical_side_guard(c, c.human)?;
                 match c.state.finish_selected_army_unit_action() {
                     Ok(progress) => {
                         let ended = progress.stop.is_some();
@@ -2814,6 +2817,7 @@ fn run_action(
                 }
             }
             ActionKind::TacticalCycleTarget => {
+                tactical_side_guard(c, c.human)?;
                 match c.state.cycle_selected_army_target() {
                     Ok(cycle) => {
                         let stop = stop_from_name(c.last_stop.as_deref());
@@ -2832,7 +2836,9 @@ fn run_action(
                 }
             }
             ActionKind::TacticalDelegate => {
-                // Otto-Play: the Defence Minister takes the active side.
+                tactical_side_guard(c, c.human)?;
+                // Otto-Play: the Defence Minister takes the active side
+                // (which is yours, per the guard above).
                 match c.state.auto_play_army_battle_side() {
                     Ok(progress) => {
                         let ended = progress.stop.is_some();
@@ -2859,6 +2865,7 @@ fn run_action(
                 }
             }
             ActionKind::TacticalRetreat => {
+                tactical_side_guard(c, c.human)?;
                 match c.state.retreat_from_army_battle() {
                     Ok(progress) => {
                         let stop = match progress.stop {
@@ -2913,24 +2920,122 @@ fn run_action(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("from province {from} out of range (0..383)")}),
             ))?;
-            let to_p = ProvinceId::try_new(*to as u16).ok_or_else(|| (
+            // Range-checked (the classifier then takes a tile of it).
+            let _to_p = ProvinceId::try_new(*to as u16).ok_or_else(|| (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("to province {to} out of range (0..383)")}),
             ))?;
-            let issue = if *hostile {
-                c.state.issue_army_hostile_order(human.nation(), from_p, to_p)
-            } else {
-                c.state.issue_army_redeploy(from_p, to_p)
+            // F06: the source province must be yours (or a colony of
+            // yours) — the original's army map can only select such a
+            // province (`province_permits_army_selection`), and the core
+            // paths below would happily order whatever was handed to
+            // them. The owner is read from the serialized snapshot (the
+            // live struct's fields are crate-private), mirroring the
+            // original's rule exactly: owner == you, or owner is a minor
+            // whose status is colony_of you.
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            let from_owner = match province_owner_entry(&snap, *from as usize) {
+                None => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation",
+                               "detail": format!("province {from} is not in this game's map")}),
+                    ))
+                }
+                Some(None) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "not_your_province",
+                               "detail": format!("province {from} is unclaimed; only your own provinces (or colonies of yours) can be a move source")}),
+                    ))
+                }
+                Some(Some(o)) => o,
             };
-            match issue {
-                ArmyOrderIssue::Issued => {
+            if !owned_by_human(&snap, from_owner, c.human.get()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "not_your_province",
+                           "detail": format!("province {from} belongs to nation {from_owner} (you are {}); the original's army map only selects your own provinces as a move source", c.human.get())}),
+                ));
+            }
+            // F06: the destination tile is picked exactly as the
+            // original's classifier accepts order targets (land, not a
+            // city marker, not a march overlay), and the move runs
+            // through the original's own click path
+            // (`handle_army_selected_map_click`):
+            //   friendly adjacent     : free redeploy
+            //   friendly non-adjacent : redeploy, movement budget
+            //                           validated AND deducted by the core
+            //   hostile               : war state + sealift validation
+            // so every original precondition is enforced by the core
+            // itself, not by a copy of it.
+            let mut target: Option<u16> = None;
+            if let Some(tiles) = snap["map"]["tiles"].as_array() {
+                for (i, t) in tiles.iter().enumerate() {
+                    if t["province"].as_u64() == Some(*to as u64)
+                        && t["terrain"].as_str() != Some("water")
+                        && !t["flags"].as_str().unwrap_or("").contains("CITY_MARKER")
+                        && t["per_tile_visited"].as_i64().unwrap_or(0) == 0
+                    {
+                        target = Some(i as u16);
+                        break;
+                    }
+                }
+            }
+            let target = target.ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation",
+                       "detail": format!("province {to} has no addressable land tile (city markers and march overlays are not order targets)")}),
+            ))?;
+            let tile = TileId::try_new(target).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+            ))?;
+            let nation = c.human.nation();
+            // Pre-computed for the rejection text; the handler recomputes
+            // it internally (same input, same answer).
+            let cursor = c.state.army_map_cursor_state(nation, Some(from_p), tile, 0, false);
+            // The lab's hostile flag is an addendum the original doesn't
+            // have: the original's click on a foreign province IS the
+            // hostile action. Refuse to cross the caller's stated intent
+            // in either direction.
+            if *hostile
+                && matches!(
+                    cursor,
+                    ArmyMapCursorState::FriendlyAdjacent
+                        | ArmyMapCursorState::FriendlyNonAdjacent
+                        | ArmyMapCursorState::SameProvinceCity
+                ) {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation",
+                           "detail": format!("province {to} is yours; hostile orders target foreign provinces (hostile: false redeployes inside your own provinces)")}),
+                ));
+            }
+            if !*hostile && cursor == ArmyMapCursorState::Hostile {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "validation",
+                           "detail": format!("province {to} is foreign; order against it with hostile: true (a covering war is required)")}),
+                ));
+            }
+            match c.state.handle_army_selected_map_click(nation, from_p, tile) {
+                ArmyMapClickOutcome::IssuedOrders => {
+                    let route = if *hostile {
+                        "hostile"
+                    } else if cursor == ArmyMapCursorState::FriendlyNonAdjacent {
+                        "friendly_non_adjacent"
+                    } else {
+                        "friendly_adjacent"
+                    };
+                    let note = match route {
+                        "hostile" => "idle non-militia units now carry an attack order; the clash (and any capture) resolves in this turn's combat phase. Hostile orders spend no movement budget (sealift capacity was validated at placement).",
+                        "friendly_non_adjacent" => "idle non-militia units now carry a redeploy order; the distance cost this turn's movement budget (the core deducted it), and the move resolves in this turn's combat phase.",
+                        _ => "idle non-militia units now carry a redeploy order (adjacent provinces move free); the move resolves in this turn's combat phase.",
+                    };
                     let body = json!({
                         "from": from, "to": to, "hostile": hostile, "result": "issued",
-                        "note": if *hostile {
-                            "idle non-militia units now carry an attack order; the clash (and any capture) resolves in this turn's combat phase."
-                        } else {
-                            "idle non-militia units now carry a redeploy order; the move resolves in this turn's combat phase."
-                        },
+                        "route": route, "target_tile": target, "note": note,
                     });
                     c.seq += 1;
                     c.events.push_back(json!({
@@ -2946,10 +3051,37 @@ fn run_action(
                     }
                     Ok(stop_from_name(c.last_stop.as_deref()))
                 }
-                other => Err((
+                ArmyMapClickOutcome::OrderRejected(issue) => Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    army_order_rejection(other, *from, *to, *hostile),
+                    army_order_rejection(issue, *from, *to, *hostile),
                 )),
+                other => {
+                    let detail = match (&other, cursor) {
+                        (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::EmptyOrBlocked) => {
+                            if *hostile {
+                                "no idle non-militia units in the source province, or no covering war for the destination (the classifier refuses the hostile placement)".to_string()
+                            } else {
+                                "no idle non-militia units in the source province, or the destination is not reachable for a redeploy".to_string()
+                            }
+                        }
+                        (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::Hostile) =>
+                            "the classifier does not take that as an order target from your province".to_string(),
+                        (&ArmyMapClickOutcome::Marched, _) =>
+                            "the destination tile carries a march overlay; the original marches armies there, which is not an order".to_string(),
+                        (&ArmyMapClickOutcome::SelectedProvince(_), _) =>
+                            "the destination is a city marker; the original re-selects provinces there (no order issued)".to_string(),
+                        (&ArmyMapClickOutcome::Garrison(_), _) =>
+                            "source and destination resolve to the same province".to_string(),
+                        (&ArmyMapClickOutcome::SpyReport(_), _) =>
+                            "the destination is foreign and the original would show a spy report there, not an order".to_string(),
+                        _ => "the destination is not addressable from your selected province".to_string(),
+                    };
+                    Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "not_addressable", "detail": detail,
+                               "cursor": format!("{cursor:?}")}),
+                    ))
+                }
             }
         }
         ActionKind::SetArmyOrders { province, mode } => {
@@ -2957,6 +3089,33 @@ fn run_action(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("province {province} out of range (0..383)")}),
             ))?;
+            // F06: idle orders only apply to your own garrisons (the
+            // original's army toolbar only opens on a selected own
+            // province). Same snapshot rule as move_army.
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            let owner = match province_owner_entry(&snap, *province as usize) {
+                None => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("province {province} is not in this game's map")}),
+                    ))
+                }
+                Some(None) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "not_your_province",
+                               "detail": format!("province {province} is unclaimed; idle orders apply to your own garrisons only")}),
+                    ))
+                }
+                Some(Some(o)) => o,
+            };
+            if !owned_by_human(&snap, owner, c.human.get()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "not_your_province",
+                           "detail": format!("province {province} belongs to nation {owner} (you are {}); idle orders apply to your own garrisons only", c.human.get())}),
+                ));
+            }
             let mode_enum = match mode.as_str() {
                 "sleep" => ArmyIdleOrderMode::Sleep,
                 "latr" => ArmyIdleOrderMode::Latr,
@@ -2994,6 +3153,20 @@ fn run_action(
                     json!({"error": "no_such_unit", "detail": format!("military unit {unit} is not in the state")}),
                 ));
             }
+            // F06: ready/deselect only your own units (the original's
+            // selection toolbar only lists your garrisons).
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            if let Some(uv) = snap["military_units"].get(&unit.to_string()) {
+                if let Some(owner) = uv["owner_nation"].as_u64() {
+                    if owner != c.human.get() as u64 {
+                        return Err((
+                            StatusCode::FORBIDDEN,
+                            json!({"error": "not_your_unit",
+                                   "detail": format!("military unit {unit} belongs to nation {owner} (you are {}); you can only ready your own units", c.human.get())}),
+                        ));
+                    }
+                }
+            }
             let before = c.state.military_unit(uid).map(|u| u.order().code());
             c.state.toggle_garrison_unit_ready(uid);
             let after = c.state.military_unit(uid).map(|u| u.order().code());
@@ -3018,10 +3191,20 @@ fn run_action(
         }
         ActionKind::NavyOrder { force, order, target, target_id } => {
             let force_id = TaskForceId::new(*force as usize);
-            if c.state.task_force(force_id).is_none() {
+            let force_owner = c.state.task_force(force_id).map(|f| f.nation);
+            if force_owner.is_none() {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "no_such_force", "detail": format!("task force {force} is not in the state (re-read the navy view; the engine frees a force when it has no ships left)")}),
+                ));
+            }
+            // F06: navy orders only for your own forces (the original's
+            // navy dialog only opens on your task forces).
+            if force_owner != Some(c.human.nation()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "not_your_force",
+                           "detail": format!("task force {force} belongs to nation {} (you are {}); you can only order your own forces", force_owner.unwrap().get(), c.human.get())}),
                 ));
             }
             let order_raw = match order.as_str() {
@@ -3113,10 +3296,19 @@ fn run_action(
         }
         ActionKind::NavyAggression { force, aggression } => {
             let force_id = TaskForceId::new(*force as usize);
-            if c.state.task_force(force_id).is_none() {
+            let force_owner = c.state.task_force(force_id).map(|f| f.nation);
+            if force_owner.is_none() {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "no_such_force", "detail": format!("task force {force} is not in the state")}),
+                ));
+            }
+            // F06: aggression settings only for your own forces.
+            if force_owner != Some(c.human.nation()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "not_your_force",
+                           "detail": format!("task force {force} belongs to nation {} (you are {}); you can only set aggression on your own forces", force_owner.unwrap().get(), c.human.get())}),
                 ));
             }
             let agg = match aggression.as_str() {
@@ -3253,6 +3445,27 @@ fn run_action(
                 json!({"error": "validation", "detail": format!("unknown construction choice `{choice_name}`")}),
             ))?;
             let uid = imperialism_core::CivilianUnitId::from_serialized(*unit);
+            // F06: construction only with your own engineers (the
+            // original's construction dialog only opens on your units).
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            match snap["civilian_units"].get(&unit.to_string()) {
+                None => {
+                    return Err((
+                        StatusCode::CONFLICT,
+                        json!({"error": "no_such_unit", "detail": format!("engineer {unit} is not in the state")}),
+                    ));
+                }
+                Some(uv) => {
+                    let owner = uv["owner_nation"].as_u64().unwrap_or(u64::MAX);
+                    if owner != c.human.get() as u64 {
+                        return Err((
+                            StatusCode::FORBIDDEN,
+                            json!({"error": "not_your_unit",
+                                   "detail": format!("engineer {unit} belongs to nation {owner} (you are {}); you can only build with your own engineers", c.human.get())}),
+                        ));
+                    }
+                }
+            }
             // Pre-check mirroring the retail construction dialog: the unit
             // must exist, be an idle engineer, and the choice must be one
             // of the options its current position offers.
@@ -4111,4 +4324,70 @@ fn fingerprint(req: &CommandRequest) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+// ---------------------------------------------------------------------------
+// F06 — ownership preconditions for the mutator surface
+// ---------------------------------------------------------------------------
+// The original's UI can only ever SELECT the player's own provinces,
+// units, engineers and task forces; the core's command paths are
+// unconditional executors (they take an id and act). The gateway is
+// therefore the one that enforces the player's identity. The live
+// struct's fields are crate-private to the core, so the ownership facts
+// come from the serialized snapshot (the same pattern move_civilian's
+// owner check uses) and mirror the original's own selection rule
+// (`province_permits_army_selection`: owner == you, or owner is a minor
+// whose status is colony_of you).
+
+/// The province's owner as recorded in the map: `None` if the province
+/// slot does not exist at all, `Some(None)` if it exists but is unclaimed
+/// (no owner nation), `Some(Some(n))` for a claimed province.
+fn province_owner_entry(snap: &Value, province: usize) -> Option<Option<u64>> {
+    let p = snap["map"]["provinces"].as_array()?.get(province)?;
+    Some(p.get("owner").and_then(|v| v.as_u64()))
+}
+
+fn province_owner(snap: &Value, province: usize) -> Option<u64> {
+    match province_owner_entry(snap, province) {
+        Some(Some(o)) => Some(o),
+        _ => None,
+    }
+}
+
+fn nation_is_colony_of(snap: &Value, nation: u64, master: u64) -> bool {
+    match snap["nations"]["minors"].get(nation.to_string()) {
+        Some(e) => e["common"]["status"]["kind"] == json!("colony_of")
+            && e["common"]["status"]["nation"].as_i64() == Some(master as i64),
+        None => false,
+    }
+}
+
+/// You own `owner` either directly (it is your major id) or as a
+/// colonial power (it is a minor in colony-of-you status).
+fn owned_by_human(snap: &Value, owner: u64, human: u8) -> bool {
+    owner == human as u64 || nation_is_colony_of(snap, owner, human as u64)
+}
+
+/// F06: the tactical arms (act on hex, end move, cycle target, delegate,
+/// retreat) operate the side that is ACTIVE on the battlefield. A post
+/// that lands while the other side is active would, in the original,
+/// drive the other side's selected unit — so the gateway refuses it
+/// instead. `play_tactical_battle` is exempt (opening the field acts on
+/// neither side).
+fn tactical_side_guard(c: &Core, human: MajorNationId) -> Result<(), (StatusCode, Value)> {
+    let Some(battle) = c.state.army_battle() else {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": "no_open_battle",
+                   "detail": "no tactical battle is open right now (open it with play_tactical_battle at a land-battle stop)"}),
+        ));
+    };
+    if battle.nation(battle.active_side()).get() != human.get() {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": "not_your_side",
+                   "detail": "the battlefield is on the other side's initiative right now; nothing of yours can be ordered until the turn passes back (end their unit, or let the minister take over)"}),
+        ));
+    }
+    Ok(())
 }
