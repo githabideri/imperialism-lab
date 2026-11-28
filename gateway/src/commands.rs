@@ -233,6 +233,7 @@ pub const ALL_ORDER_NAMES: [&str; 47] = [
 ];
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CommandRequest {
     /// Action name, e.g. "close_newspaper".
     pub action: String,
@@ -477,11 +478,70 @@ pub fn engineer_choice_ref(choice: &str) -> Option<imperialism_core::EngineerCon
     }
 }
 
+/// F16: each action's argument allowlist. The typed command surface
+/// refuses unknown keys instead of ignoring them: a silent ignore
+/// hides a typo in a machine contract, and the original's dialogs
+/// never carry an argument this vocabulary does not.
+fn allowed_args(action: &str) -> &'static [&'static str] {
+    match action {
+        "confirm_capital_site" => &["tile"],
+        "name_pending_town" => &["name", "use_suggestion"],
+        "skip_capital_selection" => &[],
+        "close_newspaper" => &["music"],
+        "finish_player_orders" => &["turn_alerts"],
+        "answer_diplomacy_offer" => &["accept"],
+        "answer_diplomacy_war_join" => &["accept"],
+        "answer_trade_offer" => &["quantity", "stop_buying"],
+        "close_turn_deal_book" => &[],
+        "acknowledge_technology_report" => &[],
+        "close_opening_cinematic" => &[],
+        "close_council_of_governors" => &[],
+        "close_game_score" => &[],
+        "close_high_scores" => &[],
+        "close_post_combat_reports" => &[],
+        "acknowledge_great_power_loss" => &[],
+        "advance" => &[],
+        "auto_resolve_land_battle" => &[],
+        "auto_resolve_naval_battle" => &[],
+        "resolve_land_battle" => &[],
+        "resolve_naval_battle" => &[],
+        "play_tactical_battle" => &[],
+        "tactical_action" => &["hex"],
+        "tactical_end_move" => &[],
+        "tactical_cycle_target" => &[],
+        "tactical_delegate" => &[],
+        "tactical_retreat" => &[],
+        "move_army" => &["from", "to", "hostile"],
+        "set_army_orders" => &["province", "mode"],
+        "ready_army_unit" => &["unit"],
+        "navy_order" => &["force", "order", "target", "target_id"],
+        "navy_aggression" => &["force", "aggression"],
+        "form_navy_force" => &["zone"],
+        "set_city_order" => &["order", "quantity"],
+        "engineer_construct" => &["unit", "choice"],
+        "move_civilian" => &["unit", "tile"],
+        "set_trade_order" => &["commodity", "order", "quantity"],
+        "diplomacy_order" => &[
+            "target", "kind", "grant_amount", "recurring", "policy_score", "confirm",
+        ],
+        _ => &[],
+    }
+}
+
 impl TryFrom<&CommandRequest> for ActionKind {
     type Error = String;
 
     fn try_from(req: &CommandRequest) -> Result<Self, String> {
         let a = &req.args;
+        // F16: unknown argument keys are a rejection, not a silent
+        // ignore (see allowed_args).
+        if let Some(m) = a.as_object() {
+            for k in m.keys() {
+                if !allowed_args(req.action.as_str()).contains(&k.as_str()) {
+                    return Err(format!("unknown arg '{}' for {}", k, req.action));
+                }
+            }
+        }
         let b = |k: &str, d: bool| {
             a.get(k)
                 .map(|v| v.as_bool().ok_or_else(|| format!("arg {k} must be a bool")))
@@ -643,7 +703,10 @@ impl TryFrom<&CommandRequest> for ActionKind {
                 Ok(Self::MoveArmy {
                     from: u32::try_from(from).map_err(|e| e.to_string())?,
                     to: u32::try_from(to).map_err(|e| e.to_string())?,
-                    hostile: a.get("hostile").and_then(|v| v.as_bool()).unwrap_or(false),
+                    // F16: a non-bool "hostile" is a type error, not a
+                    // silent default (the old and_then/unwrap_or read a
+                    // string "true" as false).
+                    hostile: b("hostile", false)?,
                 })
             }
             "set_army_orders" => {
@@ -788,11 +851,24 @@ impl TryFrom<&CommandRequest> for ActionKind {
                         ))
                     }
                 };
-                let quantity = a
-                    .get("quantity")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(1)
-                    .max(1) as i16;
+                // F16: the quantity is typed end to end. The old
+                // `.max(1) as i16` clamped 0 to 1 and wrapped 70000 to
+                // a negative number; both are now clean 422s. Absent
+                // means 1 (a buy line's default); the core still clamps
+                // a sale to stock and merchant capacity.
+                let quantity = match a.get("quantity") {
+                    Some(v) => {
+                        let raw = v
+                            .as_i64()
+                            .ok_or("args.quantity must be an integer")?;
+                        if raw < 1 {
+                            return Err("args.quantity must be >= 1".to_string());
+                        }
+                        i16::try_from(raw)
+                            .map_err(|_| "args.quantity out of range (1..32767)".to_string())?
+                    }
+                    None => 1,
+                };
                 Ok(Self::SetTradeOrder { commodity, order, quantity })
             }
             "diplomacy_order" => {
@@ -800,7 +876,13 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     .get("target")
                     .and_then(|v| v.as_u64())
                     .ok_or("args.target is required (nation id 0..22)")?;
-                let target = NationId::try_new(raw as u8).ok_or_else(|| {
+                // F16: the old `raw as u8` wrapped 256 to 0 (the
+                // player's own nation) and 300 to 44; the u8 range is
+                // checked explicitly now.
+                let n = u8::try_from(raw).map_err(|_| {
+                    "args.target out of range (0..22; 0-6 great powers, 7-22 minor states)".to_string()
+                })?;
+                let target = NationId::try_new(n).ok_or_else(|| {
                     "args.target out of range (0..22; 0-6 great powers, 7-22 minor states)"
                         .to_string()
                 })?;
@@ -813,16 +895,28 @@ impl TryFrom<&CommandRequest> for ActionKind {
                             "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war"
                         )
                     })?;
-                let grant_amount = a
-                    .get("grant_amount")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(1000) as i32;
-                let recurring = a.get("recurring").and_then(|v| v.as_bool()).unwrap_or(false);
-                let policy_score = a
-                    .get("policy_score")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(95) as i32;
-                let confirm = a.get("confirm").and_then(|v| v.as_bool()).unwrap_or(false);
+                // F16: typed end to end — absent keeps the documented
+                // default, present-but-wrong-typed is a 422 (the old
+                // `as i32` wrapped large values; the old as_bool/
+                // unwrap_or read a string as false).
+                let grant_amount = match a.get("grant_amount") {
+                    Some(v) => i32::try_from(
+                        v.as_i64()
+                            .ok_or("args.grant_amount must be an integer (1000/3000/5000/10000)")?,
+                    )
+                    .map_err(|_| "args.grant_amount out of range".to_string())?,
+                    None => 1000,
+                };
+                let recurring = b("recurring", false)?;
+                let policy_score = match a.get("policy_score") {
+                    Some(v) => i32::try_from(
+                        v.as_i64()
+                            .ok_or("args.policy_score must be an integer (95/90/75/50/25/0)")?,
+                    )
+                    .map_err(|_| "args.policy_score out of range".to_string())?,
+                    None => 95,
+                };
+                let confirm = b("confirm", false)?;
                 Ok(Self::DiplomacyOrder {
                     target,
                     kind,

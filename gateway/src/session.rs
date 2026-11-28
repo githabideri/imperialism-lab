@@ -86,7 +86,11 @@ struct Core {
     events: VecDeque<Value>,
     seq: u64,
     replay_order: Vec<String>,
-    replay: HashMap<String, (u64, Value)>, // request_id -> (fingerprint, response body)
+    // request_id -> (fingerprint, revision, exact response body).
+    // F16: an idempotent replay returns the original outcome — the
+    // exact body and revision the first run produced — not a
+    // reconstruction.
+    replay: HashMap<String, (u64, u64, Value)>,
     /// The campaign's terminal outcome, set the first time the turn driver
     /// reaches a terminal stop (victory / player_eliminated /
     /// great_power_loss) and kept until the next new_game or checkpoint
@@ -102,6 +106,32 @@ struct Core {
     /// score, computed from the final state — from here, not from the live
     /// state after the fact.
     end: Option<(String, String, i64, Value, Value)>,
+}
+
+/// The accepted-command envelope: one shape for a fresh application and
+/// for an idempotent replay (the replay adds the `replayed` marker).
+fn accepted_envelope(revision: u64, request_id: &str, body: Value, replayed: bool) -> Value {
+    let mut env = json!({
+        "status": "accepted",
+        "revision": revision,
+        "previous_revision": revision.saturating_sub(1),
+        "request_id": request_id,
+        "body": body,
+    });
+    if replayed {
+        env["replayed"] = json!(true);
+    }
+    env
+}
+
+/// A single command application under the session lock.
+enum ApplyOutcome {
+    /// The command was applied; the value is the response body and the
+    /// revision is the session's new one.
+    Applied(Value),
+    /// An idempotent replay: the value is the exact body and the exact
+    /// revision the original run produced.
+    Replayed { revision: u64, body: Value },
 }
 
 impl GameSession {
@@ -1973,15 +2003,17 @@ pub fn engineers(&self) -> Value {
         })
         .await;
         match out {
-            Ok((revision, Ok(body))) => (
+            Ok((revision, Ok(ApplyOutcome::Applied(body)))) => (
                 StatusCode::OK,
-                json!({
-                    "status": "accepted",
-                    "revision": revision,
-                    "previous_revision": revision - 1,
-                    "request_id": req_id,
-                    "body": body,
-                }),
+                accepted_envelope(revision, &req_id, body, false),
+            ),
+            // F16: an idempotent replay returns the ORIGINAL outcome —
+            // the body and the revision the first run produced (the
+            // session's current revision may be far ahead by now), plus
+            // a replayed marker.
+            Ok((_, Ok(ApplyOutcome::Replayed { revision: rev0, body }))) => (
+                StatusCode::OK,
+                accepted_envelope(rev0, &req_id, body, true),
             ),
             Ok((_, Err((status, body)))) => (status, body),
             Err(_) => (
@@ -1990,6 +2022,7 @@ pub fn engineers(&self) -> Value {
             ),
         }
     }
+
     pub fn tactical(&self) -> Value {
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         tactical_view(&c, c.human)
@@ -2420,7 +2453,7 @@ fn apply_locked(
     human: MajorNationId,
     req: &CommandRequest,
     assets: &RetailAssets,
-) -> Result<Value, (StatusCode, Value)> {
+) -> Result<ApplyOutcome, (StatusCode, Value)> {
     if c.poisoned {
         return Err((
             StatusCode::CONFLICT,
@@ -2438,17 +2471,10 @@ fn apply_locked(
     // different payload is a conflict. (Evicted ids may be reused.)
     let fp = fingerprint(req);
     if !req.request_id.is_empty() {
-        if let Some(&(prev_fp, _)) = c.replay.get(req.request_id.as_str()) {
+        if let Some(&(prev_fp, prev_rev, _)) = c.replay.get(req.request_id.as_str()) {
             if prev_fp == fp {
-                let id = req.request_id.clone();
-                let (prev_rev, body) = c.replay.get(&id).unwrap().clone();
-                return Ok(json!({
-                    "status": "accepted",
-                    "replayed": true,
-                    "revision": prev_rev,
-                    "request_id": id,
-                    "body": body,
-                }));
+                let (_, _, body) = c.replay.get(req.request_id.as_str()).unwrap().clone();
+                return Ok(ApplyOutcome::Replayed { revision: prev_rev, body });
             }
             return Err((
                 StatusCode::CONFLICT,
@@ -2531,12 +2557,12 @@ fn apply_locked(
     c.last_stop = Some(stop_name(&stop).to_owned());
     record_terminal_end(c, &stop);
     c.revision += 1;
+    let body = json!({"stop_after": stop_name(&stop)});
     if !req.request_id.is_empty() {
         let id = req.request_id.clone();
-        c.replay.insert(
-            id.clone(),
-            (fp, json!({"stop_after": stop_name(&stop), "revision": c.revision})),
-        );
+        // F16: cache the exact response body and revision the original
+        // run produced, so a replay returns the original outcome.
+        c.replay.insert(id.clone(), (fp, c.revision, body.clone()));
         c.replay_order.push(id);
         while c.replay_order.len() > REPLAY_CAP {
             if let Some(old) = c.replay_order.first().cloned() {
@@ -2548,7 +2574,7 @@ fn apply_locked(
         }
     }
 
-    Ok(json!({"stop_after": stop_name(&stop)}))
+    Ok(ApplyOutcome::Applied(body))
 }
 
 /// The action arms. Runs under the session lock and inside the
@@ -3044,24 +3070,6 @@ fn run_action(
                            "detail": format!("province {to} is foreign; order against it with hostile: true (a covering war is required)")}),
                 ));
             }
-            // F06: the source must carry at least one movable unit
-            // (idle, non-militia) — the original's army map cannot even
-            // select a province without one, and the click path below
-            // would silently ignore such a source (the player would
-            // never learn why nothing happened).
-            let movable = c
-                .state
-                .garrison_model(from_p)
-                .units
-                .iter()
-                .any(|u| u.idle && !u.militia);
-            if !movable {
-                return Err((
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "no_movable_units",
-                           "detail": format!("no idle non-militia units in province {from} (militia cannot be ordered)")}),
-                ));
-            }
             match c.state.handle_army_selected_map_click(nation, from_p, tile) {
                 ArmyMapClickOutcome::IssuedOrders => {
                     let route = if *hostile {
@@ -3102,9 +3110,9 @@ fn run_action(
                     let detail = match (&other, cursor) {
                         (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::EmptyOrBlocked) => {
                             if *hostile {
-                                "no covering war for the destination, or the destination tile is blocked (the classifier refuses the hostile placement)".to_string()
+                                "no idle non-militia units in the source province, or no covering war for the destination (the classifier refuses the hostile placement)".to_string()
                             } else {
-                                "the destination is not reachable for a redeploy from your province".to_string()
+                                "no idle non-militia units in the source province, or the destination is not reachable for a redeploy".to_string()
                             }
                         }
                         (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::Hostile) =>
@@ -4390,7 +4398,7 @@ fn stop_name(stop: &TurnStop) -> &'static str {
 /// (request_id is deliberately excluded: it identifies the caller, not the
 /// operation).
 fn fingerprint(req: &CommandRequest) -> u64 {
-    let s = format!("{}|{}|{:?}", req.action, req.args, req.expected_revision);
+    let s = format!("{}|{}|{:?}|{:?}", req.action, req.args, req.expected_revision, req.expected_session_id);
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.as_bytes() {
         h ^= *b as u64;

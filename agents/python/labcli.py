@@ -29,19 +29,26 @@ def call(path, body=None, method=None):
     if TOKEN:
         req.add_header("authorization", "Bearer " + TOKEN)
     data = json.dumps(body).encode() if isinstance(body, (dict, list)) else body
+    # F16: every request has a timeout (the old bare urlopen could hang
+    # forever on a wedged gateway) and every refusal exits non-zero:
+    # 4xx/5xx protocol answers come back as JSON dicts with an
+    # http_status field (400/409/422 are the documented contract
+    # answers); anything else (500, 401...) is an error to the caller.
     try:
-        with urllib.request.urlopen(req, data) as r:
+        with urllib.request.urlopen(req, data, timeout=300) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        body = e.read().decode()
-        if e.code in (409, 422):  # protocol answers, not crashes
-            # 409 is a protocol answer (gate/reject), not a crash.
+        text = e.read().decode()
+        if e.code in (400, 409, 422):
+            # protocol answers, not crashes
             try:
-                return json.loads(body)
+                out = json.loads(text)
+                out.setdefault("http_status", e.code)
+                return out
             except ValueError:
-                return {"status": "rejected", "error": body}
-        print(f"HTTP {e.code} from {path}: {body}")
-        raise
+                return {"status": "rejected", "http_status": e.code, "error": text}
+        print(f"HTTP {e.code} from {path}: {text}", file=sys.stderr)
+        raise SystemExit(1)
 
 
 def observe():
@@ -107,25 +114,47 @@ def main():
         print(json.dumps(call("/v1/games/local/events"), indent=2))
     elif cmd == "command":
         if not rest:
-            print("usage: command <action> [--arg k=v]")
+            print("usage: command <action> [--arg k=v ...] [--expect-rev N] [--request-id ID]")
             sys.exit(2)
         action = rest[0]
         kv = {}
+        rid = None
         i = 1
         while i < len(rest):
             if rest[i] == "--arg":
                 k, v = rest[i + 1].split("=", 1)
-                kv[k] = int(v) if v.lstrip("-").isdigit() else v
+                # F16: typed values. The gateway parses JSON types
+                # strictly (a string "true" for a bool arg is a 422),
+                # so the CLI must send the real type: true/false are
+                # booleans, digit strings are integers, the rest are
+                # strings.
+                if v.lower() in ("true", "false"):
+                    kv[k] = (v.lower() == "true")
+                elif v.lstrip("-").isdigit():
+                    kv[k] = int(v)
+                else:
+                    kv[k] = v
                 i += 2
             elif rest[i] == "--expect-rev":
                 kv["__rev__"] = int(rest[i + 1])
                 i += 2
+            elif rest[i] == "--request-id":
+                # F16: an explicit id makes the call idempotently
+                # replayable (same id + same payload returns the
+                # original outcome).
+                rid = rest[i + 1]
+                i += 2
             else:
                 i += 1
-        body = {"action": action, "args": kv, "request_id": str(uuid.uuid4())}
+        body = {"action": action, "args": kv,
+                "request_id": rid or str(uuid.uuid4())}
         if "__rev__" in kv:
             body["expected_revision"] = kv.pop("__rev__")
-        print(json.dumps(call("/v1/games/local/commands", body), indent=2))
+        r = call("/v1/games/local/commands", body)
+        print(json.dumps(r, indent=2))
+        # F16: a refusal is a non-zero exit, so scripts can branch.
+        if r.get("error") or (r.get("http_status") or 200) >= 400:
+            sys.exit(1)
     elif cmd == "civilians":
         c = call("/v1/games/local/civilians")
         print(json.dumps(c, indent=2))
@@ -144,6 +173,8 @@ def main():
                   "args": {"unit": int(rest[0]), "tile": int(rest[1])},
                   "request_id": str(uuid.uuid4())})
         print(json.dumps(r, indent=2))
+        if r.get("error") or (r.get("http_status") or 200) >= 400:
+            sys.exit(1)
     elif cmd == "city-orders":
         c = call("/v1/games/local/city-orders")
         for o in c["orders"]:
@@ -158,6 +189,8 @@ def main():
                   "args": {"order": rest[0], "quantity": int(rest[1])},
                   "request_id": str(uuid.uuid4())})
         print(json.dumps(r, indent=2))
+        if r.get("error") or (r.get("http_status") or 200) >= 400:
+            sys.exit(1)
     elif cmd == "roster":
         print(json.dumps(call("/v1/games/local/roster"), indent=2))
     elif cmd == "play-turns":
