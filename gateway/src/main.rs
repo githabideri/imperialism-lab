@@ -305,6 +305,20 @@ async fn map_render_view(
     ))
 }
 
+/// `GET /v1/games/local/ocean` — the read model for the retail ocean
+/// detail view (routes + sea zones). No mutation, no RNG advance.
+async fn ocean_view(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    Ok((
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        Json(session.ocean()),
+    ))
+}
+
 /// `GET /v1/games/local/capital-preview?tile=N` — the retail place-city
 /// dialog as a pure inspection (validate + site report; no mutation,
 /// no RNG). Committing remains the separate `confirm_capital_site`
@@ -722,6 +736,7 @@ async fn main() {
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/map/render", get(map_render_view))
+        .route("/v1/games/local/ocean", get(ocean_view))
         .route("/v1/games/local/capital-preview", get(capital_preview))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))

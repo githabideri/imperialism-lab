@@ -1025,6 +1025,9 @@ function rmDecodeRows() {
       obm: r[6], cbm: r[7], own: r[8], sec: r[9], frm: r[10], fl: r[11],
       s: r[12], e: r[13], r1: r[14], r2: r[15], tl: r[16], prl: r[17],
       fort: r[18], stage: r[19], linked: r[20] === true, v1: r[21] === true, v2: r[22] === true,
+      prov: r[23] == null ? null : r[23],
+      action: r[24] == null ? null : r[24],
+      visd: r[25] == null ? 0 : r[25],
     };
   }
   RM.row = out;
@@ -1183,6 +1186,455 @@ async function loadRetailMapArt(refreshPictures) {
   }
 }
 
+
+// --- retail ocean detail view (decompiled strategic_map/ocean_raster.rs
+// and ocean_view.rs, verbatim tables). The ocean screen is a 16px-cell
+// view of the same hex map: land cells fill with the owner's ocean
+// palette color, borders are per-pixel patterns keyed to the tile
+// index, markers (port-zone fleet frames, visited atlases, the 1422/
+// 1423 improvement cells, worker and garrison sprites) sit on top, and
+// the ocean routes are 0xc6 bresenham lines in doubled-column space.
+const OC = {
+  open: false,
+  loading: false,
+  img: null,            // full-map offscreen image (W x H at 16px cells)
+  oc: null,             // /v1/games/local/ocean payload
+  zoom: 1,              // 1 / 2 / 3 -> cell 16 / 32 / 48 px
+  pan: { x: 0, y: 0 },  // image-space origin of the viewport
+  drag: null,
+  W: 108 * 16 + 8,
+  H: 60 * 16,
+  OWNER: [0xf3, 0x2a, 0x25, 0x1d, 0xf6, 0x8c, 0xbd, 0x0a, 0x0b, 0x0d, 0x29,
+    0xde, 0xdf, 0xfa, 0x2c, 0x31, 0x33, 0x41, 0x48, 0xd0, 0xcd, 0xce, 0xcf, 0x1a],
+  BORDER: [0x15, 0x2d, 0x1e, 0x1c, 0x30, 0xae, 0xca, 0x7d, 0x7d, 0x7d, 0x7d,
+    0xe2, 0xe2, 0xe2, 0xe2, 0x51, 0x51, 0x51, 0x51, 0xf0, 0xf0, 0xf0, 0xf0, 0xc6],
+  VOFF: [[5, 6, 7, 11, 5, 6, 7, 8, 10, 11, 12, 13, 2, 3, 4, 5],
+    [2, 3, 9, 13, 2, 11, 12, 13, 2, 3, 4, 5, 10, 11, 12, 13],
+    [4, 8, 10, 12, 3, 4, 9, 10, 6, 7, 8, 9, 6, 7, 8, 9]],
+  DOFF: [[4, 5, 2, 2, 5, 5, 5, 5],
+    [3, 3, 3, 4, 4, 4, 3, 4],
+    [2, 2, 5, 5, 2, 3, 2, 2]],
+  baseA: null, baseB: null, visited: null,
+};
+
+function ocOwner(t) {
+  return t.own == null ? 23 : Math.min(t.own, 23);
+}
+
+function ocPut(out, x, y, c) {
+  if (x >= 0 && x < OC.W && y >= 0 && y < OC.H) out[y * OC.W + x] = c;
+}
+
+// The decompiled per-edge pixel patterns (ocean_raster.rs). Directions:
+// 0 NE, 1 E, 2 SE, 3 SW, 4 W, 5 NW (the core's neighbour order).
+function ocBorderW(t, x, y, out, owners, provs, owner, current, put) {
+  if (owners[4] < 0 || owners[4] === owner) {
+    if (t.prov !== provs[4]) { for (let py = 0; py < 16; py++) put(0, py, current); }
+    return;
+  }
+  const neighbor = owners[4];
+  const border = OC.BORDER[neighbor];
+  const pattern = (t.i % 4) * 4;
+  if (owners[5] === owners[4]) {
+    put(0, 0, OC.OWNER[neighbor]); put(1, 0, border);
+    put(0, 1, border); put(1, 1, current);
+  } else {
+    put(0, 0, current); put(0, 1, current);
+  }
+  for (let o = 0; o < 4; o++) {
+    const a = OC.VOFF[0][pattern + o], b = OC.VOFF[1][pattern + o], c = OC.VOFF[2][pattern + o];
+    put(0, c, current); put(0, b, border); put(1, b, current);
+    if (t.tn === 5) { put(0, a, current); put(1, c, current); put(2, b, current); }
+  }
+  if (owners[3] === owners[4]) {
+    put(0, 14, border); put(1, 14, current);
+    put(0, 15, border); put(1, 15, OC.OWNER[neighbor]);
+  } else {
+    put(0, 14, current); put(0, 15, current);
+  }
+}
+
+function ocBorderE(t, x, y, out, owners, provs, owner, current, put, nb) {
+  if (owners[1] < 0 || owners[1] === owner) return;
+  const neighbor = owners[1];
+  const border = OC.BORDER[neighbor];
+  const pattern = ((nb[1] == null ? t.i : nb[1]) % 4) * 4;
+  if (owners[0] === owners[1]) {
+    put(14, 0, border); put(15, 0, OC.OWNER[Math.max(0, owners[4])]);
+    put(15, 1, border); put(14, 1, current);
+  } else {
+    put(15, 0, current); put(15, 1, current);
+  }
+  for (let o = 0; o < 4; o++) {
+    const a = OC.VOFF[0][pattern + o], b = OC.VOFF[1][pattern + o], c = OC.VOFF[2][pattern + o];
+    put(15, c, current); put(15, b, border); put(14, b, current);
+    if (t.tn === 5) { put(15, a, current); put(14, c, current); put(13, b, current); }
+  }
+  if (owners[2] === owners[1]) {
+    put(15, 14, border); put(14, 14, current);
+    put(15, 15, border); put(14, 15, OC.OWNER[Math.max(0, owners[4])]);
+  } else {
+    put(15, 14, current); put(15, 15, current);
+  }
+}
+
+function ocUpperEdge(t, x, y, out, owners, provs, owner, current, put, nb, right) {
+  const direction = right ? 0 : 5;
+  const base_x = right ? 8 : 0;
+  if (owners[direction] < 0 || owners[direction] === owner) {
+    if (t.prov !== provs[direction]) { for (let px = 0; px < 8; px++) put(base_x + px, 0, current); }
+    return;
+  }
+  const border = OC.BORDER[owners[direction]];
+  const pattern_tile = right ? (nb[direction] == null ? t.i : nb[direction]) : t.i;
+  const pattern = (pattern_tile % 4) * 2;
+  if (!right && owners[5] !== owners[4]) { put(base_x, 0, current); put(base_x + 1, 0, current); }
+  else if (right && owners[5] !== owner) { put(base_x, 0, current); put(base_x + 1, 0, current); }
+  for (let o = 0; o < 2; o++) {
+    const a = OC.DOFF[0][pattern + o], b = OC.DOFF[1][pattern + o], c = OC.DOFF[2][pattern + o];
+    put(base_x + b, 0, current); put(base_x + a, 0, border); put(base_x + a, 1, current);
+    if (t.tn === 5) { put(base_x + c, 0, current); put(base_x + b, 1, current); put(base_x + a, 2, current); }
+  }
+  if (!right && owners[0] !== owner) { put(base_x + 6, 0, current); put(base_x + 7, 0, current); }
+  else if (right && owners[0] !== owners[1]) { put(base_x + 6, 0, current); put(base_x + 7, 0, current); }
+}
+
+function ocLowerEdge(t, x, y, out, owners, owner, current, put, nb, right) {
+  const direction = right ? 2 : 3;
+  if (owners[direction] < 0 || owners[direction] === owner) return;
+  const base_x = right ? 8 : 0;
+  const border = OC.BORDER[owners[direction]];
+  const pattern_tile = right ? (nb[direction] == null ? t.i : nb[direction]) : t.i;
+  const pattern = (pattern_tile % 4) * 2;
+  if (right || owners[3] !== owners[4]) { put(base_x, 15, current); put(base_x + 1, 15, current); }
+  for (let o = 0; o < 2; o++) {
+    const a = OC.DOFF[0][pattern + o], b = OC.DOFF[1][pattern + o], c = OC.DOFF[2][pattern + o];
+    put(base_x + b, 15, current); put(base_x + c, 15, border); put(base_x + c, 14, current);
+    if (t.tn === 5) { put(base_x + a, 15, current); put(base_x + b, 14, current); put(base_x + c, 13, current); }
+  }
+  if ((right && owners[2] !== owners[1]) || (!right && owners[3] !== owners[2])) {
+    put(base_x + 6, 15, current); put(base_x + 7, 15, current);
+  }
+}
+
+function ocBorders(t, x, y, out) {
+  const nb = rmNeighbors6(t.i);
+  const owners = nb.map((nn) => nn == null ? -1 : ocOwner(RM.row[nn]));
+  const provs = nb.map((nn) => nn == null ? null : RM.row[nn].prov);
+  const owner = ocOwner(t);
+  const current = OC.BORDER[owner];
+  const put = (lx, ly, c) => ocPut(out, x + lx, y + ly, c);
+  ocBorderW(t, x, y, out, owners, provs, owner, current, put);
+  ocBorderE(t, x, y, out, owners, provs, owner, current, put, nb);
+  ocUpperEdge(t, x, y, out, owners, provs, owner, current, put, nb, false);
+  ocUpperEdge(t, x, y, out, owners, provs, owner, current, put, nb, true);
+  ocLowerEdge(t, x, y, out, owners, owner, current, put, nb, true);
+  ocLowerEdge(t, x, y, out, owners, owner, current, put, nb, false);
+}
+
+// The 1422/1423 improvement cells (ocean_raster.ocean_improvement_source_x).
+function ocImprovementSourceX(t) {
+  const owner = t.own == null ? 23 : t.own;
+  if (t.fl & 1) return owner < 7 ? (owner + 0x16) * 16 : 0x1d * 16;
+  if (t.fl & 32) return owner < 7 ? (owner * 2 + 0x40) * 16 : 0x4e * 16;
+  if (t.fl & 4) return owner < 7 ? (owner + 0x26) * 16 : 0x2d * 16;
+  return 0;
+}
+
+function ocBlitCell(dst, src, sx, x, y) {
+  if (!src) return;
+  for (let dy = 0; dy < 16; dy++) {
+    for (let dx = 0; dx < 16; dx++) {
+      const v = src.idx[dy * src.w + sx + dx];
+      if (v === 0x10) continue;
+      ocPut(dst, x + dx, y + dy, v);
+    }
+  }
+}
+
+// The full retail ocean raster (ocean_raster.compose_ocean_raster),
+// computed once per map revision into the shared 950 palette index
+// space; OC.img is its RGB rendering.
+async function ocCompose() {
+  const out = new Uint8Array(OC.W * OC.H).fill(0x1a);
+  // 1. land ownership fills + borders
+  for (let i = 0; i < RM.row.length; i++) {
+    const t = RM.row[i];
+    const row = (i / 108) | 0, col = i % 108;
+    const x = col * 16 - (row % 2 === 0 ? 8 : 0);
+    const y = row * 16;
+    if (t.tn !== 5) {
+      const c = OC.OWNER[ocOwner(t)];
+      for (let dy = 0; dy < 16; dy++) {
+        for (let dx = 0; dx < 16; dx++) ocPut(out, x + dx, y + dy, c);
+      }
+    }
+    if (x >= 0) ocBorders(t, x, y, out);
+  }
+  // 2. markers: port-zone fleet frames, visited atlas, improvement cells
+  const fleetIdx = (RM.tiles.ocean_fleet_atlas || 0) - 1401;
+  const fleet = RM.fleetOcean[fleetIdx] || null;
+  for (let i = 0; i < RM.row.length; i++) {
+    const t = RM.row[i];
+    const row = (i / 108) | 0, col = i % 108;
+    const x = col * 16 - (row % 2 === 0 ? 8 : 0);
+    const y = row * 16;
+    const interesting = (t.action != null || t.visd > 0 ||
+      ((t.fl & 3) !== 0 && t.g !== 0) || (t.fl & 4) !== 0);
+    if (!interesting) continue;
+    if (t.action != null && t.action >= 2 && fleet) {
+      ocBlitCell(out, fleet, t.action * 16, x, y);
+    } else if (t.visd > 0 && OC.visited) {
+      ocBlitCell(out, OC.visited, (t.visd - 1) * 16, x, y);
+    } else {
+      const sx = ocImprovementSourceX(t);
+      if (sx < 1024) ocBlitCell(out, OC.baseA, sx, x, y);
+      else ocBlitCell(out, OC.baseB, sx - 1024, x, y);
+    }
+  }
+  // 3. unit overlays (decomp draw_unit_overlays): civilians paint their
+  // tile with the owner color plus the 0xe0 worker cell; each garrisoned
+  // province paints its city tile with the owner color plus the
+  // improvement cell.
+  const units = RM.tiles.units || {};
+  for (const c of units.civilian || []) {
+    const t = RM.row[c[0]];
+    if (!t) continue;
+    const row = (c[0] / 108) | 0, col = c[0] % 108;
+    const x = col * 16 - (row % 2 === 0 ? 8 : 0);
+    const y = row * 16;
+    const colr = OC.OWNER[ocOwner(t)];
+    for (let dy = 0; dy < 16; dy++) {
+      for (let dx = 0; dx < 16; dx++) ocPut(out, x + dx, y + dy, colr);
+    }
+    ocBlitCell(out, OC.baseA, 0xe0, x, y);
+  }
+  const cityByProv = new Map();
+  if (OC.oc && OC.oc.prov_city) {
+    for (const pc of OC.oc.prov_city) cityByProv.set(pc[0], pc[1]);
+  }
+  const seenProv = new Set();
+  for (const a of units.army || []) {
+    const t = RM.row[a[0]];
+    if (!t || t.prov == null || seenProv.has(t.prov)) continue;
+    seenProv.add(t.prov);
+    const ct = cityByProv.get(t.prov) != null ? cityByProv.get(t.prov) : a[0];
+    const tt = RM.row[ct];
+    if (!tt) continue;
+    const row = (ct / 108) | 0, col = ct % 108;
+    const x = col * 16 - (row % 2 === 0 ? 8 : 0);
+    const y = row * 16;
+    const colr = OC.OWNER[ocOwner(tt)];
+    for (let dy = 0; dy < 16; dy++) {
+      for (let dx = 0; dx < 16; dx++) ocPut(out, x + dx, y + dy, colr);
+    }
+    const sx = ocImprovementSourceX(tt);
+    if (sx < 1024) ocBlitCell(out, OC.baseA, sx, x, y);
+    else ocBlitCell(out, OC.baseB, sx - 1024, x, y);
+  }
+  // 4. routes (0xc6 bresenham, doubled-column grid points)
+  if (OC.oc) {
+    for (const r of OC.oc.routes) {
+      const sx = (((r[0] - 1 + 216) % 216)) * 8;
+      const sy = r[1] * 16;
+      const ex = (((r[2] - 1 + 216) % 216)) * 8;
+      const ey = r[3] * 16;
+      ocBresenham(out, sx, sy, ex, ey, 0xc6);
+    }
+  }
+  // index -> RGB
+  const c = document.createElement("canvas");
+  c.width = OC.W; c.height = OC.H;
+  const ctx = c.getContext("2d");
+  const im = ctx.createImageData(OC.W, OC.H);
+  const pal = RM.pal;
+  for (let p = 0; p < out.length; p++) {
+    const pi = out[p] * 3;
+    im.data[p * 4] = pal[pi];
+    im.data[p * 4 + 1] = pal[pi + 1];
+    im.data[p * 4 + 2] = pal[pi + 2];
+    im.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  OC.img = c;
+}
+
+function ocBresenham(out, x0, y0, x1, y1, color) {
+  let dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy, x = x0, y = y0;
+  for (;;) {
+    ocPut(out, x, y, color);
+    if (x === x1 && y === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+  }
+}
+
+async function loadOceanView() {
+  if (OC.loading) return;
+  OC.loading = true;
+  try {
+    if (!OC.baseA) {
+      const artOf = (id) => ["pictenu", "pictpaid", "pictwv0", "pictuniv"]
+        .map((a) => BASE + "/art/" + a + "_" + id + ".BMP.bmp");
+      const grab = async (id) => {
+        for (const u of artOf(id)) {
+          const r = await fetch(u);
+          if (r.ok) return rmParseBmp(new Uint8Array(await r.arrayBuffer()));
+        }
+        return null;
+      };
+      const [ba, bb, vi] = await Promise.all([grab(1422), grab(1423), grab(807)]);
+      OC.baseA = ba; OC.baseB = bb; OC.visited = vi;
+    }
+    if (!OC.oc) OC.oc = await api("/v1/games/local/ocean");
+    // the raster needs the shared palette and the fleet atlases, which
+    // load with the map art; wait for that (bounded) instead of racing
+    for (let i = 0; i < 60 && !(RM.pal && RM.tiles && RM.fleetOcean.length); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (RM.pal && RM.tiles && RM.fleetOcean.length) await ocCompose();
+    if (OC.img) ocRenderVisible();
+  } catch (e) {
+    console.error("ocean view load failed: " + (e && e.message ? e.message : e));
+  } finally {
+    OC.loading = false;
+  }
+}
+
+function ocClampPan() {
+  const cv = $("oceancanvas");
+  if (!cv) return;
+  const vw = cv.clientWidth / OC.zoom;
+  const vh = cv.clientHeight / OC.zoom;
+  OC.pan.x = Math.min(Math.max(OC.pan.x, 0), Math.max(0, OC.W - vw));
+  OC.pan.y = Math.min(Math.max(OC.pan.y, 0), Math.max(0, OC.H - vh));
+}
+
+function ocRenderVisible() {
+  const cv = $("oceancanvas");
+  if (!cv || !OC.img) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#05070c";
+  ctx.fillRect(0, 0, w, h);
+  ocClampPan();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(OC.img, OC.pan.x, OC.pan.y, w / OC.zoom, h / OC.zoom, 0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  // zone labels at zoom >= 2
+  if (OC.zoom >= 2 && OC.oc) {
+    ctx.font = "600 11px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0,0,0,0.8)";
+    for (const z of OC.oc.zones) {
+      if (!z.display_name || z.active_tile == null) continue;
+      const row = (z.active_tile / 108) | 0, col = z.active_tile % 108;
+      const ix = (col * 16 + 8 - (row % 2 === 0 ? 8 : 0)) - OC.pan.x;
+      const iy = (row * 16 + 8) - OC.pan.y;
+      const px = ix * OC.zoom, py = iy * OC.zoom;
+      if (px < -60 || py < -20 || px > w + 60 || py > h + 20) continue;
+      ctx.strokeText(z.display_name, px, py);
+      ctx.fillStyle = "#dfe6ee";
+      ctx.fillText(z.display_name, px, py);
+      ctx.fillStyle = "#dfe6ee";
+    }
+  }
+}
+
+function ocTileAtPoint(px, py) {
+  const ix = Math.floor(OC.pan.x + px / OC.zoom);
+  const iy = Math.floor(OC.pan.y + py / OC.zoom);
+  const row = Math.floor(iy / 16);
+  if (row < 0 || row >= 60) return null;
+  const col = Math.floor((ix + (row % 2 === 0 ? 8 : 0)) / 16);
+  if (col < 0 || col >= 108) return null;
+  return row * 108 + col;
+}
+
+function ocInfoLine(i) {
+  const el = $("oceaninfo");
+  if (!el) return;
+  if (i == null || !RM.row[i]) { el.textContent = ""; return; }
+  const t = RM.row[i];
+  const parts = ["tile " + i, TERRAIN_CODES[t.tn] ? " " + TERRAIN_CODES[t.tn] : ""];
+  if (t.own != null && t.own < 23) parts.push((t.own < 7 ? "major" : "minor") + " #" + t.own);
+  if (t.prov != null) parts.push("province " + t.prov);
+  if (t.fl & 4) parts.push("port");
+  if (t.fl & 16) parts.push("depot");
+  if (t.fort > 0) parts.push("fort lv" + t.fort);
+  if (t.tl !== 0) parts.push("transport");
+  el.textContent = parts.join(" \u00b7 ");
+}
+
+function toggleOceanView() {
+  const btn = $("oceanbtn");
+  const ov = $("oceanov");
+  if (!ov) return;
+  // the ocean raster lives in the retail palette: art mode is a
+  // prerequisite, so open it if needed
+  if (!OC.open && !(RETAIL.on && RETAIL.ready && RM.ready)) {
+    if (!RETAIL.on) toggleRetailArt();
+  }
+  OC.open = !OC.open;
+  ov.style.display = OC.open ? "block" : "none";
+  if (OC.open) {
+    if (btn) btn.classList.add("active");
+    loadOceanView();
+  } else if (btn) {
+    btn.classList.remove("active");
+  }
+}
+
+function initOceanView() {
+  const btn = $("oceanbtn");
+  if (btn) btn.addEventListener("click", toggleOceanView);
+  const ov = $("oceanov");
+  if (!ov) return;
+  const close = $("oceanclose");
+  if (close) close.addEventListener("click", toggleOceanView);
+  const zin = $("oceanzoomin"), zout = $("oceanzoomout");
+  if (zin) zin.addEventListener("click", () => { OC.zoom = Math.min(3, OC.zoom + 1); ocRenderVisible(); });
+  if (zout) zout.addEventListener("click", () => { OC.zoom = Math.max(1, OC.zoom - 1); ocRenderVisible(); });
+  const cv = $("oceancanvas");
+  if (!cv) return;
+  cv.addEventListener("pointerdown", (e) => {
+    OC.drag = { x: e.clientX, y: e.clientY, px: OC.pan.x, py: OC.pan.y, moved: false };
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!OC.drag) return;
+    const dx = e.clientX - OC.drag.x, dy = e.clientY - OC.drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) OC.drag.moved = true;
+    OC.pan.x = OC.drag.px - dx / OC.zoom;
+    OC.pan.y = OC.drag.py - dy / OC.zoom;
+    ocRenderVisible();
+  });
+  cv.addEventListener("pointerup", (e) => {
+    if (OC.drag && !OC.drag.moved) {
+      const r = cv.getBoundingClientRect();
+      ocInfoLine(ocTileAtPoint(e.clientX - r.left, e.clientY - r.top));
+    }
+    OC.drag = null;
+  });
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.deltaY < 0) OC.zoom = Math.min(3, OC.zoom + 1);
+    else OC.zoom = Math.max(1, OC.zoom - 1);
+    ocRenderVisible();
+  }, { passive: false });
+  ov.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleOceanView(); });
+}
 const RESOURCE_STYLES = {
   grain: { letter: "G", color: "#e8c84a" },
   fish: { letter: "F", color: "#5aa8d9" },
@@ -3425,6 +3877,7 @@ async function loadMapIfNeeded(revision) {
     // (and with it the palette's nation data) exists.
     if (localStorage.getItem("imp-art") === "1" && !RETAIL.ready && !RETAIL.loading) { loadRetailArt().catch(() => {}); }
     if (RETAIL.on) { RM.tiles = null; RM.row = null; RM.tileCache.clear(); loadRetailMapArt(); }
+    if (OC.open && RM.tiles) { OC.oc = null; loadOceanView(); }
     } catch (e) {
       return; // transient fetch error: the loading notice stays up
     }
@@ -3480,6 +3933,7 @@ $("diagtoggle").addEventListener("change", (e) => {
 });
 
 initArtToggle();
+initOceanView();
   initMapInput();
 async function bootPage() {
   setMapNotice("Contacting the lab…", true);

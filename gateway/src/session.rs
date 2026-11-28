@@ -1674,6 +1674,14 @@ pub fn engineers(&self) -> Value {
         crate::map_render::build_map_render(&snapshot, c.human.get())
     }
 
+    /// Read-only observation for the retail ocean detail view: ocean
+    /// routes and sea zones. Same contract as [`map_render`].
+    pub fn ocean(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
+        crate::map_render::build_ocean_view(&snapshot)
+    }
+
     pub fn events_json(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are
         // safe, only further mutations are refused.

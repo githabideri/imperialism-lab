@@ -167,6 +167,53 @@ fn civilian_pose(order: &Value, foreign: bool) -> u8 {
     }
 }
 
+
+/// Read model for the retail ocean detail view (decompiled
+/// ocean_raster.rs / ocean_view.rs): the ocean routes (already in
+/// doubled-column / row space) and the sea zones with their display
+/// names and anchor tiles. Pure observation, like `build_map_render`.
+pub fn build_ocean_view(state: &Value) -> Value {
+    let ocean = &state["ocean"];
+    let mut routes: Vec<Value> = Vec::new();
+    if let Some(rs) = ocean["routes"].as_array() {
+        for r in rs {
+            routes.push(json!([
+                r["start_column"].as_i64().unwrap_or(0),
+                r["start_row"].as_i64().unwrap_or(0),
+                r["end_column"].as_i64().unwrap_or(0),
+                r["end_row"].as_i64().unwrap_or(0),
+            ]));
+        }
+    }
+    let mut zones: Vec<Value> = Vec::new();
+    if let Some(zs) = ocean["zones"].as_array() {
+        for (i, z) in zs.iter().enumerate() {
+            for v in z.as_object().unwrap().values() {
+                zones.push(json!({
+                    "i": i,
+                    "display_name": v.get("display_name").and_then(Value::as_str).unwrap_or(""),
+                    "port_tile": v.get("port_tile").and_then(Value::as_i64),
+                    "active_tile": v.get("active_tile").and_then(Value::as_i64),
+                }));
+                break;
+            }
+        }
+    }
+    let mut prov_city: Vec<Value> = Vec::new();
+    if let Some(ps) = state["map"]["provinces"].as_array() {
+        for (i, p) in ps.iter().enumerate() {
+            if let Some(ct) = p.get("city_tile").and_then(Value::as_u64) {
+                prov_city.push(json!([i, ct]));
+            }
+        }
+    }
+    json!({
+        "routes": routes,
+        "zones": zones,
+        "prov_city": prov_city,
+    })
+}
+
 pub fn build_map_render(state: &Value, human: u8) -> Value {
     let tiles = state["map"]["tiles"].as_array().cloned().unwrap_or_default();
     let topology = state["map"]["topology"]
@@ -282,6 +329,10 @@ pub fn build_map_render(state: &Value, human: u8) -> Value {
                 linked,
                 r1.map(|_| vis).unwrap_or(false),
                 r2.map(|_| vis).unwrap_or(false),
+                t["province"].as_u64(),
+                (t["action"].as_i64() == Some(-1)).then_some(Value::Null)
+                    .unwrap_or_else(|| t["action"].clone()),
+                t["per_tile_visited"].as_i64().unwrap_or(0).clamp(0, 15) as u8,
             ])
         })
         .collect();
