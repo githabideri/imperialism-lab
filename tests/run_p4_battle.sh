@@ -1,20 +1,24 @@
 #!/bin/bash
 # P4 battle lane. Declared port: 8634 (P4 range 8632-8635).
+# The fixture goes through tests/lib/fixture.sh (F17): the reserved
+# port(s) are acquired (REFUSE if occupied or held by a live runner; never
+# kill a stranger), the driver runs as a setsid process group (any gateway
+# it spawns stays inside the group), and cleanup signals only that group.
 set -u
-export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
-
 cd "$(dirname "$0")/.."
-for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
-for p in 8634; do
-  pid=$(ss -tlnp 2>/dev/null | grep ":$p " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
-  [ -n "$pid" ] && { kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null; }
-done
+source tests/lib/fixture.sh
+fixture_scrub_env
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+fixture_acquire 8634
 OUT=$(mktemp /tmp/p4_battle.$$.XXXXXX) || exit 1
-trap 'rm -f "$OUT"' EXIT
-timeout 2400 python3 agents/python/test_p4_battle.py 8634 > "$OUT" 2>&1
-A=$?
+trap 'rm -f "$OUT"; fixture_cleanup' EXIT
+fixture_spawn timeout 2400 python3 agents/python/test_p4_battle.py 8634 > "$OUT" 2>&1
+A=0
+wait "$FIXTURE_PID" || A=$?
+fixture_cleanup
 tail -6 "$OUT"
 if [ "$A" -ne 0 ] || ! grep -q "PASS" "$OUT"; then
-  echo "P4 BATTLE TEST FAIL (exit $A)"; exit 1
+  echo "P4 BATTLE TEST FAIL (exit $A)" >&2
+  exit 1
 fi
 echo "P4 BATTLE TEST PASS"

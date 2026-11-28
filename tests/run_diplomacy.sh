@@ -3,21 +3,25 @@
 # missions, recurring grants (deal-book aid), subsidy/boycott in the
 # core matrix, NPA resolution, alliance, and player-word rejections.
 # Declared port: 8626 (P3 range 8624-8631).
+# The fixture goes through tests/lib/fixture.sh (F17): the reserved
+# port(s) are acquired (REFUSE if occupied or held by a live runner; never
+# kill a stranger), the driver runs as a setsid process group (any gateway
+# it spawns stays inside the group), and cleanup signals only that group.
 set -u
-export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
-
 cd "$(dirname "$0")/.."
-for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
-for port in 8626; do
-  pid=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2)
-  [ -n "$pid" ] && { kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null; }
-done
-OUT_dip=$(mktemp /tmp/diplomacy.out.XXXXXX) || exit 1
-trap 'rm -f "$OUT_dip"' EXIT
-timeout 1800 python3 agents/python/test_diplomacy.py 8626 > "$OUT_dip" 2>&1
-A=$?
-tail -5 "$OUT_dip"
-if [ "$A" -ne 0 ] || ! grep -q "DIPLOMACY PASS" "$OUT_dip"; then
-  echo "DIPLOMACY TEST FAIL (exit $A)"; exit 1
+source tests/lib/fixture.sh
+fixture_scrub_env
+export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
+fixture_acquire 8626
+OUT=$(mktemp /tmp/diplomacy.$$.XXXXXX) || exit 1
+trap 'rm -f "$OUT"; fixture_cleanup' EXIT
+fixture_spawn timeout 1800 python3 agents/python/test_diplomacy.py 8626 > "$OUT" 2>&1
+A=0
+wait "$FIXTURE_PID" || A=$?
+fixture_cleanup
+tail -5 "$OUT"
+if [ "$A" -ne 0 ] || ! grep -q "DIPLOMACY PASS" "$OUT"; then
+  echo "DIPLOMACY TEST FAIL (exit $A)" >&2
+  exit 1
 fi
 echo "DIPLOMACY TEST PASS"

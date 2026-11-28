@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
 # Smoke test: boots the gateway on a test port against the retail tree and
 # exercises health, auth, observation, a capital-site command and a turn walk.
+# The fixture goes through tests/lib/fixture.sh (F17): the reserved port is
+# acquired (REFUSE if occupied or held by a live runner; never kill a
+# stranger), the gateway runs as a setsid process group (cleanup signals
+# only that group), and the fixture identity is asserted before the first
+# command.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# the test owns its fixture: never inherit the production env family
-for _v in $(compgen -v IMPERIALISM_ 2>/dev/null); do unset "$_v"; done
-
+source tests/lib/fixture.sh
+fixture_scrub_env
+# The runner declares its fixture explicitly (the scrub cleared the
+# inherited values; a caller cannot redirect the fixture behind its back).
 export IMPERIALISM_RETAIL_DIR="${IMPERIALISM_RETAIL_DIR:-/srv/imperialism/retail}"
 # Test-only bind: never the production port (8587) — the service owns it.
-export IMPERIALISM_BIND="${IMPERIALISM_BIND:-127.0.0.1:8593}"
-pid=$(ss -tlnp 2>/dev/null | grep ":8593 " | grep -o "pid=[0-9]*" | head -1 | cut -d= -f2 || true)
-[ -n "$pid" ] && kill "$pid" 2>/dev/null && sleep 1 || true
-export IMPERIALISM_SCENARIO_INDEX="${IMPERIALISM_SCENARIO_INDEX:-0}"
-export IMPERIALISM_LAB_TOKEN="${IMPERIALISM_LAB_TOKEN:-smoke-test-token}"
-export IMPERIALISM_SEED="${IMPERIALISM_SEED:-42}"
+export IMPERIALISM_BIND="127.0.0.1:8593"
+export IMPERIALISM_SCENARIO_INDEX=0
+export IMPERIALISM_LAB_TOKEN="smoke-test-token"
+export IMPERIALISM_SEED=42
 BASE="http://${IMPERIALISM_BIND}"
 
+fixture_acquire 8593
+
 LOG=$(mktemp /tmp/imp-smoke.XXXXXX) || exit 1
-BIN="${BIN:-gateway/target/release/imperialism-lab-gateway}"
+BIN="${IMPERIALISM_GW_BIN:-gateway/target/release/imperialism-lab-gateway}"
 [ -x "$BIN" ] || { echo "build first: cargo build --release (workspace root)"; exit 1; }
 
-"$BIN" > "$LOG" 2>&1 &
-GWPID=$!
-trap 'kill $GWPID 2>/dev/null || true; rm -f "$LOG"' EXIT
-for i in $(seq 1 50); do
-  curl -sf "$BASE/v1/health" > /dev/null 2>&1 && break
-  sleep 0.2
-done
+trap 'fixture_cleanup; rm -f "$LOG"' EXIT
+fixture_spawn "$BIN" > "$LOG" 2>&1
+fixture_wait_boot 8593 30 || { echo "FATAL: smoke fixture did not boot on :8593:" >&2; cat "$LOG" >&2; exit 1; }
+# Identity before the first command: scenario fixture (a scenario_map is
+# present, not the random fixture), stopped at the capital-site gate.
+fixture_assert_identity 8593 "$IMPERIALISM_LAB_TOKEN" '{"phase":"CapitalSelection","scenario_map":"*"}' \
+  || { echo "FATAL: smoke fixture identity mismatch (expected scenario boot at CapitalSelection)" >&2; exit 1; }
 
 pass=0; fail=0
 check() { # name expected actual
@@ -78,7 +84,7 @@ check "replay same" "1" "$(echo "$r2" | python3 -c 'import sys,json;print(json.l
 
 # 8. same id, different payload -> 409
 r3=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
-  -d "{\"action\":\"close_newspaper\",\"args\":{},\"request_id\":\"smoke-capital\"}" \
+  -d '{"action":"close_newspaper","args":{},"request_id":"smoke-capital"}' \
   "$BASE/v1/games/local/commands")
 check "id conflict 409" "409" "$r3"
 
@@ -115,8 +121,8 @@ case "$pnow" in
   Military|CombatMoves|MilitaryCleanup) echo "SKIP: in a battle phase, cannot test the gate" ;;
   *)
     r5=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
-      -d '{"action":"auto_resolve_land_battle","args":{},"request_id":"smoke-battle"}' \
-      "$BASE/v1/games/local/commands")
+    -d '{"action":"auto_resolve_land_battle","args":{},"request_id":"smoke-battle"}' \
+    "$BASE/v1/games/local/commands")
     check "auto-resolve phase gate 409" "409" "$r5" ;;
 esac
 
@@ -125,8 +131,8 @@ case "$pnow" in
   CityAndTransport|Civilians) echo "SKIP: in a city phase, cannot test the gate" ;;
   *)
     r6=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" -H 'content-type: application/json' \
-      -d '{"action":"set_city_order","args":{"order":"transport_capacity","quantity":1},"request_id":"smoke-cityorder"}' \
-      "$BASE/v1/games/local/commands")
+    -d '{"action":"set_city_order","args":{"order":"transport_capacity","quantity":1},"request_id":"smoke-cityorder"}' \
+    "$BASE/v1/games/local/commands")
     check "set_city_order phase gate 409" "409" "$r6" ;;
 esac
 
@@ -134,7 +140,7 @@ esac
 co=$(curl -sf -H "Authorization: Bearer $IMPERIALISM_LAB_TOKEN" "$BASE/v1/games/local/city-orders")
 nco2=$(echo "$co" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["orders"]))')
 check "city-orders rows" "47" "$nco2"
-haslimit=$(echo "$co" | python3 -c 'import sys,json;print(1 if all(set(o)>= {"order","quantity","limit","constraint"} for o in json.load(sys.stdin)["orders"]) else 0)')
+haslimit=$(echo "$co" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(1 if all(set(o)>= {"order","quantity","limit","constraint"} for o in json.load(sys.stdin)["orders"]) else 0)')
 check "city-orders fields" "1" "$haslimit"
 
 # 15. roster read model (civilian / military / ships families)
