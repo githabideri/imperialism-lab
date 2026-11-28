@@ -243,3 +243,67 @@ In-game determinism (the stronger claim): two independent boots of
 the same 1815 recruit fixture produce the byte-identical view digest
 `f8683425a0264357550730dd6ea52932`; the battle lane confirms a
 deterministic state digest before and after the resolved conflict.
+
+
+## Correction (2026-11-28, finding F18): the item-1 receipt wording is wrong
+
+The definition-of-done item 1 above described the eight new unit
+ids (494-501, turn 6) as "the era's own" output of the recruit
+slot. That explanation is wrong on both counts. Established by code
+trace of the pinned core plus measurement (diagnostic log
+/tmp/f18_diag.log on the CT: an ordered arm and a no-order arm of
+the same fixture were byte-identical in every observable, and both
+gained exactly those eight units at turn 6):
+
+1. **Those eight units are not the slot's output.** They are the
+   ambient seasonal militia pass: the core's `grow_militia`
+   fires on the quarter tick (economic tick mod 8 == 6) and adds one
+   militia unit per owned province whose garrison is below four. In
+   the 1815 era that kind is Minutemen. The pass runs in every
+   game, with or without any recruit order.
+2. **The order itself was refused, and the refusal was invisible.**
+   The opening 1815 city has zero arms in stock, and the slot's
+   1815 recipe (Regulars) costs one arms per unit
+   (`military_recruitment_spec`), so the row's limit is 0 and
+   `set_city_order_quantity` returns
+   `Rejected(limit 0 / Resources)` (later ticks: Workforce). The
+   gateway still answers the HTTP request with
+   `{"status": "accepted"}` for a refused order: the verdict is
+   recorded only in the event stream (finding F16). The old lane
+   asserted the envelope, so the refusal never surfaced. And the
+   slot's unit_kind is Regulars while the pass produces
+   Minutemen, so "the same slot yields militia" misread two
+   separate mechanisms as one.
+
+The lane was rewritten (`agents/python/test_p4_recruit.py`) to prove
+a genuine recruit on the same 1815 Prussia fixture, the way retail
+runs the chain:
+
+- t0: `expansion:metalworks` (event result "applied") raises the
+  arms factory from 0 to 1 capacity; the warship order is posted at
+  t0 as the live F16 witness (envelope "accepted", event
+  "rejected (limit 0 / Resources)", slot `limiting_constraint`
+  "resources").
+- t1: `item:arms` (event result "applied") produces one arm per
+  production cycle while steel lasts.
+- turn 4 (first cycle with 3 arms in stock and 3 low workers):
+  `military_recruit:regular_infantry` quantity 3, event result
+  "applied" (the lane asserts the event, not the envelope).
+- Measured consequences: exactly 3 new units of kind "regulars"
+  (ids 478-480) at the next cycle (turn 5, the core's
+  `produce_city_units`); treasury exactly -1500 (3 x 500 cash),
+  stockpile arms -3, low workers -3; the slot's ordered
+  quantity consumed 3 -> 0. A same-fixture no-order control arm
+  grows 0 new regulars; its ambient pass is the ordered arm's
+  ambient pass (eight minutemen) with the ids shifted down by
+  exactly the three ordered units (shared global id sequence).
+  Two independent boots of the ordered arm are byte-identical:
+  in-game armies+navy digest 4d0a90780642212c040372d005be7a3d,
+  runner stdout md5 41250b5cf08575b23dcac22a7690085d
+  (2026-11-28 release build).
+
+The `run_p4_recruit.sh` row in the digest table above is the
+fingerprint of the superseded (false) lane and is kept as history.
+The F16 envelope defect is outside this lane (the gateway belongs
+to another session); the exact change being requested is written
+up at /tmp/f18-gateway-need.md on the CT.
