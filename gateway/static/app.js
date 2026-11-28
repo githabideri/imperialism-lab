@@ -239,6 +239,7 @@ async function loadRetailArt() {
     RETAIL.ready = true;
     RETAIL.on = true;
     localStorage.setItem("imp-art", "1");
+    loadRetailMapArt(); // the full 1997 map; degrades silently if unavailable
     updateArtButton();
     drawMap(); drawMinimap();
     renderLegend();
@@ -378,6 +379,628 @@ function flagCell(nationId) {
   return cv;
 }
 
+// ---- retail map: the 1997 strategic map, composed from the retail
+// picture archives -----------------------------------------------
+// Port of the upstream-decompiled strategic-map composer
+// (strategic_map/{terrain,borders,overlays,map_projection}.rs, pin
+// a46830297): each tile is a 64x64 picture composed from a 51-frame
+// terrain atlas (base frame + transition wedges + coast corners), a
+// keyed river mask, nation/city border guide paths, settlement/depot/
+// port/fort markers and the resource icon/development atlases. All
+// pictures load from /art/ at runtime (never committed); the per-tile
+// picture choices come from the serialized state (map/render route).
+
+const RM = {
+  ready: false,
+  loading: false,
+  tiles: null,       // /v1/games/local/map/render payload
+  frames: [],        // 51 terrain atlas frames (parsed: {w,h,idx})
+  baseCanvas: [],    // 51 pre-rendered 64x64 RGB canvases (fast path)
+  masks: [],         // 36 river/rail masks
+  impr: [],          // 15 improvement pictures
+  atlas750: null,    // resource icon atlas (20x24 cells)
+  atlas751: null,    // development/activity atlas (38x26 cells)
+  pal: null,         // palette950 as flat [r,g,b] x 256
+  tileCache: new Map(),
+};
+
+const RM_FRAME_IDS =
+  Array.from({ length: 42 }, (_, f) => 10000 + f)
+  .concat([10094, 10095, 10096, 10097, 10100, 10101, 10102, 10103, 10110]); // 51
+const RM_MASK_IDS =
+  Array.from({ length: 16 }, (_, m) => 10048 + m)
+  .concat(Array.from({ length: 8 }, (_, m) => 10086 + m))
+  .concat(Array.from({ length: 6 }, (_, m) => 10042 + m))
+  .concat(Array.from({ length: 6 }, (_, m) => 10080 + m)); // 36
+const RM_IMPR_IDS = [550, 551, 552, 553, 554, 555, 556, 557, 560, 561, 562, 10104, 10105, 578, 579];
+
+// Source-byte offsets into the retail terrain strip (terrain.rs).
+const RM_BASE_LAND = [
+  [0x140, 0x140], [0, 0], [0x200, 0x200], [0x240, 0x240], [0x300, 0x300],
+  [0x1c0, 0x1c0], [0x3c0, 0x3c0], [0x700, 0x700], [0x080, 0x080],
+  [0x0c0, 0x2c0], [0x100, 0x100], [0x180, 0x180], [0xb80, 0xb80],
+  [0x040, 0x040], [0, 0], [0xc00, 0xc00],
+];
+const RM_BASE_WATER = [0x140, 0x980, 0x9c0, 0xa00, 0xa40, 0, 0, 0];
+const RM_PRIMARY_TRANS = [
+  [0x140, 0x140, 0, 0, 0], [0, 0, 0, 0, 0], [0x280, 0x280, 0, 0, 0],
+  [0x340, 0x340, 0, 0, 0], [0x300, 0x300, 0, 0, 0], [0x680, 0x680, 0, 0, 0],
+  [0x940, 0x940, 0, 0, 0], [0x740, 0x740, 0, 0, 0], [0x440, 0x440, 0, 0, 0],
+  [0x4c0, 0x780, 0, 0, 0], [0x540, 0x540, 0, 0, 0],
+  [0x640, 0x6c0, 0x900, 0x380, 0xbc0], [0xbc0, 0, 0, 0, 0x400],
+  [0x400, 0, 0, 0, 0], [0, 0, 0, 0, 0xc40], [0xc40, 0, 0, 0, 0],
+];
+const RM_SECONDARY_TRANS = [
+  [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0],
+  [0x800, 0x800], [0x480, 0x480], [0x500, 0x7c0], [0, 0], [0, 0],
+  [0, 0], [0, 0], [0, 0], [0, 0],
+];
+const RM_DEV_SOURCE_X = [0, 798, 114, 228, 342, -114, 684, -114, -114, -114,
+  -114, -114, -114, -114, -114, -114, -114, 0, 0, -114, 798, 570, 456, 0,
+  0, 0, 0, 0];
+
+function rmFrameForOffset(off) { return off / 64; }
+
+// 8bpp BMP (BITMAPINFOHEADER or COREHEADER, bottom-up) -> top-down index
+// array + palette. The retail pictures are plain DIBs; parsing ourselves
+// keeps the index space exact (keyed blits use palette indices, not RGB).
+function rmParseBmp(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let p = 14;
+  const hsize = dv.getUint32(p, true);
+  const w = dv.getInt32(p + 4, true);
+  const h = dv.getInt32(p + 8, true);
+  const depth = dv.getUint16(p + 14, true); // biBitCount (p+12 is biPlanes)
+  const palSize = hsize === 40 ? 40 : 12;
+  const palStride = hsize === 40 ? 4 : 3;
+  const topDown = h < 0;
+  const H = Math.abs(h);
+  const palStart = p + palSize;
+  const dataStart = palStart + 256 * palStride;
+  const stride = ((w * depth + 31) >> 5) << 2;
+  if (depth !== 8 || w < 1 || H < 1) throw new Error("unsupported dib " + w + "x" + H);
+  const pal = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const o = palStart + i * palStride;
+    if (palStride === 4) { pal[i * 3] = bytes[o + 2]; pal[i * 3 + 1] = bytes[o + 1]; pal[i * 3 + 2] = bytes[o]; }
+    else { pal[i * 3] = bytes[o + 2]; pal[i * 3 + 1] = bytes[o + 1]; pal[i * 3 + 2] = bytes[o]; }
+  }
+  const idx = new Uint8Array(w * H);
+  for (let r = 0; r < H; r++) {
+    const srcRow = topDown ? r : H - 1 - r;
+    idx.set(bytes.subarray(dataStart + srcRow * stride, dataStart + srcRow * stride + w), r * w);
+  }
+  return { w, h: H, pal, idx };
+}
+
+function rmToCanvas(img) {
+  const c = document.createElement("canvas");
+  c.width = img.w; c.height = img.h;
+  const ctx = c.getContext("2d");
+  const im = ctx.createImageData(img.w, img.h);
+  for (let p = 0; p < img.idx.length; p++) {
+    const pi = img.idx[p] * 3;
+    im.data[p * 4] = img.pal[pi];
+    im.data[p * 4 + 1] = img.pal[pi + 1];
+    im.data[p * 4 + 2] = img.pal[pi + 2];
+    im.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+
+// Keyed blit in index space (same palette domain: palette950).
+function rmBlit(src, dst, sx, sy, sw, sh, dx, dy, key) {
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      const v = src.idx[(sy + y) * src.w + (sx + x)];
+      if (v === key) continue;
+      const xx = dx + x, yy = dy + y;
+      if (xx < 0 || xx >= 64 || yy < 0 || yy >= 64) continue;
+      dst[yy * 64 + xx] = v;
+    }
+  }
+}
+
+// copy_dib_span: both buffers top-down; the decompiled tables address
+// DIB (bottom-up) row numbers.
+function rmCopySpan(src, dst, dibRow, firstCol, count) {
+  const row = 63 - dibRow;
+  const s = row * 64 + firstCol;
+  if (count <= 0) return;
+  dst.set(src.subarray(s, s + count), s);
+}
+
+// The six directional transition wedges (terrain.rs, verbatim).
+function rmCopyWedge(dir, src, dst) {
+  if (dir === 0) { for (let r = 0x20; r < 0x40; r++) rmCopySpan(src, dst, r, 0x20, r - 0x1f); }
+  else if (dir === 1) {
+    for (let r = 1; r < 0x20; r++) rmCopySpan(src, dst, r, 0x40 - r, r);
+    for (let r = 0x20; r < 0x3f; r++) rmCopySpan(src, dst, r, r + 1, 0x3f - r);
+  }
+  else if (dir === 2) { for (let r = 0; r < 0x20; r++) rmCopySpan(src, dst, r, 0x20, 0x20 - r); }
+  else if (dir === 3) { for (let r = 0; r < 0x20; r++) rmCopySpan(src, dst, r, r, 0x20 - r); }
+  else if (dir === 4) {
+    for (let r = 0; r < 0x20; r++) rmCopySpan(src, dst, r, 0, r + 1);
+    for (let r = 0x20; r < 0x40; r++) rmCopySpan(src, dst, r, 0, 0x40 - r);
+  }
+  else if (dir === 5) { for (let r = 0x21; r < 0x40; r++) rmCopySpan(src, dst, r, 0x40 - r, r - 0x20); }
+}
+
+function rmCopyCoastCorner(corner, src, dst) {
+  if (corner === 0) { for (let r = 0x20; r < 0x40; r++) { const half = (r - 0x20) >> 1; rmCopySpan(src, dst, r, 0x1f - half, 2 + half * 2); } }
+  else if (corner === 1) { for (let r = 0x20; r < 0x40; r++) { const first = 0x20 + ((r - 0x20) >> 1); rmCopySpan(src, dst, r, first, 0x40 - first); } }
+  else if (corner === 2) { for (let r = 0; r < 0x20; r++) { let first = 0x30 - (r >> 3) * 4; if (r & 2) first -= 1; rmCopySpan(src, dst, r, first, 0x40 - first); } }
+  else if (corner === 3) { for (let r = 0; r < 0x20; r++) { const first = 0x10 + (r >> 1); const pair = (r >> 1) & 3; const end = 0x30 + ((4 - pair) & 3); rmCopySpan(src, dst, r, first, end - first); } }
+  else if (corner === 4) { for (let r = 0; r < 0x20; r++) rmCopySpan(src, dst, r, 0, 0x10 + (r >> 1)); }
+  else if (corner === 5) { for (let r = 0x20; r < 0x40; r++) rmCopySpan(src, dst, r, 0, 0x20 - ((r - 0x20) >> 1)); }
+}
+
+function rmCoastCornerVariant(mask, corner) {
+  if (mask === 0x05 && corner === 1) return 0;
+  const prevDir = (corner + 5) % 6;
+  const prev = (mask & (1 << prevDir)) !== 0;
+  const cur = (mask & (1 << corner)) !== 0;
+  if (!prev && !cur) return 0;
+  if (prev && cur) return 1;
+  if (!prev && cur && corner % 2 === 0) return 2;
+  if (prev && !cur && prevDir % 2 === 0) return 2;
+  return 3;
+}
+
+function rmRiverMouthCoast(corner, rs) {
+  if (rs == null) return false;
+  return (corner === 1 && (rs === 0x33 || rs === 0x34)) ||
+    (corner === 2 && (rs === 0x35 || rs === 0x36)) ||
+    (corner === 3 && (rs === 0x36 || rs === 0x37)) ||
+    (corner === 4 && (rs === 0x37 || rs === 0x39)) ||
+    (corner === 5 && (rs === 0x38 || rs === 0x3a));
+}
+
+// ---- borders (borders.rs, verbatim) ---------------------------------
+
+// Guide paths (relation, variant) -> polyline points in the 64x64 tile.
+const RM_GUIDE = {
+  0: [
+    [[0x18, 0], [0x20, 9], [0x26, 6], [0x2c, 8]],
+    [[0x16, 0], [0x1e, 10], [0x26, 8], [0x2c, 10]],
+    [[0x1a, 0], [0x22, 6], [0x26, 4], [0x2c, 6]],
+  ],
+  1: [
+    [[0x2c, 8], [0x36, 0xd], [0x34, 0x14], [0x3a, 0x19], [0x38, 0x20]],
+    [[0x2c, 10], [0x34, 0xf], [0x31, 0x14], [0x38, 0x19], [0x36, 0x20]],
+    [[0x2c, 6], [0x37, 0xb], [0x36, 0x13], [0x3c, 0x19], [0x3a, 0x20]],
+  ],
+  2: [
+    [[0x38, 0], [0x36, 9], [0x3a, 0x12], [0x36, 0x19], [0x38, 0x20]],
+    [[0x36, 0], [0x34, 9], [0x38, 0x12], [0x34, 0x19], [0x36, 0x20]],
+    [[0x3a, 0], [0x38, 9], [0x3c, 0x12], [0x38, 0x19], [0x3a, 0x20]],
+  ],
+  3: [
+    [[0x2c, 8], [0x38, 0]],
+    [[0x2c, 10], [0x39, 0]],
+    [[0x2c, 5], [0x37, -3]],
+  ],
+  5: [
+    [[0x2c, 0x38], [0x39, 0x40]],
+    [[0x2c, 0x36], [0x39, 0x3e]],
+    [[0x2c, 0x3a], [0x3a, 0x42]],
+  ],
+  6: [
+    [[0x38, 0x20], [0x36, 0x29], [0x3a, 0x32], [0x36, 0x39], [0x38, 0x40]],
+    [[0x36, 0x20], [0x34, 0x29], [0x38, 0x32], [0x34, 0x39], [0x36, 0x40]],
+    [[0x3a, 0x20], [0x38, 0x29], [0x3c, 0x32], [0x38, 0x39], [0x3a, 0x40]],
+  ],
+  7: [
+    [[0x2c, 0x38], [0x36, 0x33], [0x34, 0x2c], [0x3a, 0x27], [0x38, 0x20]],
+    [[0x2c, 0x36], [0x34, 0x31], [0x30, 0x2c], [0x37, 0x27], [0x36, 0x20]],
+    [[0x2c, 0x3a], [0x37, 0x35], [0x36, 0x2d], [0x3c, 0x27], [0x3a, 0x20]],
+  ],
+  9: [
+    [[0x18, 0x40], [0x1a, 0x3b], [0x24, 0x36], [0x2a, 0x38], [0x2c, 0x38]],
+    [[0x16, 0x3f], [0x18, 0x39], [0x24, 0x33], [0x2a, 0x36], [0x2c, 0x36]],
+    [[0x1a, 0x40], [0x1c, 0x3b], [0x24, 0x38], [0x2a, 0x3a], [0x2c, 0x3a]],
+  ],
+};
+
+function rmGdiLine(dst, a, b, color, pen) {
+  let x0 = a[0], y0 = a[1], x1 = b[0], y1 = b[1];
+  x0 = Math.max(0, Math.min(63, x0)); y0 = Math.max(0, Math.min(63, y0));
+  x1 = Math.max(0, Math.min(63, x1)); y1 = Math.max(0, Math.min(63, y1));
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const steps = Math.max(dx, dy) || 1;
+  for (let s = 0; s <= steps; s++) {
+    const x = Math.round(x0 + (x1 - x0) * s / steps);
+    const y = Math.round(y0 + (y1 - y0) * s / steps);
+    if (pen >= 2) {
+      for (let ox = 0; ox < 2; ox++) for (let oy = 0; oy < 2; oy++) {
+        if (x + ox < 64 && y + oy < 64) dst[(y + oy) * 64 + (x + ox)] = color;
+      }
+    } else {
+      if (x < 64 && y < 64) dst[y * 64 + x] = color;
+    }
+  }
+}
+
+function rmGuidePath(family, variant) {
+  const fam = RM_GUIDE[family];
+  if (!fam || !fam[variant]) return null;
+  return fam[variant];
+}
+
+function rmStrokeGuide(dst, relation, variant, color, pen) {
+  const families = relation === 4 ? [1, 3] : relation === 8 ? [7, 5] : [relation];
+  for (const f of families) {
+    const path = rmGuidePath(f, variant);
+    if (!path) continue;
+    for (let i = 0; i + 1 < path.length; i++) rmGdiLine(dst, path[i], path[i + 1], color, pen);
+  }
+}
+
+// Neighbors in retail direction-bit order (NE=1 E=2 SE=4 SW=8 W=16 NW=32),
+// horizontal wrap (the topology is wrapping), top/bottom edges absent.
+function rmNeighbors6(i) {
+  const row = (i / 108) | 0, col = i % 108;
+  const d = row % 2 === 1
+    ? [[-1, 1], [0, 1], [1, 1], [1, 0], [0, -1], [-1, 0]]
+    : [[-1, 0], [0, 1], [1, 0], [1, -1], [0, -1], [-1, -1]];
+  const out = [];
+  for (let k = 0; k < 6; k++) {
+    const nr = row + d[k][0], nc = (col + d[k][1] + 108) % 108;
+    out.push(nr >= 0 && nr < 60 ? nr * 108 + nc : null);
+  }
+  return out; // [NE, E, SE, SW, W, NW]
+}
+
+function rmBorderPalette(owner) {
+  if (owner == null) return 0x0a;              // MINOR_NATION_BORDER_PALETTE
+  return owner < 7 ? viewMgrColor(owner) : 0x0a;
+}
+
+function rmVisitLandBorders(t, out, mask, visit) {
+  const n = rmNeighbors6(t.i);
+  const d1 = (mask & 2) !== 0;
+  if (d1) {
+    if (!(mask & 1)) visit(2, n[1]);
+    else { visit(1, n[1]); if (mask & 0x40) visit(3, n[0]); }
+    if (!(mask & 4)) visit(6, n[1]);
+    else { visit(7, n[2]); if (mask & 0x80) visit(5, n[2]); }
+  }
+  if (mask & 1) { visit(0, n[0]); if (!d1) visit(3, n[0]); }
+  if (mask & 4) { visit(9, n[2]); if (!d1) visit(5, n[2]); }
+  if (n[0] != null && RM_TERRAIN(n[0]) === 5 && (mask & 0x20) && !d1) { visit(0, n[5]); visit(3, n[5]); }
+  if (n[2] != null && RM_TERRAIN(n[2]) === 5 && (mask & 8) && !d1) { visit(5, n[3]); visit(9, n[3]); }
+}
+
+function RM_TERRAIN(i) { return RM.tiles.tiles[i][0]; }
+
+function rmDrawNationBorders(t, out) {
+  const mask = t.obm;
+  if (!mask) return;
+  const owner = rmBorderPalette(t.own);
+  if (t.tn !== 5) {
+    rmVisitLandBorders(t, out, mask, (relation, neighbor) => {
+      const other = neighbor != null ? rmBorderPalette(RM.tiles.tiles[neighbor][8]) : 0x0a;
+      const families = relation === 4 ? [1, 3] : relation === 8 ? [7, 5] : [relation];
+      for (const f of families) {
+        const p1 = rmGuidePath(f, 1);
+        if (p1) for (let k = 0; k + 1 < p1.length; k++) rmGdiLine(out, p1[k], p1[k + 1], owner, 2);
+        const p2 = rmGuidePath(f, 2);
+        if (p2) for (let k = 0; k + 1 < p2.length; k++) rmGdiLine(out, p2[k], p2[k + 1], other, 2);
+      }
+    });
+  } else if (t.cm !== 0) {
+    // Sea-zone borders: short two-color segments where two land owners
+    // meet across a water tile (borders.rs pair table, verbatim).
+    const n = rmNeighbors6(t.i);
+    const pairs = [[3, 2], [2, 1], [4, 3], [5, 0], [0, 1], [4, 5]];
+    const segs = [
+      [[[0x16, 0x40], [0x16, 0x38]], [[0x1a, 0x40], [0x1a, 0x38]], [[0x18, 0x40], [0x18, 0x38]]],
+      [[[0x36, 0x40], [0x36, 0x36], [0x31, 0x2e]], [[0x39, 0x40], [0x39, 0x36], [0x34, 0x2a]], [[0x38, 0x40], [0x38, 0x36], [0x33, 0x2c]]],
+      [[[0x16, 0x40], [0x16, 0x38]], [[0x19, 0x40], [0x19, 0x38]], [[0x18, 0x40], [0x18, 0x38]]],
+      [[[0x16, 0], [0x16, 8]], [[0x1a, 0], [0x1a, 8]], [[0x18, 0], [0x18, 8]]],
+      [[[0x36, 0], [0x36, 8]], [[0x3a, 0], [0x3a, 8]], [[0x38, 0], [0x38, 8]]],
+      [[[0x16, 0], [0x16, 8]], [[0x1a, 0], [0x1a, 8]], [[0x18, 0], [0x18, 8]]],
+    ];
+    const diffOwners = (a, b) => {
+      if (a == null || b == null) return false;
+      const ta = RM.tiles.tiles[a], tb = RM.tiles.tiles[b];
+      return ta.tn !== 5 && tb.tn !== 5 && ta.own !== tb.own;
+    };
+    for (let k = 0; k < 6; k++) {
+      if (!diffOwners(n[pairs[k][0]], n[pairs[k][1]])) continue;
+      const ca = rmBorderPalette(n[pairs[k][0]] != null ? RM.tiles.tiles[n[pairs[k][0]]][8] : null);
+      const cb = rmBorderPalette(n[pairs[k][1]] != null ? RM.tiles.tiles[n[pairs[k][1]]][8] : null);
+      for (let j = 0; j < 3; j++) {
+        const path = segs[k][j];
+        const color = j === 2 ? 0x13 : (j === 0 ? ca : cb);
+        const pen = j === 2 ? 1 : 2;
+        for (let m = 0; m + 1 < path.length; m++) rmGdiLine(out, path[m], path[m + 1], color, pen);
+      }
+    }
+  }
+  // City borders (1px white guide, palette 0x13).
+  if (t.tn !== 5 && t.cbm) {
+    rmVisitLandBorders(t, out, t.cbm, (relation) => {
+      const path = rmGuidePath(relation === 4 ? 1 : relation === 8 ? 7 : relation, 0);
+      if (path) for (let k = 0; k + 1 < path.length; k++) rmGdiLine(out, path[k], path[k + 1], 0x13, 1);
+    });
+  }
+}
+
+// ---- improvements + resources (overlays.rs) --------------------------
+
+function rmCityMarkerIndex(t) {
+  const f = t.fl;
+  const minor = t.frm != null && t.frm >= 7;
+  if (!minor) {
+    if (f & 1) return 0;                        // 0x6c0
+    if (f & 2) return [1, 2, 3][t.stage] || 1;  // 0x700 / 0x740 / 0x780
+    return null;
+  }
+  if (f & 1) return 12;                        // 0x9c0
+  if (f & 2) return 11;                        // 0x980
+  return null;
+}
+
+function rmTransportMarkerIndex(t) {
+  const f = t.fl;
+  if ((f & 0x14) === 0 || (f & 1) !== 0) return null;
+  let off;
+  if (f & 4) off = (f & 0x10) ? (t.linked ? 0x840 : 0xa40) : (t.linked ? 0x880 : 0xa00);
+  else if (f & 0x10) off = t.linked ? 0x7c0 : 0x800;
+  else return null;
+  const idx = (off - 0x6c0) / 64;
+  return idx >= 0 && idx < RM.impr.length ? idx : null;
+}
+
+function rmCompose(t, out) {
+  // 1. base terrain frame
+  let frame;
+  if (t.tn === 5) {
+    const variant = t.cm !== 0 ? 0 : (t.sv & 7);
+    frame = RM_BASE_WATER[variant] ? rmFrameForOffset(RM_BASE_WATER[variant]) : 4;
+  } else {
+    const sub = (t.g & 0xff) & 15;
+    const variant = t.tn === 3 ? (t.sv & 1) : 0;
+    const off = RM_BASE_LAND[sub][variant] || 0;
+    frame = rmFrameForOffset(off);
+  }
+  if (frame >= 0 && frame < RM.frames.length) out.set(RM.frames[frame].idx);
+  else return;
+
+  // 2. transition wedges (land)
+  if (t.tn !== 5) {
+    const sub = (t.g & 0xff) & 15;
+    const pvar = t.sv;
+    for (let d = 0; d < 6; d++) {
+      const bit = 1 << d;
+      let off;
+      if (t.tm & bit) off = RM_PRIMARY_TRANS[sub][Math.min(pvar, 4)] || 0;
+      else if (t.cm & bit && t.tn !== 6) off = RM_SECONDARY_TRANS[sub][Math.min(pvar, 1)] || 0;
+      else continue;
+      if (!off) continue;
+      const src = RM.frames[rmFrameForOffset(off)];
+      if (src) rmCopyWedge(d, src.idx, out);
+    }
+  }
+
+  // 3. water coast corners
+  if (t.tn === 5 && t.cm !== 0) {
+    for (let corner = 0; corner < 6; corner++) {
+      const prevDir = (corner + 5) % 6;
+      if (t.cm & ((1 << prevDir) | (1 << corner)) === 0) continue;
+      const variant = rmCoastCornerVariant(t.cm, corner);
+      if (variant === 0) continue;
+      let f;
+      if (rmRiverMouthCoast(corner, t.rs)) {
+        const extra = (variant === 1 && t.rs != null &&
+          (t.rs === 0x33 || t.rs === 0x36 || t.rs === 0x39 || t.rs === 0x3a)) ? 1 : 0;
+        f = variant + 41 + extra * 3;
+      } else if (t.sv & (1 << corner)) {
+        f = variant + 32;
+      } else {
+        f = variant + 21;
+      }
+      if (f < RM.frames.length) rmCopyCoastCorner(corner, RM.frames[f].idx, out);
+    }
+  }
+
+  // 4. river mask (land)
+  if (t.tn !== 5 && t.rs != null) {
+    let n = t.rs;
+    if (n > 0x1a) n -= 0x10;
+    const m = n - 0x0b;
+    if (m >= 0 && m < RM.masks.length) rmBlit(RM.masks[m], out, 0, 0, 64, 64, 0, 0, 0x10);
+  }
+
+  // 5. borders
+  rmDrawNationBorders(t, out);
+
+  // 6. settlement / transport / fort markers
+  const cityOrTown = (t.fl & 3) !== 0 && t.g !== 0;
+  const cityIdx = cityOrTown ? rmCityMarkerIndex(t) : null;
+  const transIdx = rmTransportMarkerIndex(t);
+  if (cityIdx != null) rmBlit(RM.impr[cityIdx], out, 0, 0, 64, 64, 0, 0, 0x10);
+  if (transIdx != null) rmBlit(RM.impr[transIdx], out, 0, 0, 64, 64, 0, 0, 0x10);
+  if (cityOrTown && t.fort > 0) {
+    const fi = 8 + t.fort - 1; // FORT_PICTURE_IDS 560/561/562
+    if (fi < RM.impr.length) rmBlit(RM.impr[fi], out, 0, 0, 64, 64, 0, 0, 0x10);
+  }
+  // Activity overlay: a minor (or unowned) tile whose secondary owner is a
+  // major shows that major's 38x26 activity cell.
+  if (!cityOrTown && t.own != null && t.own >= 7 && t.sec != null && t.sec < 7 && RM.atlas751) {
+    const sx = (t.sec + 0x1b) * 38;
+    rmBlit(RM.atlas751, out, sx, 0, 38, 26, 0x1e, 0x12, 0x10);
+  }
+
+  // 7. resource icons + development overlays
+  if (!cityOrTown && RM.atlas750 && RM.atlas751) {
+    const prospect = (r) => r != null && (r === 3 || r === 4 || r === 6 || r === 21 || r === 22);
+    const devBlit = (r, level, dx, dy) => {
+      if (level === 0 || r == null) return;
+      const base = RM_DEV_SOURCE_X[r];
+      if (base < 0) return;
+      rmBlit(RM.atlas751, out, base - 38 + level * 38, 0, 38, 26, dx, dy, 0x10);
+    };
+    const iconBlit = (r, dx, dy) => rmBlit(RM.atlas750, out, r * 20, 0, 20, 24, dx, dy, 0x10);
+    if (prospect(t.r1)) {
+      if (t.e !== 0) devBlit(t.r1, t.e, 2, 2);
+      else if (t.v1) iconBlit(t.r1, 0, 0);
+    } else if (t.s !== 0 && t.r1 != null) {
+      devBlit(t.r1, t.s, 2, 2);
+    }
+    if (prospect(t.r2)) {
+      if (t.e !== 0) devBlit(t.r2, t.e, 2, 0x1c);
+      else if (t.v2) iconBlit(t.r2, 0, 0x1c);
+    }
+    if (t.r2 === 20 && (t.r1 === 3 || t.r1 === 4) && t.s !== 0) devBlit(20, t.s, 2, 0x1c);
+  }
+}
+
+// The render payload rows are positional; wrap them into a readable
+// object once (cheap, and keeps the JSON small).
+function rmDecodeRows() {
+  const out = new Array(RM.tiles.tiles.length);
+  for (let i = 0; i < RM.tiles.tiles.length; i++) {
+    const r = RM.tiles.tiles[i];
+    out[i] = {
+      i, tn: r[0], g: r[1], sv: r[2], rs: r[3], tm: r[4], cm: r[5],
+      obm: r[6], cbm: r[7], own: r[8], sec: r[9], frm: r[10], fl: r[11],
+      s: r[12], e: r[13], r1: r[14], r2: r[15], tl: r[16], prl: r[17],
+      fort: r[18], stage: r[19], linked: r[20] === true, v1: r[21] === true, v2: r[22] === true,
+    };
+  }
+  RM.row = out;
+}
+
+function rmBaseFrameIndex(t) {
+  if (t.tn === 5) {
+    const variant = t.cm !== 0 ? 0 : (t.sv & 7);
+    return RM_BASE_WATER[variant] ? rmFrameForOffset(RM_BASE_WATER[variant]) : 4;
+  }
+  const sub = (t.g & 0xff) & 15;
+  const variant = t.tn === 3 ? (t.sv & 1) : 0;
+  const off = RM_BASE_LAND[sub][variant] || 0;
+  return rmFrameForOffset(off);
+}
+
+function rmHasMarkers(t) {
+  const cityOrTown = (t.fl & 3) !== 0 && t.g !== 0;
+  if (cityOrTown) return true;
+  if ((t.fl & 0x14) !== 0 && (t.fl & 1) === 0) return true;
+  if (t.fort > 0) return true;
+  if (t.own != null && t.own >= 7 && t.sec != null && t.sec < 7) return true;
+  if (t.r1 != null && (t.v1 || t.s !== 0 || t.e !== 0)) return true;
+  if (t.r2 != null && (t.v2 || t.s !== 0 || t.e !== 0)) return true;
+  return false;
+}
+
+function rmComposeCanvas(i) {
+  const t = RM.row[i];
+  const out = new Uint8Array(4096);
+  rmCompose(t, out);
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext("2d");
+  const im = ctx.createImageData(64, 64);
+  const pal = RM.pal;
+  for (let p = 0; p < 4096; p++) {
+    const pi = out[p] * 3;
+    im.data[p * 4] = pal[pi];
+    im.data[p * 4 + 1] = pal[pi + 1];
+    im.data[p * 4 + 2] = pal[pi + 2];
+    im.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+
+function rmQuickCanvas(i) {
+  const t = RM.row[i];
+  if (!rmHasMarkers(t)) {
+    const f = rmBaseFrameIndex(t);
+    return RM.baseCanvas[f];
+  }
+  return rmComposeCanvas(i);
+}
+
+function rmActive() {
+  return RETAIL.on && RETAIL.ready && RM.ready && RM.tiles && RM.row;
+}
+
+function rmDrawTile(ctx, i, sx, sy, t) {
+  let cv;
+  if (t >= 21) {
+    cv = RM.tileCache.get(i);
+    if (!cv) {
+      cv = rmComposeCanvas(i);
+      if (RM.tileCache.size >= 500) RM.tileCache.delete(RM.tileCache.keys().next().value);
+      RM.tileCache.set(i, cv);
+    }
+  } else {
+    cv = rmQuickCanvas(i);
+    if (cv && RM.tileCache.size < 500) RM.tileCache.set(i, cv);
+  }
+  if (!cv) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(cv, sx, sy, t + 0.5, t + 0.5);
+  ctx.imageSmoothingEnabled = true;
+}
+
+async function loadRetailMapArt(refreshPictures) {
+  if (RM.loading) return;
+  RM.loading = true;
+  try {
+    if (refreshPictures !== false || !RM.frames.length) {
+      const ids = RM_FRAME_IDS.concat(RM_MASK_IDS).concat(RM_IMPR_IDS).concat([750, 751]);
+      const files = {};
+      // The decompiled RetailAssets::picture() searches the archives in
+      // the order pictenu, pictpaid, pictwv0, pictuniv; most map pictures
+      // live in pictuniv but the seam frame 10110 is in pictpaid, so the
+      // same search order is used here (first 200 wins).
+      const artOf = (id) => ["pictenu", "pictpaid", "pictwv0", "pictuniv"]
+        .map((a) => BASE + "/art/" + a + "_" + id + ".BMP.bmp");
+      const grab = async (id) => {
+        for (const u of artOf(id)) {
+          const r = await fetch(u);
+          if (r.ok) return rmParseBmp(new Uint8Array(await r.arrayBuffer()));
+        }
+        throw new Error("picture " + id + " unavailable");
+      };
+      for (let k = 0; k < ids.length; k += 12) {
+        const chunk = ids.slice(k, k + 12);
+        const rs = await Promise.all(chunk.map(grab));
+        chunk.forEach((id, j) => { files[id] = rs[j]; });
+      }
+      RM.frames = RM_FRAME_IDS.map((id) => files[id]);
+      RM.masks = RM_MASK_IDS.map((id) => files[id]);
+      RM.impr = RM_IMPR_IDS.map((id) => files[id]);
+      RM.atlas750 = files[750];
+      RM.atlas751 = files[751];
+      RM.baseCanvas = RM.frames.map(rmToCanvas);
+    }
+    if (!RM.pal && RETAIL.palette) {
+      RM.pal = new Uint8Array(256 * 3);
+      for (let i = 0; i < 256; i++) {
+        RM.pal[i * 3] = RETAIL.palette[i][0];
+        RM.pal[i * 3 + 1] = RETAIL.palette[i][1];
+        RM.pal[i * 3 + 2] = RETAIL.palette[i][2];
+      }
+    }
+    RM.tiles = await api("/v1/games/local/map/render");
+    rmDecodeRows();
+    RM.tileCache.clear();
+    RM.ready = true;
+    drawMap();
+  } catch (e) {
+    RM.ready = false; // the tinted art mode stays in force
+    console.error("retail-map load failed: " + (e && e.message ? e.message : e));
+  } finally {
+    RM.loading = false;
+  }
+}
+
 const RESOURCE_STYLES = {
   grain: { letter: "G", color: "#e8c84a" },
   fish: { letter: "F", color: "#5aa8d9" },
@@ -445,7 +1068,7 @@ const state = {
 
 // view: pan origin in px + tile size in px (discrete zoom steps)
 const view = { x: 0, y: 0, t: 11 };
-const ZOOM_STEPS = [4, 8, 13, 21, 34, 54];
+const ZOOM_STEPS = [4, 8, 13, 21, 34, 54, 64]; // 64 = the retail native tile size
 
 // ---- api ----------------------------------------------------------------
 
@@ -506,6 +1129,10 @@ function drawMap() {
       const sx = view.x + u.x * t;
       const sy = view.y + u.y * t;
       if (sx + t < 0 || sy + t < 0 || sx > cw || sy > ch) continue;
+      // Original-art mode: the tile is the composed retail picture
+      // (terrain frame + wedges + coast + river + borders + markers +
+      // resources) instead of the standard flat rendering.
+      if (rmActive()) { rmDrawTile(ctx, i, sx, sy, t); continue; }
 
       // terrain
       ctx.fillStyle = TERRAIN_COLORS[tl.terrain] || "#333";
@@ -953,7 +1580,7 @@ function renderLegend() {
   }
   if (RETAIL.on) {
     parts.push("<div class='lgroup'>Original art (retail)</div>");
-    parts.push(`<div class='lrow muted'>the map above uses the game's own palette and sprites; the original owner map below is the decompiled TMapPreviewView (majors distinct, minors gray, sea empty)</div>`);
+    parts.push(`<div class='lrow muted'>the map above is the original 1997 rendering — the game's own terrain pictures, borders, settlements and icons; the owner map below is the original overview (majors distinct, minors gray, sea empty)</div>`);
     parts.push(`<div class='lrow ownmaprow'><span id='ownmapslot'></span></div>`);
     if (RETAIL.flags) {
       parts.push(`<div class='lrow muted'>major flags (from the original atlas):</div><div class='lrow flagrow'>`);
@@ -2592,6 +3219,7 @@ async function loadMapIfNeeded(revision) {
     // A persisted original-art preference restores itself once the map
     // (and with it the palette's nation data) exists.
     if (localStorage.getItem("imp-art") === "1" && !RETAIL.ready && !RETAIL.loading) { loadRetailArt().catch(() => {}); }
+    if (RETAIL.on) { RM.tiles = null; RM.row = null; RM.tileCache.clear(); loadRetailMapArt(); }
     } catch (e) {
       return; // transient fetch error: the loading notice stays up
     }

@@ -1663,6 +1663,16 @@ pub fn engineers(&self) -> Value {
         let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
         crate::mapview::build_map_view(&snapshot, c.human.get())
     }
+    /// Original-art render payload: the per-tile picture-assignment state
+    /// (terrain frame, variant/mask, border masks, owner tags, flags,
+    /// development, resource visibility, settlement stages, transport
+    /// links) that the browser composes into the retail 1997 strategic
+    /// map. Same read-only contract as [`map_view`].
+    pub fn map_render(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = serde_json::to_value(&c.state).expect("GameState serializes");
+        crate::map_render::build_map_render(&snapshot, c.human.get())
+    }
 
     pub fn events_json(&self) -> Value {
         // A poisoned mutex (post-panic) still yields the state: reads are

@@ -18,6 +18,7 @@
 mod commands;
 mod economy;
 mod gamefactory;
+mod map_render;
 mod mapview;
 mod newspaper;
 mod observation;
@@ -287,6 +288,21 @@ async fn map_view(
 ) -> Result<impl IntoResponse, Response> {
     authorize(&headers, &session)?;
     Ok((StatusCode::OK, Json(session.map_view())))
+}
+
+/// `GET /v1/games/local/map/render` — the per-tile picture-assignment
+/// state of the retail strategic map (original-art rendering).
+/// Read-only: no mutation, no RNG advance; same contract as `/map`.
+async fn map_render_view(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    Ok((
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        Json(session.map_render()),
+    ))
 }
 
 /// `GET /v1/games/local/capital-preview?tile=N` — the retail place-city
@@ -705,6 +721,7 @@ async fn main() {
         .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
         .route("/v1/games/local/map", get(map_view))
+        .route("/v1/games/local/map/render", get(map_render_view))
         .route("/v1/games/local/capital-preview", get(capital_preview))
         .route("/v1/games/local/events", get(events))
         .route("/v1/games/local/commands", axum::routing::post(command))
