@@ -94,6 +94,79 @@ fn nation_or_null(v: &Value, nations_count: u8) -> Value {
     }
 }
 
+
+// --- unit layer (decompiled ui/strategic_map/units.rs, verbatim rules) ---
+
+const CIVILIAN_SPRITE_CLASS: [u8; 9] = [2, 3, 1, 6, 0, 7, 5, 4, 8];
+
+fn civilian_kind_retail(s: &str) -> Option<u8> {
+    let v = match s {
+        "miner" => 0,
+        "prospector" => 1,
+        "farmer" => 2,
+        "forester" => 3,
+        "engineer" => 4,
+        "rancher" => 5,
+        "fisherman" => 6,
+        "developer" => 7,
+        "driller" => 8,
+        _ => return None,
+    };
+    Some(v)
+}
+
+fn is_garrison_filler(s: &str) -> bool {
+    matches!(s, "minutemen" | "militia" | "conscripts")
+}
+
+fn army_count_bucket(displayed: u64) -> u8 {
+    match displayed {
+        0 => 0,
+        1..=5 => 1,
+        6..=10 => 2,
+        _ => 3,
+    }
+}
+
+fn fleet_atlas_variant(state: &Value, nation: u8) -> u8 {
+    let row = state["technology"]["research_status_by_nation"]
+        .as_array()
+        .and_then(|a| a.get(nation as usize));
+    let not_started = |tech: &str| {
+        row.and_then(|r| r[tech].as_str()).unwrap_or("not_started") == "not_started"
+    };
+    if !not_started("marine_engineering") {
+        2
+    } else if !not_started("advanced_iron_working") {
+        1
+    } else {
+        0
+    }
+}
+
+fn owner_flag_slot(owner: Option<u64>) -> u8 {
+    match owner {
+        Some(o) if o < 7 => o as u8,
+        _ => 7,
+    }
+}
+
+/// Civilian pose: 0 = idle, 1 = animated (work order, own nation),
+/// 2 = working (decompiled civilian_pose without selection).
+fn civilian_pose(order: &Value, foreign: bool) -> u8 {
+    let is_work = order.as_object().is_some();
+    let is_nonwork = matches!(order.as_str(), Some("done") | Some("redeploy"));
+    if is_nonwork {
+        2
+    } else if is_work && !foreign {
+        1
+    } else if is_work {
+        2
+    } else {
+        0
+    }
+}
+
 pub fn build_map_render(state: &Value, human: u8) -> Value {
     let tiles = state["map"]["tiles"].as_array().cloned().unwrap_or_default();
     let topology = state["map"]["topology"]
@@ -213,6 +286,130 @@ pub fn build_map_render(state: &Value, human: u8) -> Value {
         })
         .collect();
 
+    // --- armies (province-garrison badges; units.rs army_badge_on_tile) ---
+    let mut armies: Vec<Value> = Vec::new();
+    {
+        let mut by_province: std::collections::HashMap<u64, (u64, u64)> =
+            std::collections::HashMap::new();
+        if let Some(mu) = state["military_units"].as_object() {
+            for (_, u) in mu {
+                if let Some(p) = u["stationed_province"].as_u64() {
+                    let e = by_province.entry(p).or_insert((0, 0));
+                    e.0 += 1;
+                    let kind = u["unit_type"].as_str().unwrap_or("");
+                    if !is_garrison_filler(kind) {
+                        e.1 += 1;
+                    }
+                }
+            }
+        }
+        for (i, t) in tiles.iter().enumerate() {
+            let flags = flag_bits(t["flags"].as_str().unwrap_or(""));
+            if flags & 3 == 0 || t["gate"].as_i64().unwrap_or(0) == 0 {
+                continue;
+            }
+            let Some(p) = t["province"].as_u64() else {
+                continue;
+            };
+            let Some((present, displayed)) = by_province.get(&p) else {
+                continue;
+            };
+            if *present == 0 {
+                continue;
+            }
+            let prov = provinces.get(p as usize);
+            let fort = prov.map(|p| fort_level(&p["fort_level"])).unwrap_or(0);
+            let owner = t["owner_nation"].as_u64().filter(|o| *o < nations_count as u64);
+            armies.push(json!([
+                i,
+                army_count_bucket(*displayed),
+                owner_flag_slot(owner),
+                fort,
+                t["per_tile_visited"].as_i64().unwrap_or(0).clamp(0, 15) as u8,
+            ]));
+        }
+    }
+
+    // --- naval markers (water tiles with a 0..18 action frame) ---
+    let mut navals: Vec<Value> = Vec::new();
+    for (i, t) in tiles.iter().enumerate() {
+        if terrain_repr(t["terrain"].as_str().unwrap_or("water")) != 5 {
+            continue;
+        }
+        if let Some(a) = t["action"].as_i64() {
+            if (0..18).contains(&a) {
+                navals.push(json!([i, a as u16]));
+            }
+        }
+    }
+
+    // --- civilians (chain-head per tile; units.rs civilian_on_tile) ---
+    let mut civilians: Vec<Value> = Vec::new();
+    {
+        let civs = state["civilian_units"].as_object();
+        let mut head: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+        if let Some(stack) = state["civilian_stack_order"].as_array() {
+            for idv in stack {
+                let Some(id) = idv.as_u64() else {
+                    continue;
+                };
+                let Some(u) = civs.and_then(|c| c.get(&id.to_string())) else {
+                    continue;
+                };
+                let Some(tile) = u["location"]["OnMap"].as_u64() else {
+                    continue;
+                };
+                head.entry(tile).or_insert(id);
+            }
+        }
+        for (i, t) in tiles.iter().enumerate() {
+            if terrain_repr(t["terrain"].as_str().unwrap_or("water")) == 5 {
+                continue;
+            }
+            let owner_raw = t["owner_nation"].as_u64().unwrap_or(u64::MAX);
+            let owner = (owner_raw < nations_count as u64).then_some(owner_raw);
+            // decomp civilian_tile_is_visible
+            let visible = match owner {
+                None => false,
+                Some(o) if o < 7 => o == active as u64,
+                Some(_) => true,
+            };
+            if !visible {
+                continue;
+            }
+            let Some(id) = head.get(&(i as u64)) else {
+                continue;
+            };
+            let Some(u) = civs.and_then(|c| c.get(&id.to_string())) else {
+                continue;
+            };
+            if u["registered"].as_bool().unwrap_or(false) {
+                continue;
+            }
+            let Some(kind) = civilian_kind_retail(u["unit_type"].as_str().unwrap_or("")) else {
+                continue;
+            };
+            let unit_owner = u["owner_nation"].as_u64().unwrap_or(u64::MAX);
+            let foreign = unit_owner != active as u64;
+            let pose = civilian_pose(&u["order"], foreign);
+            let badge = foreign
+                .then(|| owner_flag_slot((unit_owner < nations_count as u64).then_some(unit_owner)));
+            civilians.push(json!([
+                i,
+                kind,
+                CIVILIAN_SPRITE_CLASS[kind as usize],
+                pose,
+                badge.map(Value::from).unwrap_or(Value::Null),
+                foreign as u8,
+            ]));
+        }
+    }
+
+    // viewer = the active major nation (retail shows the active nation's
+    // map); fall back to the human major when the phase nation is a minor.
+    let viewer = (active < 7).then_some(active).unwrap_or(human);
+    let variant = fleet_atlas_variant(state, viewer);
+
     json!({
         "w": WIDTH,
         "h": HEIGHT,
@@ -220,6 +417,14 @@ pub fn build_map_render(state: &Value, human: u8) -> Value {
         "nations": nations_count,
         "human": human,
         "active": active,
+        "viewer": viewer,
+        "fleet_atlas": 1380 + viewer as u16 + variant as u16 * 7,
+        "ocean_fleet_atlas": 1401 + viewer as u16 + variant as u16 * 7,
         "tiles": rows,
+        "units": {
+            "army": armies,
+            "naval": navals,
+            "civilian": civilians,
+        },
     })
 }

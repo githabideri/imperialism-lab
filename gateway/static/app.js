@@ -400,6 +400,17 @@ const RM = {
   impr: [],          // 15 improvement pictures
   atlas750: null,    // resource icon atlas (20x24 cells)
   atlas751: null,    // development/activity atlas (38x26 cells)
+  civIdle: [],       // 9 static idle pictures (400+class)
+  civWork: [],       // 9 static working pictures (418+class)
+  civAnim: [],       // 9 animation atlases (per kind; frame 0 static)
+  armyCounts: [],    // 8 army count pictures (570-577: even=bucket, odd=selected)
+  flagStrip: null,   // owner-flag strip (580, 9x6 cells)
+  orderMarkers: null,// order-marker atlas (806, 64px cells)
+  fleetStrat: [],    // 15 strategic fleet atlases (1380+n+7v)
+  fleetOcean: [],    // 15 ocean fleet atlases (1401+n+7v)
+  unitArmy: null,    // Map tile -> composed unit canvas
+  unitNaval: null,
+  unitCiv: null,
   pal: null,         // palette950 as flat [r,g,b] x 256
   tileCache: new Map(),
 };
@@ -413,6 +424,24 @@ const RM_MASK_IDS =
   .concat(Array.from({ length: 6 }, (_, m) => 10042 + m))
   .concat(Array.from({ length: 6 }, (_, m) => 10080 + m)); // 36
 const RM_IMPR_IDS = [550, 551, 552, 553, 554, 555, 556, 557, 560, 561, 562, 10104, 10105, 578, 579];
+// Unit-sprite pictures (decompiled strategic_map/units.rs): civilian
+// idle 400+class, working 418+class, per-kind animation atlases; army
+// count badges 570-577, owner-flag strip 580, order-marker atlas 806;
+// fleet atlases 1380+ (strategic) and 1401+ (ocean) per nation and
+// technology variant.
+const RM_CIV_IDLE_IDS = Array.from({ length: 9 }, (_, c) => 400 + c);
+const RM_CIV_WORK_IDS = Array.from({ length: 9 }, (_, c) => 418 + c);
+const RM_CIV_ANIM_IDS = [14000, 14005, 14011, 14015, 14021, 14026, 14035, 14040];
+const RM_CIV_ANIM_FRAME_COUNTS = [5, 4, 2, 4, 3, 2, 3, 3, 2];
+const RM_ARMY_COUNT_IDS = [570, 571, 572, 573, 574, 575, 576, 577];
+const RM_FLEET_STRAT_IDS = [];
+const RM_FLEET_OCEAN_IDS = [];
+for (let v = 0; v < 3; v++) {
+  for (let nn = 0; nn < 7; nn++) {
+    RM_FLEET_STRAT_IDS.push(1380 + nn + 7 * v);
+    RM_FLEET_OCEAN_IDS.push(1401 + nn + 7 * v);
+  }
+}
 
 // Source-byte offsets into the retail terrain strip (terrain.rs).
 const RM_BASE_LAND = [
@@ -491,6 +520,8 @@ function rmToCanvas(img) {
 
 // Keyed blit in index space (same palette domain: palette950).
 function rmBlit(src, dst, sx, sy, sw, sh, dx, dy, key) {
+  sw = Math.min(sw, src.w - sx); // never read past the source picture
+  sh = Math.min(sh, src.h - sy);
   for (let y = 0; y < sh; y++) {
     for (let x = 0; x < sw; x++) {
       const v = src.idx[(sy + y) * src.w + (sx + x)];
@@ -817,6 +848,19 @@ function rmCompose(t, out) {
   // 5. borders
   rmDrawNationBorders(t, out);
 
+  // 5b. railways (decomp overlays.rs: completed = mask 24-29,
+  // pending = mask 30-35, one keyed 64x64 blit per direction)
+  if (t.tl !== 0) {
+    for (let d = 0; d < 6; d++) {
+      if (t.tl & (1 << d)) rmBlit(RM.masks[24 + d], out, 0, 0, 64, 64, 0, 0, 0x10);
+    }
+  }
+  if (t.prl !== 0) {
+    for (let d = 0; d < 6; d++) {
+      if (t.prl & (1 << d)) rmBlit(RM.masks[30 + d], out, 0, 0, 64, 64, 0, 0, 0x10);
+    }
+  }
+
   // 6. settlement / transport / fort markers
   const cityOrTown = (t.fl & 3) !== 0 && t.g !== 0;
   const cityIdx = cityOrTown ? rmCityMarkerIndex(t) : null;
@@ -855,6 +899,118 @@ function rmCompose(t, out) {
       else if (t.v2) iconBlit(t.r2, 0, 0x1c);
     }
     if (t.r2 === 20 && (t.r1 === 3 || t.r1 === 4) && t.s !== 0) devBlit(20, t.s, 2, 0x1c);
+  }
+}
+
+// --- unit sprites (decomp units.rs composition, still frames) ---
+
+function rmRawCanvas(w, h, idx) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  const im = ctx.createImageData(w, h);
+  const pal = RM.pal;
+  for (let p = 0; p < w * h; p++) {
+    const pi = idx[p] * 3;
+    im.data[p * 4] = pal[pi];
+    im.data[p * 4 + 1] = pal[pi + 1];
+    im.data[p * 4 + 2] = pal[pi + 2];
+    // the unit-sprite key index is transparent (retail blits these
+    // sprites over the tile surface; 0x10 is the palette transparency)
+    im.data[p * 4 + 3] = idx[p] === 0x10 ? 0 : 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  return c;
+}
+
+function rmFrame0(pic) {
+  // first 64x64 frame of a (possibly multi-frame) atlas picture
+  if (!pic) return null;
+  if (pic.w <= 64 && pic.h <= 64) return pic;
+  const idx = new Uint8Array(64 * 64);
+  const h = Math.min(64, pic.h);
+  const w = Math.min(64, pic.w);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) idx[y * 64 + x] = pic.idx[y * pic.w + x];
+  }
+  return { w: 64, h: 64, idx, pal: pic.pal };
+}
+
+function rmArmyCanvas(a) {
+  // a = [tile, bucket, ownerSlot, fortLevel, orderMarker]
+  if (!RM.armyCounts.length) return null;
+  const out = new Uint8Array(64 * 64).fill(0x10);
+  rmBlit(RM.armyCounts[a[1] * 2], out, 0, 0, 64, 64, 0, 0, 0x10);
+  if (RM.flagStrip && a[2] != null) {
+    rmBlit(RM.flagStrip, out, a[2] * 9, 0, 9, 6, 7, 2, 0x10);
+  }
+  if (a[3] > 0 && a[3] <= 3) {
+    rmBlit(RM.impr[8 + a[3] - 1], out, 0, 0, 64, 64, 0, 0, 0x10);
+  }
+  if (a[4] > 0 && a[4] <= 15 && RM.orderMarkers) {
+    rmBlit(RM.orderMarkers, out, (a[4] - 1) * 64, 0, 64, 64, 0, 0, 0x10);
+  }
+  return rmRawCanvas(64, 64, out);
+}
+
+function rmNavalCanvas(nv) {
+  // nv = [tile, frame]; atlas chosen by the payload's fleet_atlas id
+  if (!RM.fleetStrat.length) return null;
+  const idx = (RM.tiles.fleet_atlas || 0) - 1380;
+  const pic = RM.fleetStrat[idx];
+  if (!pic) return null;
+  const out = new Uint8Array(64 * 64).fill(0x10);
+  rmBlit(pic, out, 64 * nv[1], 0, 64, 64, 0, 0, 0x10);
+  return rmRawCanvas(64, 64, out);
+}
+
+function rmCivCanvas(c) {
+  // c = [tile, kind, class, pose, badgeSlot|null, framed]
+  // pose: 0 idle, 1 animated (own-nation work), 2 working
+  let pic = null;
+  if (c[3] === 1) pic = RM.civAnim[c[1]];
+  else if (c[3] === 2) pic = RM.civWork[c[2]] || RM.civAnim[c[1]];
+  else pic = RM.civIdle[c[2]] || RM.civAnim[c[1]];
+  pic = rmFrame0(pic);
+  if (!pic) return null; // the retail game draws no sprite for missing art
+  const w = c[5] ? pic.w + 2 : pic.w;
+  const h = c[5] ? pic.h + 2 : pic.h;
+  const out = new Uint8Array(w * h).fill(0x10);
+  if (c[5]) {
+    rmBlit(pic, out, 0, 0, pic.w, pic.h, 1, 1, 0x10);
+    for (let x = 0; x < w; x++) {
+      out[x] = 0x13;
+      out[(h - 1) * w + x] = 0x13;
+    }
+    for (let y = 0; y < h; y++) {
+      out[y * w] = 0x13;
+      out[y * w + w - 1] = 0x13;
+    }
+  } else {
+    rmBlit(pic, out, 0, 0, pic.w, pic.h, 0, 0, 0x10);
+  }
+  if (c[4] != null && RM.flagStrip) {
+    rmBlit(RM.flagStrip, out, c[4] * 9, 0, 9, 6, 28, 2, 0x10);
+  }
+  return rmRawCanvas(w, h, out);
+}
+
+function rmBuildUnitCanvases() {
+  const u = RM.tiles.units || {};
+  RM.unitArmy = new Map();
+  RM.unitNaval = new Map();
+  RM.unitCiv = new Map();
+  for (const a of u.army || []) {
+    const cv = rmArmyCanvas(a);
+    if (cv) RM.unitArmy.set(a[0], cv);
+  }
+  for (const nv of u.naval || []) {
+    const cv = rmNavalCanvas(nv);
+    if (cv) RM.unitNaval.set(nv[0], cv);
+  }
+  for (const c of u.civilian || []) {
+    const cv = rmCivCanvas(c);
+    if (cv) RM.unitCiv.set(c[0], cv);
   }
 }
 
@@ -954,6 +1110,9 @@ async function loadRetailMapArt(refreshPictures) {
   try {
     if (refreshPictures !== false || !RM.frames.length) {
       const ids = RM_FRAME_IDS.concat(RM_MASK_IDS).concat(RM_IMPR_IDS).concat([750, 751]);
+      const optIds = RM_CIV_IDLE_IDS.concat(RM_CIV_WORK_IDS)
+        .concat(RM_CIV_ANIM_IDS).concat([580, 806])
+        .concat(RM_ARMY_COUNT_IDS).concat(RM_FLEET_STRAT_IDS).concat(RM_FLEET_OCEAN_IDS);
       const files = {};
       // The decompiled RetailAssets::picture() searches the archives in
       // the order pictenu, pictpaid, pictwv0, pictuniv; most map pictures
@@ -973,12 +1132,34 @@ async function loadRetailMapArt(refreshPictures) {
         const rs = await Promise.all(chunk.map(grab));
         chunk.forEach((id, j) => { files[id] = rs[j]; });
       }
+      // optional unit pictures: a missing art file just means the
+      // original had no sprite for that case (e.g. the fisherman)
+      const tryGrab = async (id) => {
+        for (const u of artOf(id)) {
+          const r = await fetch(u);
+          if (r.ok) return rmParseBmp(new Uint8Array(await r.arrayBuffer()));
+        }
+        return null;
+      };
+      for (let k = 0; k < optIds.length; k += 12) {
+        const chunk = optIds.slice(k, k + 12);
+        const rs = await Promise.all(chunk.map(tryGrab));
+        chunk.forEach((id, j) => { files[id] = rs[j]; });
+      }
       RM.frames = RM_FRAME_IDS.map((id) => files[id]);
       RM.masks = RM_MASK_IDS.map((id) => files[id]);
       RM.impr = RM_IMPR_IDS.map((id) => files[id]);
       RM.atlas750 = files[750];
       RM.atlas751 = files[751];
       RM.baseCanvas = RM.frames.map(rmToCanvas);
+      RM.civIdle = RM_CIV_IDLE_IDS.map((id) => files[id] || null);
+      RM.civWork = RM_CIV_WORK_IDS.map((id) => files[id] || null);
+      RM.civAnim = RM_CIV_ANIM_IDS.map((id) => files[id] || null);
+      RM.armyCounts = RM_ARMY_COUNT_IDS.map((id) => files[id] || null).filter(Boolean);
+      RM.flagStrip = files[580] || null;
+      RM.orderMarkers = files[806] || null;
+      RM.fleetStrat = RM_FLEET_STRAT_IDS.map((id) => files[id] || null);
+      RM.fleetOcean = RM_FLEET_OCEAN_IDS.map((id) => files[id] || null);
     }
     if (!RM.pal && RETAIL.palette) {
       RM.pal = new Uint8Array(256 * 3);
@@ -991,6 +1172,7 @@ async function loadRetailMapArt(refreshPictures) {
     RM.tiles = await api("/v1/games/local/map/render");
     rmDecodeRows();
     RM.tileCache.clear();
+    rmBuildUnitCanvases();
     RM.ready = true;
     drawMap();
   } catch (e) {
@@ -1285,6 +1467,29 @@ function drawMap() {
         ctx.strokeStyle = "#ffe08a";
         ctx.lineWidth = Math.max(2, t * 0.14);
         ctx.strokeRect(sx + 1, sy + 1, t - 2, t - 2);
+      }
+    }
+  }
+
+  // original-art unit pass: army badges, fleet frames and civilian
+  // sprites (decomp z-order per tile: army, naval, civilian), drawn
+  // over the tiles but under the capital marker and labels
+  if (rmActive() && RM.unitArmy) {
+    for (let r = y0; r < y1; r++) {
+      for (let c2 = x0; c2 < x1; c2++) {
+        const i = r * 108 + c2;
+        const u2 = tileUnits(i, 108);
+        const sx = view.x + u2.x * t;
+        const sy = view.y + u2.y * t;
+        if (sx + t < 0 || sy + t < 0 || sx > cw || sy > ch) continue;
+        for (const m of [RM.unitArmy, RM.unitNaval, RM.unitCiv]) {
+          const cv = m.get(i);
+          if (!cv) continue;
+          const scale = t / 64;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(cv, sx + (t - cv.width * scale) / 2, sy + (t - cv.height * scale) / 2, cv.width * scale, cv.height * scale);
+          ctx.imageSmoothingEnabled = true;
+        }
       }
     }
   }
