@@ -12,7 +12,7 @@ use imperialism_core::{
     validate_capital_site_selection, ArmyIdleOrderMode, ArmyOrderIssue, CitySiteError,
     CivilianOrderRejection, CivilianTileAction, CivilianUnitId, DiplomacyGrant, DiplomacyPolicy,
     GameState, MilitaryUnitId, NavalAggression, NavyOrder, OceanZoneId, PlayerTradeOrder, TileId,
-    TradePolicyScore, ProvinceId, TaskForceId, TaskForceTarget,
+    TradePolicyScore, ProvinceId, TaskForceId, TaskForceTarget, Technology, TechnologyResearchStatus,
     ArmyActionRejection, ArmyMapClickOutcome, ArmyMapCursorState, BattleSide, HoverAction,
     TacticalHex,
 };
@@ -1125,6 +1125,41 @@ pub fn engineers(&self) -> Value {
                                       "diplomacy_budget_base": diplo,
                                       "available": (treasury + diplo / 10).max(0)}})
 }
+    /// GET /v1/games/local/technologies — the human nation's technology
+    /// screen (the original's technology minister): every retail slot
+    /// with your status, its price, its missing prerequisites and whether
+    /// it is globally available yet. Read-only: no purchase, no RNG, no
+    /// mutation.
+    pub fn technologies(&self) -> Value {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let t = c.state.technology();
+        let mut out = Vec::new();
+        for tech in Technology::all() {
+            let missing: Vec<u8> = c
+                .state
+                .missing_technology_prerequisites(c.human, tech)
+                .into_iter()
+                .flatten()
+                .map(|p| p.retail())
+                .collect();
+            let status = match t.research_status_by_nation[c.human][tech] {
+                TechnologyResearchStatus::NotStarted => "not_started",
+                TechnologyResearchStatus::Pending => "pending",
+                TechnologyResearchStatus::Researched => "researched",
+            };
+            out.push(json!({
+                "index": tech.retail(),
+                "name": technology_name(tech.retail()),
+                "status": status,
+                "cost": GameState::technology_purchase_cost(tech),
+                "missing_prerequisites": missing,
+                "globally_available": t.global_unlocks_by_technology[tech],
+                "completion_year": t.completion_year_by_nation[c.human][tech],
+            }));
+        }
+        json!({"technologies": out, "count": out.len(), "revision": c.revision})
+    }
+
     /// GET /v1/games/local/civilians/{unit}/targets — where this unit can
     /// do what, in one server-side pass over the map (the original shows
     /// the same by dimming the tiles it will not accept): a count per
@@ -2947,6 +2982,27 @@ fn push_capped(lists: &mut serde_json::Map<String, Value>, key: &str, i: usize) 
     }
 }
 
+/// The player-facing name of a retail technology slot: the core's serde
+/// spelling title-cased, matching the manual's vocabulary
+/// ("oil_drilling" -> "Oil drilling").
+fn technology_name(idx: u8) -> String {
+    let t = Technology::from_index(idx).expect("validated index");
+    let s = serde_json::to_value(t)
+        .unwrap_or_else(|_| json!("?"))
+        .as_str()
+        .unwrap_or("?")
+        .to_owned();
+    s.split('_')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_ascii_uppercase().to_string())
+                .unwrap_or_default()
+                + c.as_str()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 fn apply_locked(
     c: &mut Core,
@@ -4448,6 +4504,17 @@ fn run_action(
                         DiplomacyPolicy::DeclareWar,
                         *confirm,
                     ),
+                DiplomacyOrderKind::Incorporate => c
+                    .state
+                    .toggle_player_diplomacy_policy(
+                        human,
+                        *target,
+                        DiplomacyPolicy::JoinEmpire,
+                        *confirm,
+                    ),
+                DiplomacyOrderKind::ColonyBoycott => c
+                    .state
+                    .toggle_player_colony_boycott(human, *target),
                 DiplomacyOrderKind::Grant => {
                     if !matches!(grant_amount, 1_000 | 3_000 | 5_000 | 10_000) {
                         return Err((
@@ -4540,6 +4607,119 @@ fn run_action(
             match status {
                 StatusCode::OK => Ok(stop_from_name(c.last_stop.as_deref())),
                 other => Err((other, body)),
+            }
+        }
+        // F15: the original's technology store. Purchase and cancel are
+        // the two explicit branches of the core's single toggle; the
+        // capability itself lands when the core's technology phase
+        // processes the pending purchase, so no turn advance here either.
+        ActionKind::PurchaseTechnology { technology }
+        | ActionKind::CancelTechnology { technology } => {
+            let is_purchase = matches!(action, ActionKind::PurchaseTechnology { .. });
+            let tech = imperialism_core::Technology::from_index(*technology).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": "technology slot out of range (0..28)"}),
+            ))?;
+            let name = technology_name(*technology);
+            let cost = GameState::technology_purchase_cost(tech);
+            // The player-facing status pre-check (the retail dialog shows
+            // it before the click commits): the snapshot carries the
+            // per-nation status table keyed by the slot's serde name.
+            let tech_key = serde_json::to_value(tech)
+                .unwrap_or_else(|_| json!("?"))
+                .as_str()
+                .unwrap_or("?")
+                .to_owned();
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            // The per-nation status row: the serde document carries it as
+            // a list indexed by major index (an object in older builds);
+            // handle both so the pre-check can never silently fall back
+            // to the default (that made a pending purchase look
+            // not-started and double-toggled it).
+            let rows = &snap["technology"]["research_status_by_nation"];
+            let nation_key = human.get().to_string();
+            let row = if rows.is_array() {
+                rows.get(human.get() as usize).cloned()
+            } else {
+                rows.get(&nation_key).cloned()
+            };
+            let status = row
+                .and_then(|r| r.get(&tech_key).cloned())
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "not_started".to_owned());
+            let want = if is_purchase { "not_started" } else { "pending" };
+            if status != want {                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": if is_purchase { "not_purchasable" } else { "not_purchased" },
+                           "status": status,
+                           "detail": if is_purchase {
+                               if status == "pending" {
+                                   format!("{name} is already purchased and pending; its capability applies in the technology phase (cancel_technology refunds it while it is unapplied)")
+                               } else {
+                                   format!("{name} is already researched; its capability is active")
+                               }
+                           } else {
+                               format!("{name} has no purchase to cancel (its status is {status}; the refund branch exists only while a purchase is pending and unapplied)")
+                           },
+                    }),
+                ));
+            }
+            match c.state.toggle_technology_research(c.human, tech) {
+                Ok(imperialism_core::TechnologyResearchToggle::Purchased) => {
+                    let body = json!({
+                        "technology": *technology,
+                        "name": name,
+                        "result": "purchased",
+                        "cost": cost,
+                        "completion_year": c.state.technology().completion_year_by_nation[c.human][tech],
+                        "note": "the price is charged now and the status is pending; the capability is applied by the core's technology phase when it processes the purchase (cancellation refunds it until then)"
+                    });
+                    record_no_advance(c, req, action, &body);
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                Ok(imperialism_core::TechnologyResearchToggle::Refunded) => {
+                    let body = json!({
+                        "technology": *technology,
+                        "name": name,
+                        "result": "refunded",
+                        "cost": cost,
+                        "note": "the purchase price is returned to the treasury and the status is back to not-started; the capability was never applied"
+                    });
+                    record_no_advance(c, req, action, &body);
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                Err(rejection) => {
+                    let (code, detail) = match rejection {
+                        imperialism_core::TechnologyResearchRejection::Locked => (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            format!("{name} is not yet available to any nation (its global unlock lands in a coming technology phase)"),
+                        ),
+                        imperialism_core::TechnologyResearchRejection::MissingPrerequisite => {
+                            let missing: Vec<String> = c.state
+                                .missing_technology_prerequisites(c.human, tech)
+                                .into_iter()
+                                .flatten()
+                                .map(|p| technology_name(p.retail()))
+                                .collect();
+                            (
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                format!("the prerequisites are not researched yet: {}", missing.join(", ")),
+                            )
+                        }
+                        imperialism_core::TechnologyResearchRejection::InsufficientFunds => (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            format!("the purchase costs {cost}; your available diplomacy cash does not cover it"),
+                        ),
+                        imperialism_core::TechnologyResearchRejection::AlreadyResearched => (
+                            StatusCode::CONFLICT,
+                            format!("{name} is already researched"),
+                        ),
+                    };
+                    Err((
+                        code,
+                        json!({"error": "rejected", "rejection": format!("{rejection:?}"), "detail": detail}),
+                    ))
+                }
             }
         }
         ActionKind::Advance => {
@@ -4868,6 +5048,11 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         | ActionKind::FormNavyForce { .. } => ENGINEER_CONSTRUCTION,
         ActionKind::SetTradeOrder { .. } => DIPLOMACY_MAP,
         ActionKind::DiplomacyOrder { .. } => DIPLOMACY_MAP,
+        // F15: the technology store is reached from the strategic map
+        // during the player's orders window; the purchase/cancel are
+        // processed by the core's technology phase when the turn runs.
+        ActionKind::PurchaseTechnology { .. }
+        | ActionKind::CancelTechnology { .. } => DIPLOMACY_MAP,
         ActionKind::Advance => ADVANCEABLE,
     }
 }
@@ -4976,6 +5161,12 @@ fn diplomacy_order_note(kind: &DiplomacyOrderKind, target: NationId) -> String {
                 "The war declaration executes at this turn's diplomacy resolution: the relationship becomes war, trade is boycotted on both sides, missions close, and your grants to {} are withdrawn.",
                 nation_id_name(target)
             )
+        }
+        DiplomacyOrderKind::Incorporate => {
+            "Requires an embassy with the minor state. If the minor joins your empire at this turn's diplomacy resolution, its state and provinces pass to you and it ceases to be independent (the original's empire-incorporation order).".to_owned()
+        }
+        DiplomacyOrderKind::ColonyBoycott => {
+            "Toggles the colony-boycott flag from the next market: that nation's colonies can no longer trade with you. Toggling it again restores the trade.".to_owned()
         }
     }
 }

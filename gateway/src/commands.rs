@@ -161,6 +161,15 @@ pub enum DiplomacyOrderKind {
     Peace,
     /// Declaration of war (no gate beyond "not already at war").
     DeclareWar,
+    /// F15: invite an eligible minor state to join your empire (the
+    /// original's diplomacy-map "join the empire" order; the core's own
+    /// `JoinEmpireRequiresMinor` validation decides eligibility, and the
+    /// entanglement check applies like any treaty).
+    Incorporate,
+    /// F15: the colony-boycott flag (the original's `colony_boycott_flags`
+    /// table, a separate order from the trade boycott: it blocks the
+    /// target's colonies from trading with you).
+    ColonyBoycott,
 }
 
 impl DiplomacyOrderKind {
@@ -175,6 +184,8 @@ impl DiplomacyOrderKind {
             "alliance" => Some(Self::Alliance),
             "peace" | "peace_treaty" => Some(Self::Peace),
             "declare_war" | "war" => Some(Self::DeclareWar),
+            "incorporate" | "join_empire" => Some(Self::Incorporate),
+            "colony_boycott" => Some(Self::ColonyBoycott),
             _ => None,
         }
     }
@@ -447,6 +458,19 @@ pub enum ActionKind {
         /// Entanglement confirmation for alliance-style treaties.
         confirm: bool,
     },
+    /// F15: buy one of the 29 retail technologies with the diplomacy cash
+    /// (the original's technology store, `toggle_technology_research`):
+    /// the purchase is charged now, the status becomes Pending and the
+    /// completion year is stamped; the capability lands when the core's
+    /// technology phase processes the purchase. Cancellation is the
+    /// companion `cancel_technology` (a refund back to NotStarted while
+    /// the purchase is still unprocessed).
+    PurchaseTechnology { technology: u8 },
+    /// F15: cancel a Pending technology purchase (the original's refund
+    /// branch of the same toggle: the purchase price comes back and the
+    /// status returns to NotStarted; legal only before the capability
+    /// has been applied).
+    CancelTechnology { technology: u8 },
 }
 
 impl ActionKind {
@@ -495,6 +519,8 @@ impl ActionKind {
             Self::CancelCivilianWork { .. } => "cancel_civilian_work",
             Self::SetTradeOrder { .. } => "set_trade_order",
             Self::DiplomacyOrder { .. } => "diplomacy_order",
+            Self::PurchaseTechnology { .. } => "purchase_technology",
+            Self::CancelTechnology { .. } => "cancel_technology",
         }
     }
 }
@@ -562,6 +588,8 @@ fn allowed_args(action: &str) -> &'static [&'static str] {
         "diplomacy_order" => &[
             "target", "kind", "grant_amount", "recurring", "policy_score", "confirm",
         ],
+        "purchase_technology" => &["technology"],
+        "cancel_technology" => &["technology"],
         _ => &[],
     }
 }
@@ -958,7 +986,7 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     .and_then(DiplomacyOrderKind::from_name)
                     .ok_or_else(|| {
                         format!(
-                            "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war"
+                            "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war, incorporate, colony_boycott"
                         )
                     })?;
                 // F16: typed end to end — absent keeps the documented
@@ -991,6 +1019,41 @@ impl TryFrom<&CommandRequest> for ActionKind {
                     policy_score,
                     confirm,
                 })
+            }
+            "purchase_technology" | "cancel_technology" => {
+                // F15: the technology is the retail slot — either its
+                // index (0..28, the save/oracle ordinal) or its
+                // snake_case name ("oil_drilling", the serde spelling).
+                let tech = match a.get("technology") {
+                    Some(v) => v.as_u64().and_then(|i| {
+                        imperialism_core::Technology::from_index(u8::try_from(i).ok()?)
+                    })
+                    .or_else(|| v.as_str().and_then(|s| {
+                        serde_json::from_value::<imperialism_core::Technology>(
+                            serde_json::json!(s),
+                        )
+                        .ok()
+                    }))
+                    .ok_or_else(|| {
+                        "args.technology is required (slot index 0..28 or snake_case name, e.g. oil_drilling)"
+                            .to_string()
+                    })?,
+                    None => {
+                        return Err(
+                            "args.technology is required (slot index 0..28 or snake_case name)"
+                                .to_string()
+                        )
+                    }
+                };
+                if req.action == "purchase_technology" {
+                    Ok(Self::PurchaseTechnology {
+                        technology: tech.retail(),
+                    })
+                } else {
+                    Ok(Self::CancelTechnology {
+                        technology: tech.retail(),
+                    })
+                }
             }
             other => Err(format!("unknown action '{other}'")),
         }

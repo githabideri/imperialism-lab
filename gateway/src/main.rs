@@ -401,6 +401,18 @@ async fn city_orders(
     Ok(Json(session.city_orders()))
 }
 
+/// `GET /v1/games/local/technologies` — the technology screen: every
+/// retail slot with the human's status, the price, the missing
+/// prerequisites and global availability (F15; the purchase/cancel
+/// commands are `purchase_technology` / `cancel_technology`).
+async fn technologies(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    Ok(Json(session.technologies()))
+}
+
 /// `GET /v1/games/local/board-of-trade` — the human's Bid and Offers
 /// screen (pure read; posting orders is the `set_trade_order` command).
 async fn board_of_trade(
@@ -831,6 +843,7 @@ async fn main() {
         .route("/v1/games/local/civilians", get(civilians))
         .route("/v1/games/local/provinces", get(provinces))
         .route("/v1/games/local/city-orders", get(city_orders))
+        .route("/v1/games/local/technologies", get(technologies))
         .route("/v1/games/local/board-of-trade", get(board_of_trade))
         .route("/v1/games/local/diplomacy", get(diplomacy))
         .route("/v1/games/local/council", get(council))

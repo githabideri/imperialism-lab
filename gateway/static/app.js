@@ -3314,6 +3314,72 @@ async function loadEndReport(force) {
     </div>`;
 }
 
+// ---- technology: the board with its purchase and cancel (F15) ----------
+// The original technology decision: a slot is either being researched by
+// your scientists, already researched, or purchasable outright (the price
+// is charged now; the capability applies when the technology phase
+// processes it). While a purchase is unapplied it can be cancelled for a
+// full refund; buying it twice is refused.
+const _techNameByIndex = {};
+async function loadTechPanel() {
+  const box = $("techpanel");
+  if (!box) return;
+  const gen = refreshGen;
+  try {
+    const j = await api("/v1/games/local/technologies");
+    if (gen !== refreshGen) return;
+    const ordersOpen = state.phase === "PlayerOrders" && !state.pending;
+    if (panelUnchanged("tech", [j, ordersOpen])) return;
+    state.technologies = j.technologies || [];
+    for (const t of state.technologies) _techNameByIndex[t.index] = t.name;
+    let h = `<div class='hint'>The technology board as the game keeps it. Buying a slot charges the price now and the capability applies when the game's technology phase processes the purchase; cancelling while it is unapplied refunds the full price.</div>`;
+    for (const t of state.technologies) {
+      const chip = t.status === "researched" ? "researched"
+        : t.status === "pending" ? "purchased (applies in the technology phase)"
+        : "not yet";
+      let row = `<div class='tech-card'><b>${esc(t.name)}</b> <span class='muted'>· ${chip} · ${t.cost} cash</span>`;
+      if (t.missing_prerequisites && t.missing_prerequisites.length) {
+        const names = t.missing_prerequisites.map((i) => _techNameByIndex[i] || ("slot " + i)).join(", ");
+        row += `<br><span class='muted'>prerequisites first: ${esc(names)}</span>`;
+      }
+      if (ordersOpen && t.status === "not_started"
+          && !t.missing_prerequisites.length && t.globally_available) {
+        row += ` <button class='actionbtn small' data-techbuy='${t.index}'>purchase (${t.cost})</button>`;
+      }
+      if (ordersOpen && t.status === "pending") {
+        row += ` <button class='actionbtn small' data-techancl='${t.index}'>cancel (refund ${t.cost})</button>`;
+      }
+      row += "</div>";
+      h += row;
+    }
+    box.innerHTML = h;
+    box.querySelectorAll("[data-techbuy]").forEach((b) => {
+      b.onclick = () => {
+        b.disabled = true;
+        sendCommand("purchase_technology", { technology: parseInt(b.dataset.techbuy, 10) })
+          .then(() => fullRefresh())
+          .catch((e) => {
+            b.disabled = false;
+            $("status").textContent = "refused: " + ((e.j && e.j.detail) || e.message || e.status);
+          });
+      };
+    });
+    box.querySelectorAll("[data-techancl]").forEach((b) => {
+      b.onclick = () => {
+        b.disabled = true;
+        sendCommand("cancel_technology", { technology: parseInt(b.dataset.techancl, 10) })
+          .then(() => fullRefresh())
+          .catch((e) => {
+            b.disabled = false;
+            $("status").textContent = "refused: " + ((e.j && e.j.detail) || e.message || e.status);
+          });
+      };
+    });
+  } catch (e) {
+    if (e.status !== 401) box.innerHTML = `<span class='muted'>technology view unavailable (${esc(e.message || e.status)})</span>`;
+  }
+}
+
 async function loadDipPanel() {
   const box = $("dippanel");
   if (!box) return;
@@ -3412,6 +3478,12 @@ function dipActionRow(n) {
       n.trade_policy === 300 ? "Lift the boycott of " + n.name + "?" : "Boycott all trade with " + n.name + "? Any grant to it is withdrawn.");
     row.append(by);
   }
+  if (!isMajor && n.mission === "embassy") row.append(mk("incorporate",
+    { target: n.nation, kind: "incorporate", confirm: true },
+    "Invite " + n.name + " to join your empire? The state answers at this turn\u2019s diplomacy resolution \u2014 it joins only while it clearly favours you over every other great power."));
+  if (isMajor && !n.us) row.append(mk("boycott its colonies",
+    { target: n.nation, kind: "colony_boycott" },
+    "Boycott the colonies of " + n.name + "? Your people stop buying what they sell."));
   if (!isMajor) row.append(mk("non-aggression", { target: n.nation, kind: "non_aggression_pact" }, n.name + " accepts a non-aggression pact at this turn's diplomacy resolution. Continue?"));
   if (isMajor) row.append(mk("alliance", { target: n.nation, kind: "alliance" },
     "Propose an alliance with " + n.name + "? The answer comes as a decision of its own.", true));
@@ -4314,6 +4386,8 @@ const EVENT_LABELS = {
   build_rail: "sent an engineer to lay a rail link",
   purchase_land: "purchased land",
   cancel_civilian_work: "cancelled a work order",
+  purchase_technology: "purchased a technology",
+  cancel_technology: "cancelled a technology purchase",
   answer_diplomacy_offer: "answered a diplomatic offer",
   answer_diplomacy_war_join: "answered a war-join request",
   close_turn_deal_book: "reviewed the deal book",
@@ -4411,6 +4485,7 @@ async function fullRefresh() {
     loadPeople();
     loadTradePanel();
     loadDipPanel();
+    loadTechPanel();
     loadArmyPanel();
     loadNavyPanel();
     loadTactical();
