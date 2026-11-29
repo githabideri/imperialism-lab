@@ -117,6 +117,19 @@ fixture_acquire() {
   for port in "$@"; do
     FIXTURE_PORTS="$FIXTURE_PORTS $port"
     d="$LOCKDIR/port-$port"
+    # Service-owned ports are never fixture ports, even while the
+    # service is down: a lane gateway would be a ghost on the
+    # services address, and the next systemctl start would fail or
+    # steal it back. (2026-11-29: a stray pkill -f on the release
+    # binary killed BOTH lab services at once; the lanes must not
+    # sit on 8587/8601 whatever else happens.)
+    case "$port" in
+      8587|8601)
+        echo "FATAL: port $port belongs to a lab service (production/test); lanes may not acquire it" >&2
+        fixture_cleanup
+        exit 1
+        ;;
+    esac
     if _port_listening "$port"; then
       holder=$(_port_holder "$port")
       echo "FATAL: fixture port $port is occupied${holder:+ (pid $holder)}; refusing to run (free it first; a listener does not prove it is ours)" >&2
