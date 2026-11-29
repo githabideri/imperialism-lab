@@ -2923,11 +2923,30 @@ async function navySetAggression(force, aggression) {
 // are the core's own hover classification, so what you see is what happens.
 
 const TACT_COLS = 29;          // the core's column_count()
+// Shared geometry of the battlefield grid (draw and hit-test MUST agree:
+// the 2026-11-28 build drew pips at y=12+17r and units at y=11+17r and
+// hit-tested with a FLOOR column that disagreed with the drawn hex
+// centres on the right slice of every cell — F09).
+const TACT_ROWS = 15;
+const TACT_X0 = 11, TACT_Y0 = 11;   // origin (left of column 0, top of row 0)
+const TACT_CW = 20, TACT_RH = 17;   // cell pitch
+const TACT_ODD = 10;                // odd-row half-pitch offset
+function tactCenterX(col, row) { return TACT_X0 + col * TACT_CW + (row % 2 ? TACT_ODD : 0); }
+function tactCenterY(row) { return TACT_Y0 + row * TACT_RH; }
+function tactHexAt(px, py) {
+  // nearest-centre selection: a hex is a 19px-wide cell and the column
+  // pitch is 20, so the column boundary is at the midpoint between
+  // centres — the only rule that matches the drawn cells exactly.
+  const row = Math.max(0, Math.min(TACT_ROWS - 1, Math.round((py - TACT_Y0) / TACT_RH)));
+  const off = row % 2 ? TACT_ODD : 0;
+  const col = Math.max(0, Math.min(TACT_COLS - 1, Math.round((px - TACT_X0 - off) / TACT_CW)));
+  return row * TACT_COLS + col;
+}
 const TACT_COLORS = {
   wait: "#5b6470", move: "#2e7d32", attack: "#c62828", deploy: "#1565c0",
   done: "#00838f", invalid: "#2b3038", unreachable: "#23272e",
   dig: "#ef6c00", melee: "#7b1fa2", mine: "#f9a825", rally: "#4fc3f7",
-  undeploy: "#e0e0e0", canattack: "#ec407a",
+  undeploy: "#e0e0e0", can_attack: "#ec407a", // hover_name emits "can_attack" (2026-11-29: the old key "canattack" never matched, these fell to invalid-gray)
 };
 
 let tactEvents = []; // the last battle events the core told us about
@@ -2936,11 +2955,14 @@ async function loadTactical() {
   const wrap = $("tacticalwrap");
   const box = $("tacticalbox");
   if (!box || !wrap) return;
+  const gen = refreshGen;
   wrap.style.display = "none";
   let j;
   try {
     j = await api("/v1/games/local/tactical");
+    if (gen !== refreshGen) return; // superseded: the newer refresh renders the battlefield
   } catch (e) {
+    if (gen !== refreshGen) return;
     if (e.status !== 401) { box.innerHTML = `<span class='muted'>battlefield unavailable (${esc(e.message || e.status)})</span>`; wrap.style.display = "block"; }
     return;
   }
@@ -2972,28 +2994,26 @@ function renderTactical(j) {
   ctx.fillStyle = "#171a1f"; ctx.fillRect(0, 0, W, H);
   (j.tiles || []).forEach((t, i) => {
     const row = Math.floor(i / TACT_COLS), col = i % TACT_COLS;
-    const x = 11 + col * 20 + (row % 2 ? 10 : 0), y = 12 + row * 17;
     ctx.fillStyle = TACT_COLORS[t.hover] || TACT_COLORS.invalid;
-    hexPath(ctx, x, y, 9.5); ctx.fill();
-    ctx.strokeStyle = "#0e1013"; ctx.lineWidth = 1; hexPath(ctx, x, y, 9.5); ctx.stroke();
+    hexPath(ctx, tactCenterX(col, row), tactCenterY(row), 9.5); ctx.fill();
+    ctx.strokeStyle = "#0e1013"; ctx.lineWidth = 1; hexPath(ctx, tactCenterX(col, row), tactCenterY(row), 9.5); ctx.stroke();
   });
-  // unit pass
+  // unit pass (same origin as the pips)
   (j.units || []).forEach((u) => {
     if (u.hex == null) return;
     const row = Math.floor(u.hex / TACT_COLS), col = u.hex % TACT_COLS;
-    const x = 11 + col * 20 + (row % 2 ? 10 : 0), y = 11 + row * 17;
-    ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(tactCenterX(col, row), tactCenterY(row), 5.5, 0, Math.PI * 2);
     ctx.fillStyle = u.side === "attacker" ? "#ff8a65" : "#64b5f6";
     ctx.fill();
-    if (u.selected) { ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); }
+    if (u.selected) { ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff"; ctx.beginPath(); ctx.arc(tactCenterX(col, row), tactCenterY(row), 7, 0, Math.PI * 2); ctx.stroke(); }
   });
   canvas.onclick = (e) => {
     const r = canvas.getBoundingClientRect();
+    // canvas CSS scales the node; map the click back into the W x H
+    // drawing space, then use the same nearest-centre rule the drawing
+    // uses (F09: floor/round + origin must agree on every cell).
     const sx = (e.clientX - r.left) * (W / r.width), sy = (e.clientY - r.top) * (H / r.height);
-    const row = Math.max(0, Math.min(14, Math.round((sy - 12) / 17)));
-    const off = row % 2 ? 10 : 0;
-    const col = Math.max(0, Math.min(TACT_COLS - 1, Math.floor((sx - 11 - off) / 20)));
-    tactClick(row * TACT_COLS + col);
+    tactClick(tactHexAt(sx, sy));
   };
   const sel = (j.units || []).find((u) => u.selected);
   const selHtml = sel
@@ -3008,9 +3028,9 @@ function renderTactical(j) {
       <b>${esc(j.nation.attacker)}</b> vs <b>${esc(j.nation.defender)}</b>
       <span class='muted'> — ${j.stage} · turn ${j.turn}</span>
     </div>
-    ${canvas.outerHTML}
+    <div id='tactcanvasslot'></div>
     <div class='btnrow tact-tools'>
-      <button class='micro' title='End the selected unit's move (Enter)' onclick='tactCmd("tactical_end_move")'>End move</button>
+      <button class='micro' title="End the selected unit's move (Enter)" onclick='tactCmd("tactical_end_move")'>End move</button>
       <button class='micro' title='Aim at the next enemy (T)' onclick='tactCmd("tactical_cycle_target")'>Cycle target</button>
       <button class='micro' title='The Defence Minister takes your side (D)' onclick='tactCmd("tactical_delegate")'>Delegate</button>
       <button class='micro danger' title='Withdraw all your forces (R)' onclick='tactCmd("tactical_retreat")'>Retreat</button>
@@ -3018,6 +3038,11 @@ function renderTactical(j) {
     ${selHtml}
     ${evHtml}
     <div class='hint'>Tap a hex: the game acts with your selected unit the way its rules say (move / wait / attack / deploy / done — the pip colours). End move passes to the next unit in the initiative order.</div>`;
+  // F09: mount the ACTUAL node that was painted and wired above. The old
+  // code inserted canvas.outerHTML — HTML serialization keeps attributes
+  // but not the bitmap and not the property-assigned onclick, so the live
+  // page got a blank, inert canvas even though a toolbar sat under it.
+  $("tactcanvasslot").appendChild(canvas);
 }
 
 function hexPath(ctx, x, y, r) {
