@@ -39,6 +39,44 @@ use session::GameSession;
 /// Pinned upstream commit the path deps must resolve to (docs/UPSTREAM_FINDINGS.md).
 pub const UPSTREAM_COMMIT: &str = "a46830297f984167c4e0bfb9633030b284476e19";
 
+/// Compile-time build stamp (R09): the verified source identity this binary
+/// was compiled from — the upstream pin, the expected tree hash, the ordered
+/// patch hashes and a generic build-host class. scripts/build-gateway.sh writes
+/// build_stamp.json next to this file before each build; include_str! bakes it
+/// in, so a running binary reports what it was built from, not what the
+/// checkout says now. A committed default keeps the crate buildable even
+/// outside build-gateway.sh.
+const BUILD_STAMP: &str = include_str!("build_stamp.json");
+
+/// The /v1/health `build` object: the source identity embedded in this binary
+/// (the expected tree hash, the build-host class, and the ordered patch
+/// hashes). Parsed once, lazily, from the compile-time stamp — no per-request
+/// file reads.
+fn build_identity() -> serde_json::Value {
+    static ONCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let stamp = ONCE.get_or_init(|| match serde_json::from_str::<serde_json::Value>(BUILD_STAMP) {
+        Ok(v) => v,
+        Err(e) => panic!("malformed compile-time build stamp: {e}"),
+    });
+    let mut obj = serde_json::json!({
+        "tree": stamp.get("expected_tree").and_then(|v| v.as_str()).unwrap_or(""),
+        "build_host_class": stamp.get("build_host_class").and_then(|v| v.as_str()).unwrap_or(""),
+    });
+    if let Some(arr) = stamp.get("patches").and_then(|v| v.as_array()) {
+        let mut m = serde_json::Map::new();
+        for p in arr {
+            if let (Some(name), Some(sha)) = (
+                p.get("name").and_then(|v| v.as_str()),
+                p.get("sha256").and_then(|v| v.as_str()),
+            ) {
+                m.insert(name.to_owned(), serde_json::Value::String(sha.to_owned()));
+            }
+        }
+        obj["patches"] = serde_json::Value::Object(m);
+    }
+    obj
+}
+
 fn env_str(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
 }
@@ -281,6 +319,9 @@ async fn health(State(session): State<GameSession>) -> impl IntoResponse {
             "upstream_commit": UPSTREAM_COMMIT,
             "sessions_enabled": session.sessions_enabled(),
             "checkpoint_dir": session.checkpoint_dir(),
+            // R09: what this binary was compiled from (tree + ordered patch
+            // hashes + build-host class), independent of the live checkout.
+            "build": build_identity(),
         })),
     )
 }

@@ -97,14 +97,14 @@ fn main() {
 fn diff_values(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
-            let xa: Vec<&str> = x.keys().iter().map(|s| s.as_str()).collect();
-            let ya: Vec<&str> = y.keys().iter().map(|s| s.as_str()).collect();
+            let xa: Vec<&str> = x.keys().map(|s| s.as_str()).collect();
+            let ya: Vec<&str> = y.keys().map(|s| s.as_str()).collect();
             if xa != ya {
                 out.push(format!("{path} (key order/set)"));
                 return;
             }
             for k in &xa {
-                diff_values(&x[k], &y[*k], &format!("{path}.{k}"), out);
+                diff_values(&x.get(*k).expect("key present in a"), &y.get(*k).expect("key present in b"), &format!("{path}.{k}"), out);
             }
         }
         (Value::Array(x), Value::Array(y)) => {
