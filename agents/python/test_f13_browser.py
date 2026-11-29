@@ -36,6 +36,10 @@ import p4common as P
 
 PORT = int(sys.argv[1])
 SHOTS = sys.argv[2]
+# P3 lanes: the CDP debug port is configurable (IMP_CDP_PORT) so the
+# runner can reserve a per-lane chromium port; the default is the lane's
+# original slot.
+CDP = int(os.environ.get("IMP_CDP_PORT", "9336"))
 os.makedirs(SHOTS, exist_ok=True)
 
 FAILS = []
@@ -383,7 +387,7 @@ def main():
               json.dumps(r)[:120])
 
     # ---------------------------------------------------------------- desktop
-    proc, cdp = C.launch_chromium(9336, 1280, 800)
+    proc, cdp = C.launch_chromium(CDP, 1280, 800)
     try:
         cdp.set_metrics(1280, 800, mobile=False)
         cdp.navigate(url)
@@ -611,7 +615,7 @@ def main():
         proc.kill()
 
     # ---------------------------------------------------------------- phone
-    proc, cdp = C.launch_chromium(9336, 390, 844)
+    proc, cdp = C.launch_chromium(CDP, 390, 844)
     try:
         cdp.set_metrics(390, 844, mobile=True)
         cdp.navigate(url)

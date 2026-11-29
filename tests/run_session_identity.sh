@@ -9,11 +9,16 @@ set -u
 cd "$(dirname "$0")/.."
 source tests/lib/fixture.sh
 fixture_scrub_env
+# P3: the lane's gateway + CDP ports are overridable (SID_GW_PORT /
+# SID_CDP_PORT); the defaults are the lane's declared ports.
+GW_PORT="${SID_GW_PORT:-8652}"
+CDP_PORT="${SID_CDP_PORT:-9335}"
+export IMP_CDP_PORT="$CDP_PORT"
 export IMPERIALISM_CHECKPOINT_DIR=$(mktemp -d /var/tmp/imp-ckpt-XXXXXX)  # test checkpoints never touch the production dir
-fixture_acquire 8652
+fixture_acquire "$GW_PORT" "$CDP_PORT"
 OUT=$(mktemp /tmp/session_identity.$$.XXXXXX) || exit 1
 trap 'rm -f "$OUT"; fixture_cleanup' EXIT
-fixture_spawn timeout 1800 python3 agents/python/test_session_identity.py 8652 > "$OUT" 2>&1
+fixture_spawn timeout 1800 python3 agents/python/test_session_identity.py "$GW_PORT" > "$OUT" 2>&1
 A=0
 wait "$FIXTURE_PID" || A=$?
 fixture_cleanup

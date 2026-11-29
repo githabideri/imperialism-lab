@@ -41,6 +41,9 @@ import urllib.error
 
 PORT = int(sys.argv[1])
 TOKEN = "sid-%d" % PORT
+# P3 lanes: the CDP debug port is configurable (IMP_CDP_PORT) so the
+# runner can reserve a per-lane chromium port.
+CDP = int(os.environ.get("IMP_CDP_PORT", "9335"))
 ROOT = "/srv/imperialism-lab"
 
 
@@ -208,7 +211,7 @@ def main():
 def s9_browser():
     """S9: the page-side session identity, in a real browser."""
     import batchdcdp as C
-    proc, cdp = C.launch_chromium(9335, 1440, 900)
+    proc, cdp = C.launch_chromium(CDP, 1440, 900)
     try:
         cdp.navigate("http://127.0.0.1:%d/?token=%s" % (PORT, TOKEN))
         C.wait_for(cdp, "typeof lastSessionId !== 'undefined' && "

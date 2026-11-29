@@ -2,31 +2,38 @@
 """F14 lane — strategic military control as a human does it, through the
 browser, in two fixture configurations:
 
-  ARMY (random fixture, Prussia/42, port A):
+  ARMY (random fixture, port A):
     the driver prepares the world (warm-up turns, a declared war against
     a neighbouring great power) and stops there; from the browser the
     human: picks the source province in the movement card -> the core's
-    own classified destination offers appear (the hostile one labeled
-    ATTACK with the enemy's name) -> picks it -> presses move. The
-    command is accepted with hostile:true (the flag the old UI never
-    sent), and the result is OBSERVED in the page: the parked land
-    battle appears as the named "battlefield is set" card.
+    own classified destination offers appear -> picks the hostile one
+    (labeled ATTACK) -> presses move. Before each interaction the control
+    is asserted ENABLED (R02: the destination select used to be left
+    disabled forever, so a destination could never be chosen and the move
+    was inoperable). The move command is accepted with hostile:true, and
+    the result is OBSERVED in the page: the parked land battle appears as
+    the named "battlefield is set" card.
 
-  NAVY (retail scenario s1 "Naval Competition 1882", Prussia, port B):
-    the fixture starts with unorganized warships; the browser's navy
-    panel lists them and the human presses FORM A FORCE (the command
-    with no browser caller before) -> the force card appears -> the
-    human changes the mission to blockade -> the core's reachable
-    targets load -> picks a named zone -> the submitted order comes back
-    in the report with order_name "blockade" and the zone's display
-    name, and the panel's mission select pre-selects the same value
-    (the numeric-vs-string mismatch that always read back as "sail").
+  NAVY (retail scenario s1 "Naval Competition 1882", port B):
+    the fixture starts with unorganized warships; the browser's navy panel
+    lists them and the human presses FORM A FORCE -> the force card
+    appears -> the human changes the mission. R03: changing the mission
+    only opens a local DRAFT chooser (target select + a CONFIRM button);
+    it sends NO command and clears nothing, so the gateway's revision
+    does not move while the chooser is open or a target is picked. Only
+    pressing CONFIRM issues the single navy_order; the revision moves
+    then, the report carries the submitted mission + named target, and
+    the panel's mission select pre-selects the same value. The order
+    chosen is one the core actually offers in this fixture (sail), taken
+    from the same navy-targets legal list the page uses, so the draft
+    can never be committed into a 422.
 
-Every UI step is a trusted CDP click/change event against the real page
-against the real gateway; the assertions read the gateway's own read
-models, so a click that did nothing cannot pass.
+Every UI step is a trusted CDP interaction against the real page against
+the real gateway; the assertions read the gateway's own read models and
+revision, so a click that did nothing cannot pass.
 
 Usage: test_f14_browser.py <army_port> <navy_port> <screenshot_dir>
+Env:  F14_ARMY_CDP, F14_NAVY_CDP  (CDP ports; default 9343 / 9344)
 """
 import json
 import os
@@ -41,6 +48,8 @@ import p4common as P
 ARMY_PORT = int(sys.argv[1])
 NAVY_PORT = int(sys.argv[2])
 SHOTS = sys.argv[3]
+ARMY_CDP = int(os.environ.get("F14_ARMY_CDP", "9343"))
+NAVY_CDP = int(os.environ.get("F14_NAVY_CDP", "9344"))
 os.makedirs(SHOTS, exist_ok=True)
 
 MERCHANT_TYPES = {"no_ship", "trader", "indiaman", "freighter"}
@@ -98,7 +107,25 @@ def prepare_army_world(g):
     return p, q, enemy
 
 
-def run_army(g, dbg):
+def _sel_set(cdp, sel_id, value):
+    """Drive a <select> the way its onchange handler is written to react:
+    set .value and dispatch a bubbling change event. (For a select this is
+    the programmatic equivalent of a user picking an option; the page's
+    real onchange is what fires.)"""
+    cdp.evaluate(
+        "(function(){var s=document.querySelector('%s');"
+        "if(!s)throw 'no %s';"
+        "s.value=%r;s.dispatchEvent(new Event('change',{bubbles:true}));})()"
+        % (sel_id, sel_id, value))
+
+
+def _enabled(cdp, sel_id):
+    return cdp.evaluate(
+        "(function(){var s=document.querySelector('%s');"
+        "return s? !s.disabled : null;})()" % sel_id)
+
+
+def run_army(g):
     p, q, enemy = prepare_army_world(g)
     print("  army: war declared on %s; source prov %d, hostile target %d"
           % (enemy, p, q))
@@ -116,24 +143,34 @@ def run_army(g, dbg):
           % {k: hostile_entries[0][k]
              for k in ("province", "city", "relation", "hostile")})
 
-    proc, cdp = C.launch_chromium(dbg, 1440, 900)
+    proc, cdp = C.launch_chromium(ARMY_CDP, 1440, 900)
     try:
         cdp.set_metrics(1440, 900, mobile=False)
         cdp.navigate("http://127.0.0.1:%d/?token=%s" % (ARMY_PORT, g.token))
         C.wait_for(cdp, "document.querySelector('#status') && "
                    "document.querySelector('#status').textContent.indexOf('ok')===0",
                    timeout=120, name="page ok")
-        C.wait_for(cdp, "!!document.querySelector('#armyfrom')",
+        C.wait_for(cdp, "!!document.querySelector('#armyfrom') && "
+                   "!!document.querySelector('#armydest')",
                    timeout=60, name="movement card rendered")
 
+        # R02: the first movable source is pre-selected and its
+        # destinations loaded on open; the destination select must be
+        # ENABLED (the old flow left it disabled forever).
+        C.wait_for(cdp, "document.querySelector('#armydest').disabled===false && "
+                   "document.querySelector('#armydest').options.length>0",
+                   timeout=30, name="destination select enabled with offers")
+        assert _enabled(cdp, "#armydest") is True, \
+            "FAIL (R02): the destination select is disabled on open"
+        print("  army: destination select is live (enabled, %d offers) on open"
+              % cdp.evaluate("document.querySelector('#armydest').options.length"))
+
         # the human picks the source province
-        cdp.evaluate(
-            "(function(){var s=document.querySelector('#armyfrom');"
-            "s.value=%d;s.dispatchEvent(new Event('change',{bubbles:true}));"
-            "})()" % p)
-        C.wait_for(cdp, "document.querySelector('#armydest') && "
-                   "document.querySelector('#armydest').options.length>1",
+        _sel_set(cdp, "#armyfrom", p)
+        C.wait_for(cdp, "document.querySelector('#armydest').options.length>1",
                    timeout=30, name="destination offers loaded")
+        assert _enabled(cdp, "#armydest") is True, \
+            "FAIL (R02): the destination select is disabled after source pick"
         offers = cdp.evaluate(
             "Array.from(document.querySelector('#armydest').options)"
             ".map(function(o){return o.value+'|'+o.textContent;})")
@@ -143,17 +180,23 @@ def run_army(g, dbg):
             "FAIL: the browser's destination list has no ATTACK offer for province %d (%r)" % (
                 q, offers)
         print("  army: browser offers: %r" % attack_row)
+        # R02: with nothing chosen the move button is disabled (only the
+        # terminal control is gated, and only until a destination exists).
+        assert _enabled(cdp, "#armymove") is False, \
+            "move button should be disabled before a destination is chosen"
 
         # pick the hostile destination and press move
-        cdp.evaluate(
-            "(function(){var s=document.querySelector('#armydest');"
-            "s.value=%d;s.dispatchEvent(new Event('change',{bubbles:true}));"
-            "})()" % q)
+        _sel_set(cdp, "#armydest", q)
+        C.wait_for(cdp, "document.querySelector('#armymove').disabled===false",
+                   timeout=10, name="move button armed")
+        assert _enabled(cdp, "#armymove") is True, \
+            "FAIL (R02): the move button is still disabled with a destination chosen"
+        print("  army: destination chosen -> move button armed")
         cdp.click_element("#armymove")
 
         # the hostile move is accepted into the order phase; the human
-        # now ends the turn (the real "End turn" task button) and the
-        # turn machine walks to the combat phase, which parks the battle.
+        # ends the turn (the real "End turn" task button) and the turn
+        # machine walks to the combat phase, which parks the battle.
         C.wait_for(cdp, "Array.from(document.querySelectorAll('#taskbox button'))"
                    ".some(function(b){return b.textContent==='End turn';})",
                    timeout=30, name="End turn button visible")
@@ -179,8 +222,8 @@ def run_army(g, dbg):
                    "document.querySelector('#tacticalwrap').textContent.indexOf('Play it yourself')>=0",
                    timeout=30, name="page shows the parked battle")
         cdp.screenshot(os.path.join(SHOTS, "f14-army-battle-card.png"))
-        print("  ARMY PASS: source -> classified offers -> ATTACK -> move -> "
-              "parked battle, all through the browser")
+        print("  ARMY PASS: enabled source -> classified offers -> enabled dest -> "
+              "ATTACK -> armed move -> parked battle, all through the browser")
     finally:
         try:
             cdp.close()
@@ -195,14 +238,18 @@ def run_army(g, dbg):
 
 # ----------------------------------------------------------------- navy path
 
-def run_navy(g, dbg):
+def _rev(port, g):
+    return P.call(port, "/v1/games/local/observation", token=g.token)["revision"]
+
+
+def run_navy(g):
     zones = loose_warship_zones(g.navy())
     assert zones, "FAIL: no unorganized warships in the s1 fixture"
     zone = min(zones)
     print("  navy: loose warships in zone %s: %s"
           % (zone, [s.get("type") for s in zones[zone]]))
 
-    proc, cdp = C.launch_chromium(dbg, 1440, 900)
+    proc, cdp = C.launch_chromium(NAVY_CDP, 1440, 900)
     try:
         cdp.set_metrics(1440, 900, mobile=False)
         cdp.navigate("http://127.0.0.1:%d/?token=%s" % (NAVY_PORT, g.token))
@@ -237,40 +284,67 @@ def run_navy(g, dbg):
         # the force card appears with the mission select
         C.wait_for(cdp, "!!document.querySelector('#navyorder%d')" % force_id,
                    timeout=30, name="force card rendered")
-        # change the mission to blockade: the reachable targets load
-        cdp.evaluate(
-            "(function(){var s=document.querySelector('#navyorder%d');"
-            "s.value='blockade';s.dispatchEvent(new Event('change',{bubbles:true}));"
-            "})()" % force_id)
-        C.wait_for(cdp, "document.querySelector('#navytargetsel%d') && "
-                   "document.querySelector('#navytargetsel%d').options.length>1" % (force_id, force_id),
-                   timeout=30, name="targets loaded")
-        # what the core offered (same API the page called):
+
+        # pick a mission the core actually offers here (sail), from the
+        # same navy-targets legal list the page uses.
         t_api = P.call(NAVY_PORT, "/v1/games/local/navy-targets?force=%d" % force_id,
                        token=g.token)
-        zone_offers = t_api.get("zones") or []
-        prov_offers = t_api.get("provinces") or []
-        assert zone_offers or prov_offers, \
-            "FAIL: the core offered no reachable targets for the force"
+        legal = t_api.get("legal") or {}
+        order, target_kind = None, None
+        if legal.get("sail"):
+            order, target_kind = "sail", "zone"
+        elif legal.get("blockade"):
+            offer, target_kind = legal["blockade"][0], "zone"
+            order = "blockade"
+        elif legal.get("marines"):
+            order, target_kind = "marines", "province"
+        elif legal.get("patrol"):
+            order, target_kind = "patrol", None
+        assert order, \
+            "FAIL: the core offers no legal naval order for this force (legal %r)" % legal
+        chosen = (legal.get(order) or [{}])[0] if target_kind else {}
+        print("  navy: mission=%s offered (%d legal target(s)); using it"
+              % (order, len(legal.get(order) or [])))
+
+        rev0 = _rev(NAVY_PORT, g)
+        # R03: changing the mission must ONLY open the local draft
+        # chooser; it must send no command (the revision stays put).
+        _sel_set(cdp, "#navyorder%d" % force_id, order)
+        C.wait_for(cdp, "!!document.querySelector('#navyconfirm%d')" % force_id,
+                   timeout=30, name="draft chooser opened (confirm present)")
+        C.wait_for(cdp, "!!document.querySelector('#navytargetsel%d') && "
+                   "document.querySelector('#navytargetsel%d').options.length>1"
+                   % (force_id, force_id),
+                   timeout=30, name="draft target offers loaded")
+        assert _rev(NAVY_PORT, g) == rev0, \
+            "FAIL (R03): opening the chooser changed the revision (%d -> %d) — a command was sent" % (
+                rev0, _rev(NAVY_PORT, g))
+        print("  navy: chooser opened, no command sent (revision still %d)" % rev0)
+
+        # the browser's target list must match the core's per-order offers
         opt_count = cdp.evaluate(
             "document.querySelector('#navytargetsel%d').options.length" % force_id)
-        assert opt_count == 1 + len(zone_offers) + len(prov_offers), \
-            "FAIL: the browser's target list (%d) differs from the core's offers (%d zones + %d provinces)" % (
-                opt_count, len(zone_offers), len(prov_offers))
-        print("  navy: mission=blockade; core offers %d zone(s) + %d province(s); "
-              "the browser list matches" % (len(zone_offers), len(prov_offers)))
+        legal_count = len(legal.get(order) or [])
+        assert opt_count == 1 + legal_count, \
+            "FAIL: the browser's target list (%d) differs from the core's offers (%d)" % (
+                opt_count, legal_count)
+        print("  navy: draft target list matches the core (%d offers)" % legal_count)
 
-        # pick the first named zone target (the browser's options[1])
-        if zone_offers:
-            chosen = zone_offers[0]
-            kind, cval = "zone", str(chosen["zone"])
-        else:
-            chosen = prov_offers[0]
-            kind, cval = "province", str(chosen["province"])
-        cdp.evaluate(
-            "(function(){var s=document.querySelector('#navytargetsel%d');"
-            "s.value=%r;s.dispatchEvent(new Event('change',{bubbles:true}));"
-            "})()" % (force_id, "%s:%s" % (kind, cval)))
+        # pick the first named target (still a draft; no command yet)
+        if target_kind:
+            val = "%s:%s" % (target_kind, str(chosen.get("zone") or chosen.get("province")))
+            _sel_set(cdp, "#navytargetsel%d" % force_id, val)
+        C.wait_for(cdp, "document.querySelector('#navyconfirm%d').disabled===false"
+                   % force_id, timeout=10, name="confirm armed")
+        assert _rev(NAVY_PORT, g) == rev0, \
+            "FAIL (R03): picking a target changed the revision (%d -> %d)" % (
+                rev0, _rev(NAVY_PORT, g))
+        assert _enabled(cdp, "#navyconfirm%d" % force_id) is True, \
+            "FAIL (R03): the confirm button is not armed with a target chosen"
+        print("  navy: target chosen, still no command (revision still %d)" % rev0)
+
+        # only NOW does the human commit: the single navy_order
+        cdp.click_element("#navyconfirm%d" % force_id)
         t0 = time.time()
         rep = None
         while time.time() - t0 < 30:
@@ -278,24 +352,29 @@ def run_navy(g, dbg):
                 if f.get("force") == force_id:
                     rep = f
                     break
-            if rep and rep.get("order_name") == "blockade" and rep.get("target_name"):
+            if rep and rep.get("order_name") == order and rep.get("target_name"):
                 break
             time.sleep(1.0)
-        assert rep and rep.get("order_name") == "blockade", \
+        assert rep and rep.get("order_name") == order, \
             "FAIL: the report does not carry the submitted mission: %r" % rep
-        assert rep.get("target_name") == chosen.get("name"), \
-            "FAIL: the report's target is %r, expected %r" % (
-                rep.get("target_name"), chosen.get("name"))
-        # and the panel now shows both: the select pre-selected to the
-        # submitted mission (the numeric-vs-string fix) and the target line
-        C.wait_for(cdp, "document.querySelector('#navyorder%d').value==='blockade' "
-                   "&& document.querySelector('#navypanel').textContent.indexOf(%r)>=0"
-                   % (force_id, chosen.get("name")),
-                   timeout=30, name="panel reflects the submitted order")
-        cdp.screenshot(os.path.join(SHOTS, "f14-navy-blockade.png"))
-        print("  NAVY PASS: loose -> form a force -> mission -> named target -> "
-              "report and panel agree (order_name %r, target %r)"
-              % (rep.get("order_name"), rep.get("target_name")))
+        if target_kind:
+            assert rep.get("target_name") == chosen.get("name") or rep.get("target_name") == chosen.get("city"), \
+                "FAIL: the report's target is %r, expected %r" % (
+                    rep.get("target_name"), chosen.get("name"))
+        assert _rev(NAVY_PORT, g) == rev0 + 1, \
+            "FAIL: the commit did not move the revision exactly once (%d -> %d)" % (
+                rev0, _rev(NAVY_PORT, g))
+        # and the panel now shows both: the mission select pre-selected to
+        # the submitted value and the target line
+        C.wait_for(cdp, "document.querySelector('#navyorder%d').value==='%s' && "
+                   "document.querySelector('#navypanel').textContent.indexOf(%r)>=0"
+                   % (force_id, order, rep.get("target_name")),
+                   timeout=30, name="panel reflects the committed order")
+        cdp.screenshot(os.path.join(SHOTS, "f14-navy-%s.png" % order))
+        print("  NAVY PASS: loose -> form a force -> draft chooser (no command) -> "
+              "pick target (no command) -> CONFIRM (one command, rev %d->%d) -> "
+              "report+panel agree (order %r, target %r)"
+              % (rev0, rev0 + 1, rep.get("order_name"), rep.get("target_name")))
     finally:
         try:
             cdp.close()
@@ -311,7 +390,7 @@ def run_navy(g, dbg):
 def main():
     g_army = P5.LabGame(ARMY_PORT)
     try:
-        run_army(g_army, 9361)
+        run_army(g_army)
     finally:
         g_army.kill()
 
@@ -320,7 +399,7 @@ def main():
         g_navy.place_capital()
         for _ in range(2):
             g_navy.advance_one_turn()
-        run_navy(g_navy, 9362)
+        run_navy(g_navy)
     finally:
         g_navy.kill()
 

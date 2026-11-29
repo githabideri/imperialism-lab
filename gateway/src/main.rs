@@ -458,6 +458,16 @@ struct NavyTargetsQuery {
     force: Option<u32>,
 }
 
+// P3 (R12/U4): ?full=1 returns the complete actionable tile list (no
+// 96-cap) so the browser work chooser can offer every possible site.
+// The client sends the digit spelling (`full=1`); a bare bool field 400s
+// on `1`, so this is a loose string the route interprets.
+#[derive(serde::Deserialize)]
+struct CivilianTargetsQuery {
+    #[serde(default)]
+    full: Option<String>,
+}
+
 /// `GET /v1/games/local/army-destinations?from=P` — F14: the core-classified
 /// destination offers for a selected province (adjacent / redeploy / attack
 /// with a covering war). Read-only; no mutation, no RNG.
@@ -548,13 +558,17 @@ async fn port_zones(
 
 /// `GET /v1/games/local/civilians/{unit}/targets` — the unit's actionable
 /// tiles by classification (F13 read model; the map-click target preview).
+/// `?full=1` lifts the 96-item list cap (P3 R12/U4).
 async fn civilian_targets(
     State(session): State<GameSession>,
     headers: axum::http::HeaderMap,
     Path(unit): Path<i32>,
+    axum::extract::Query(q): axum::extract::Query<CivilianTargetsQuery>,
 ) -> Result<Json<serde_json::Value>, Response> {
     authorize(&headers, &session)?;
-    match session.civilian_targets(unit) {
+    let full = matches!(q.full.as_deref().unwrap_or("0").to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "y");
+    match session.civilian_targets(unit, full) {
         Ok((_rev, body)) => Ok(Json(body)),
         Err((code, err)) => Err((code, Json(err)).into_response()),
     }

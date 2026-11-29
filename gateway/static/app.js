@@ -1753,14 +1753,26 @@ const UNIT_LETTERS = {
 const state = {
   token: localStorage.getItem("imp-token") || "",
   map: null,
-  lastMapRevision: undefined,
+  // P3 (R04 client half): the map cache is keyed on the PAIR (session_id,
+  // revision), not the revision alone. A replacement (new game / checkpoint
+  // load) resets the revision to 0; keyed on revision alone the client
+  // kept the prior world's map while claiming the current game was shown.
+  lastMapKey: null,
   mapFirstFit: false,
   lastFittedSessionId: undefined,
+  // P3 (R12/U5): the last successful world read, for the stale-status line.
+  lastGood: null,
   phase: null,
   human: null,
   task: null,
   civilians: [],
   moveUnit: null,
+  // P3 (R12): map-based work selection mode (a worker is picked for work;
+  // the full legal set is highlighted on the map; a tap previews first).
+  workMode: false,
+  workUnit: null,
+  workTile: null,
+  workLegal: null,
   selection: null,       // tile under inspection (any phase)
   site: null,            // candidate tile under capital inspection
   footprint: [],         // tiles behind the site report
@@ -2036,6 +2048,28 @@ function drawMap() {
           ctx.drawImage(cv, sx + (t - cv.width * scale) / 2, sy + (t - cv.height * scale) / 2, cv.width * scale, cv.height * scale);
           ctx.imageSmoothingEnabled = true;
         }
+      }
+    }
+  }
+
+  // P3 (R12): work-mode legal-site highlights. Drawn in their own pass
+  // (the per-tile block above is skipped in original-art mode, so this
+  // pass is what makes the highlights work in both render modes).
+  // Gold = a legal work site for the picked worker; white = the site
+  // currently previewed in the site box.
+  if (state.workMode && state.workLegal) {
+    for (let r = y0; r < y1; r++) {
+      for (let c2 = x0; c2 < x1; c2++) {
+        const i = r * 108 + c2;
+        if (!state.workLegal.has(i)) continue;
+        const u = tileUnits(i, 108);
+        const sx = view.x + u.x * t;
+        const sy = view.y + u.y * t;
+        if (sx + t < 0 || sy + t < 0 || sx > cw || sy > ch) continue;
+        const preview = state.workTile === i;
+        ctx.strokeStyle = preview ? "#ffffff" : "rgba(255, 210, 77, 0.95)";
+        ctx.lineWidth = Math.max(2, t * (preview ? 0.16 : 0.1));
+        ctx.strokeRect(sx + 1, sy + 1, t - 2, t - 2);
       }
     }
   }
@@ -2537,6 +2571,15 @@ function cancelSite() {
 async function selectTile(tile) {
   state.selection = tile;
   drawMap();
+  // P3 (R12): map-mode work selection. A tap on a highlighted (legal)
+  // site previews the work in the site box — the core's own cost, turns
+  // and action — and only the explicit "yes, order it" sends anything.
+  if (state.workMode && state.workLegal && state.workLegal.has(tile)) {
+    state.workTile = tile;
+    drawMap();
+    workPreviewSite(tile);
+    return;
+  }
   const m = state.map;
   const t = m.tiles[tile];
   const x = Math.floor(tile / m.width), y = tile % m.width;
@@ -2568,6 +2611,8 @@ async function selectTile(tile) {
   }
   if (state.moveUnit)
     html += `<div class='hint'>Worker ${state.moveUnit} is picked up — tap a destination tile to move (the game checks the move first), tap the worker again to cancel.</div>`;
+  else if (state.workMode && state.workLegal && !state.workLegal.has(tile))
+    html += `<div class='hint'>Map work view is open for worker ${state.workUnit} — this tile is not one of its highlighted sites. Tap a gold-outlined tile, or close the view from the worker card.</div>`;
   else {
     const nworkers = (peopleCivilians ? peopleCivilians.length : 0) + (peopleEngineers ? peopleEngineers.length : 0);
     if (nworkers && !(t.units && t.units.length))
@@ -2936,14 +2981,19 @@ async function loadArmyPanel() {
     // could not be ordered from the UI at all.
     const movableProvs = (j.provinces || []).filter((p) =>
       (p.garrison || []).some((u) => u.idle === true && !u.militia));
+    // P3 (R02): the first movable province is the initial selection, so a
+    // player with exactly one movable source gets its destinations on
+    // open — the flow no longer depends on a change event firing on an
+    // unchanged value.
     h += `<div class='dip-card'><b>Movement</b>
       <br><span class='muted'>pick the province to move from; the destinations are the core's own classification of what a move there would be (adjacent moves free, redeploy spends the movement budget, attack needs the running war):</span>
-      <br><select id='armyfrom' class='micro' onchange='armyDestinations(this.value)'>${movableProvs.map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
+      <br><select id='armyfrom' class='micro' onchange='armyDestinations(this.value)'>${movableProvs.map((p, k) => `<option value='${p.province}'${k === 0 ? " selected" : ""}>${esc(p.city)}</option>`).join("")}</select>
       <span class='muted' id='armydestmsg'>choose a province to see its destinations</span>
-      <br><select id='armydest' class='micro' disabled></select>
+      <br><select id='armydest' class='micro' onchange='armyDestChanged()'></select>
       <button class='micro' id='armymove' onclick='moveGarrison()' disabled>move</button>
     </div>`;
     box.innerHTML = h;
+    if (movableProvs.length) armyDestinations(movableProvs[0].province);
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>army view unavailable (${esc(e.message || e.status)})</span>`;
   }
@@ -2967,6 +3017,12 @@ async function setProvinceOrders(province, mode) {
 }
 // F14: ask the core (its own map-cursor classifier) what destinations the
 // selected province can take orders to, and offer exactly those.
+// P3 (R02): the destination select is RE-ENABLED once its options are
+// populated (the old flow left it disabled forever, so the move button
+// could be pressed but a destination could never be chosen). No control
+// in this flow is left permanently disabled: with zero legal destinations
+// the select stays usable and says so, and the move button is the only
+// thing disabled.
 async function armyDestinations(prov) {
   const sel = $("armydest"), btn = $("armymove"), msg = $("armydestmsg");
   if (sel) { sel.disabled = true; sel.innerHTML = ""; }
@@ -2975,7 +3031,9 @@ async function armyDestinations(prov) {
   try {
     const j = await api("/v1/games/local/army-destinations?from=" + prov);
     if (!$("armydest") || $("armydest") !== sel) return; // a rebuild raced us
+    sel.disabled = false; // the control is live again, whatever the answer
     if (!j.movable) {
+      sel.innerHTML = `<option value=''>— no destinations —</option>`;
       if (msg) msg.textContent = "no movable units there (idle, non-militia)";
       return;
     }
@@ -2987,11 +3045,20 @@ async function armyDestinations(prov) {
     sel.innerHTML = `<option value=''>— choose a destination —</option>` +
       j.destinations.map((d) =>
         `<option value='${d.province}' data-hostile='${d.hostile ? 1 : 0}'>${esc(d.city)} (${relLabel[d.relation] || d.relation}${d.hostile ? " · " + esc(d.owner_name) : ""})</option>`).join("");
-    if (btn) btn.disabled = !j.destinations.length;
     if (msg) msg.textContent = j.destinations.length ? "" : "no legal destination for this province right now";
+    armyDestChanged();
   } catch (e) {
+    if (sel) sel.disabled = false;
     if (msg) msg.textContent = "destinations unavailable (" + (e.j && e.j.detail || e.message) + ")";
   }
+}
+// P3 (R02): the move button is enabled exactly when a valid destination
+// is selected (and the core offered at least one for this source).
+function armyDestChanged() {
+  const sel = $("armydest"), btn = $("armymove");
+  if (!btn) return;
+  const o = sel && sel.selectedOptions[0];
+  btn.disabled = !o || o.value === "";
 }
 // F14: the hostile flag is no longer a guess: the destination's own
 // classification (from the core, above) decides it. A hostile move parks
@@ -3020,104 +3087,234 @@ async function loadNavyPanel() {
     const j = await api("/v1/games/local/navy");
     if (gen !== refreshGen) return;
     if (panelUnchanged("navy", j)) return;
-    if (!j || (!j.ships || !j.ships.length) && (!j.forces || !j.forces.length)) {
-      box.innerHTML = "<span class='muted'>no fleet yet — build ships at your ports</span>";
-      return;
+    // P3 (R03): prune drafts whose force no longer exists (the engine
+    // frees a force when it has no ships left); the rest survive the
+    // rebuild — the draft lives in _navyDrafts, not in the card DOM.
+    if (j && j.forces) {
+      const live = new Set(j.forces.map((f) => f.force));
+      for (const k in _navyDrafts) if (!live.has(+k)) delete _navyDrafts[k];
     }
-    const orderOpts = (cur) => ["sail", "patrol", "marines", "blockade", "repair", "evade"]
-      .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
-    const aggrOpts = (cur) => ["cautious", "balanced", "aggressive"]
-      .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
-    let h = `<div class='hint'>A task force follows one standing order (sail / patrol / marines / blockade / repair / evade), one named target, and one aggression setting — the core executes them on its own clock. Loose warships (no force yet) are below: form a force to order them.</div>`;
-    for (const f of (j.forces || [])) {
-      const comp = (f.composition || []).map((c) => c.type + " " + c.count).join(" · ");
-      // F14: the report's `order` is the retail NUMBER; the dropdown speaks
-      // NAMES. The gateway's order_name field is what gets pre-selected.
-      const cur = f.order_name || "";
-      h += `<div class='dip-card'><b>Force ${f.force}</b><span class='muted'> — ${esc(f.zone_name || ("zone " + f.zone))}</span>`;
-      h += `<br><span class='muted'>${esc(comp || "—")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
-      h += `<br>mission <select id='navyorder${f.force}' class='micro' onchange='navyMissionChanged(${f.force}, this)'>${orderOpts(cur)}</select>`;
-      h += ` <span id='navytarget${f.force}'><span class='muted'>pick a mission to see its reachable targets</span></span>`;
-      if (f.target_name) h += `<br><span class='muted'>current target: ${esc(f.target_name)}</span>`;
-      h += `<br>aggression <select class='micro' onchange='navySetAggression(${f.force}, this.value)'>${aggrOpts(f.aggression || "balanced")}</select>`;
-      h += `</div>`;
-    }
-    // F14: loose ships are no longer hidden behind the forces: every zone
-    // holding your unassigned warships gets a form-a-force button.
-    const loose = (j.ships || []).filter((s) => s.force == null);
-    if (loose.length) {
-      const byZone = {};
-      for (const s of loose) (byZone[s.zone] = byZone[s.zone] || []).push(s);
-      h += `<div class='dip-card'><b>Loose warships</b>`;
-      for (const z of Object.keys(byZone).sort((a, b) => a - b)) {
-        const zs = byZone[z];
-        h += `<br><span class='muted'>${zs.map((s) => esc(s.name)).join(", ")} @ ${esc(zs[0].zone_name || ("zone " + z))}</span>
-          <button class='micro' style='margin-left:6px' onclick='navyFormForce(${z})'>form a force</button>`;
-      }
-      h += `</div>`;
-    }
-    box.innerHTML = h || "<span class='muted'>no fleet yet — build ships at your ports</span>";
+    _navyLast = j;
+    navyRender(j);
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>navy view unavailable (${esc(e.message || e.status)})</span>`;
   }
 }
 
-// P5 interactive navy orders.
-// F14: a mission change loads that force's reachable targets (the core's
-// own reach rules, via the navy-targets preview); picking a target sends
-// navy_order with the mission and the named target together. The old flow
-// always sent target:"none", so a force could never be given a named
-// mission from the UI.
-const _navyTargetCache = {};
-async function navyMissionChanged(force, sel) {
+// P3 (R03): the rendered navy panel, decoupled from the fetch so that a
+// draft cancel/confirm can re-render from the last payload without a
+// round-trip. Called by loadNavyPanel and by navyCancel.
+let _navyLast = null;
+function navyRender(j) {
+  const box = $("navypanel");
+  if (!box) return;
+  if (!j || (!j.ships || !j.ships.length) && (!j.forces || !j.forces.length)) {
+    box.innerHTML = "<span class='muted'>no fleet yet — build ships at your ports</span>";
+    return;
+  }
+  const orderOpts = (cur) => ["sail", "patrol", "marines", "blockade", "repair", "evade"]
+    .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
+  const aggrOpts = (cur) => ["cautious", "balanced", "aggressive"]
+    .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
+  let h = `<div class='hint'>A task force follows one standing order (sail / patrol / marines / blockade / repair / evade), one named target, and one aggression setting — the core executes them on its own clock. Changing the mission opens a draft: you can read the targets the core offers for it and wait as long as you like; nothing is sent until you press CONFIRM (one order, mission and target together), and CANCEL puts the force back the way it was. Loose warships (no force yet) are below: form a force to order them.</div>`;
+  for (const f of (j.forces || [])) {
+    const comp = (f.composition || []).map((c) => c.type + " " + c.count).join(" · ");
+    // F14: the report's `order` is the retail NUMBER; the dropdown speaks
+    // NAMES. The gateway's order_name field is what gets pre-selected.
+    const cur = f.order_name || "";
+    const d = _navyDrafts[f.force];
+    const draftOpen = !!(d && d.open);
+    const shown = draftOpen ? d.order : cur;
+    h += `<div class='dip-card'><b>Force ${f.force}</b><span class='muted'> — ${esc(f.zone_name || ("zone " + f.zone))}</span>`;
+    h += `<br><span class='muted'>${esc(comp || "—")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
+    h += `<br>mission <select id='navyorder${f.force}' class='micro' onchange='navyMissionChanged(${f.force}, this)'>${orderOpts(shown)}</select>`;
+    if (draftOpen) {
+      h += ` <span id='navytarget${f.force}' class='navy-draft'><span class='muted'>draft: ${esc(d.order)} — nothing is sent until you confirm</span></span>`;
+    } else {
+      h += ` <span id='navytarget${f.force}'><span class='muted'>pick a mission to see its reachable targets</span></span>`;
+      if (f.target_name) h += `<br><span class='muted'>current target: ${esc(f.target_name)}</span>`;
+    }
+    h += `<br>aggression <select class='micro' onchange='navySetAggression(${f.force}, this.value)'>${aggrOpts(f.aggression || "balanced")}</select>`;
+    h += `</div>`;
+  }
+  // F14: loose ships are no longer hidden behind the forces: every zone
+  // holding your unassigned warships gets a form-a-force button.
+  const loose = (j.ships || []).filter((s) => s.force == null);
+  if (loose.length) {
+    const byZone = {};
+    for (const s of loose) (byZone[s.zone] = byZone[s.zone] || []).push(s);
+    h += `<div class='dip-card'><b>Loose warships</b>`;
+    for (const z of Object.keys(byZone).sort((a, b) => a - b)) {
+      const zs = byZone[z];
+      h += `<br><span class='muted'>${zs.map((s) => esc(s.name)).join(", ")} @ ${esc(zs[0].zone_name || ("zone " + z))}</span>
+          <button class='micro' style='margin-left:6px' onclick='navyFormForce(${z})'>form a force</button>`;
+    }
+    h += `</div>`;
+  }
+  box.innerHTML = h || "<span class='muted'>no fleet yet — build ships at your ports</span>";
+  // P3 (R03): restore open drafts on rebuild — the card is rebuilt from
+  // each poll payload, but the draft (keyed by force id, outside the DOM)
+  // survives: waiting through polls with the chooser open keeps it.
+  for (const f of (j.forces || [])) {
+    const d = _navyDrafts[f.force];
+    if (d && d.open) navyRenderChooser(f.force);
+  }
+}
+
+// P3 (R03): opening (or changing) the mission chooser. SENDING NOTHING is
+// the point: the old flow posted navy_order {order, target:"none"}
+// immediately, which the core executed (clearing any existing target)
+// and then rebuilt the card, removing the chooser while the player was
+// still reading it. Now: local draft state + a read-only targets preview.
+function navyMissionChanged(force, sel) {
+  const d = _navyDrafts[force] || (_navyDrafts[force] = {});
+  d.open = true;
+  d.order = sel.value;
+  d.target = null;
+  navyRenderChooser(force);
+}
+
+// P3 (R03): the draft's target chooser. The options are the gateway's
+// per-order LEGALITY (navy_targets' `legal` field — the same player-path
+// checks the navy_order command validates): only targets the core would
+// actually accept are offered, so no "none" commit can happen for an
+// order that requires a target, and no unreachable target is listed.
+async function navyRenderChooser(force) {
   const host = $("navytarget" + force);
-  if (!host) return;
-  _navyTargetCache[force] = null;
+  const d0 = _navyDrafts[force];
+  if (!host || !d0 || !d0.open) return;
   host.innerHTML = "<span class='muted'> targets: asking the core…</span>";
   let j;
   try {
     j = await api("/v1/games/local/navy-targets?force=" + force);
-    _navyTargetCache[force] = j;
   } catch (e) {
     if ($("navytarget" + force) === host)
       host.innerHTML = "<span class='muted'> targets unavailable (" + (e.j && e.j.detail || e.message) + ")</span>";
     return;
   }
+  if ($("navytarget" + force) !== host) return; // a rebuild raced us
   if (j.error) {
-    if (host.parentNode) host.innerHTML = `<span class='muted'> targets unavailable (${esc(j.error)})</span>`;
+    host.innerHTML = `<span class='muted'> targets unavailable (${esc(j.error)})</span>`;
     return;
   }
-  const opts = [`<option value='none'>— no target —</option>`]
-    .concat((j.zones || []).map((z) => `<option value='zone:${z.zone}'>zone · ${esc(z.name || ("#" + z.zone))}</option>`))
-    .concat((j.provinces || []).map((p) => `<option value='province:${p.province}'>landing · ${esc(p.city)}${p.owner_name ? " (" + esc(p.owner_name) + ")" : ""}</option>`));
-  const tsel = document.createElement("select");
-  tsel.className = "micro";
-  tsel.id = "navytargetsel" + force;
-  tsel.innerHTML = opts.join("");
-  tsel.onchange = () => navySendTarget(force, tsel.value);
-  if (host.parentNode) {
-    host.innerHTML = "<span class='muted'> target</span> ";
-    host.appendChild(tsel);
+  const d = _navyDrafts[force];
+  if (!d || !d.open) return; // cancelled while the preview was in flight
+  const legal = j.legal || {};
+  const order = d.order;
+  const el = (tag, cls, txt) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (txt != null) n.textContent = txt;
+    return n;
+  };
+  host.innerHTML = "";
+  const wrap = el("span");
+  let confirmable = false, note = null, tsel = null;
+  if (order === "sail" || order === "blockade") {
+    const zs = legal[order] || [];
+    if (!zs.length) {
+      note = (order === "blockade" ? "the core offers no blockade right now (a blockade is only offered on a hostile port adjacent to the force's zone, with an established war)" : "the core offers no reachable sail target right now (the hop-limited reach rule)");
+    } else {
+      tsel = el("select", "micro");
+      tsel.id = "navytargetsel" + force;
+      tsel.innerHTML = `<option value=''>— pick a target —</option>` +
+        zs.map((z) => `<option value='zone:${z.zone}'>zone · ${esc(z.name)}</option>`).join("");
+      tsel.onchange = () => { d.target = tsel.value || null; navyChooserButtons(force); };
+      // a previously picked target that is still offered keeps its choice
+      if (d.target && tsel.querySelector(`option[value='${d.target}']`)) tsel.value = d.target;
+    }
+  } else if (order === "marines") {
+    const ps = legal.marines || [];
+    if (!ps.length) {
+      note = "the core offers no landing right now (marines land only on a province owned by an established-war nation, in the force's landing reach)";
+    } else {
+      tsel = el("select", "micro");
+      tsel.id = "navytargetsel" + force;
+      tsel.innerHTML = `<option value=''>— pick a target —</option>` +
+        ps.map((p) => `<option value='province:${p.province}'>landing · ${esc(p.city)}${p.owner_name ? " (" + esc(p.owner_name) + ")" : ""}</option>`).join("");
+      tsel.onchange = () => { d.target = tsel.value || null; navyChooserButtons(force); };
+      if (d.target && tsel.querySelector(`option[value='${d.target}']`)) tsel.value = d.target;
+    }
+  } else {
+    // patrol / repair / evade: no map target in the original (patrol is
+    // offered only while the force's own zone is a port; repair/evade are
+    // toolbar orders). The single option is the whole commit.
+    if (!legal[order]) {
+      note = order === "patrol"
+        ? "the core does not offer patrol for this force right now (patrol is offered only at the force's own zone while that zone is a port)"
+        : "the core does not offer " + order + " for this force right now";
+    } else {
+      tsel = el("select", "micro");
+      tsel.id = "navytargetsel" + force;
+      tsel.innerHTML = `<option value='none' selected>— order only, no target —</option>`;
+      tsel.onchange = () => { d.target = tsel.value; navyChooserButtons(force); };
+    }
   }
-  // a mission change with no target picked commits the mission alone
-  // (target "none") — the same shape the command contract has always
-  // carried; picking a target afterwards sends mission + target together.
-  if (tsel.value === "none") await navySendTarget(force, "none");
+  if (tsel) {
+    wrap.appendChild(el("span", "muted", " target"));
+    wrap.appendChild(tsel);
+    confirmable = (order === "patrol" || order === "repair" || order === "evade")
+      ? true
+      : !!(d.target && d.target !== "none");
+  }
+  if (note) {
+    wrap.appendChild(el("span", "muted", " " + note));
+  }
+  const conf = el("button", "micro", "confirm this order");
+  conf.id = "navyconfirm" + force;
+  conf.onclick = () => navyConfirm(force);
+  const can = el("button", "micro", "cancel");
+  can.onclick = () => navyCancel(force);
+  const row = el("span");
+  row.appendChild(conf);
+  row.appendChild(can);
+  wrap.appendChild(row);
+  if (note) conf.disabled = true;
+  host.appendChild(wrap);
+  navyChooserButtons(force);
 }
-async function navySendTarget(force, val) {
-  const m = $("navyorder" + force);
-  const order = m && m.value ? m.value : "sail";
+
+function navyChooserButtons(force) {
+  const d = _navyDrafts[force];
+  const conf = $("navyconfirm" + force);
+  const tsel = $("navytargetsel" + force);
+  if (!conf) return;
+  if (!d || !d.open) { conf.disabled = true; return; }
+  const noTargetOrder = d.order === "patrol" || d.order === "repair" || d.order === "evade";
+  if (!noTargetOrder && !tsel) { conf.disabled = true; return; }
+  conf.disabled = !noTargetOrder && !((d.target || "") !== "none" && (d.target || "") !== "");
+}
+
+// P3 (R03): the ONLY path that turns a draft into a command: one
+// navy_order carrying the final mission + target together (target
+// "none" only for the orders the original pairs with no target).
+async function navyConfirm(force) {
+  const d = _navyDrafts[force];
+  if (!d || !d.open) return;
+  const order = d.order;
   let target = "none", target_id = 0;
-  if (val && val !== "none") {
-    const [kind, id] = val.split(":");
+  if (d.target && d.target !== "none") {
+    const [kind, id] = d.target.split(":");
     target = kind; target_id = +id;
   }
+  delete _navyDrafts[force];
   try {
-    await sendCommand("navy_order", { force: +force, order, target, target_id });
-  } catch (e) { flashCommandError(e); }
-  _navyTargetCache[force] = null; // reach may have changed with the new order
+    const r = await sendCommand("navy_order", { force: +force, order, target, target_id });
+    if (r && r.error) flashCommandError(r);
+  } catch (e) {
+    if (e.name !== "stale_session") flashCommandError(e);
+  }
   fullRefresh();
 }
+
+// P3 (R03): cancel clears the draft and sends nothing; the card re-renders
+// from the last payload (the committed order/target come back as they were).
+function navyCancel(force) {
+  delete _navyDrafts[force];
+  if (_navyLast) navyRender(_navyLast);
+  else loadNavyPanel();
+}
+
 async function navyFormForce(zone) {
   try {
     await sendCommand("form_navy_force", { zone: +zone });
@@ -3550,20 +3747,50 @@ function dipGrantPrompt(n, row) {
 function dipSubsidyPrompt(n, row) {
   const sub = document.createElement("div");
   sub.className = "dip-sub";
+  // P3 (R12/U7): the effective policy is shown, and "clearing" uses the
+  // core's own toggle semantics: the core's trade-policy toggle turns a
+  // policy OFF when the requested score equals the CURRENT effective
+  // score (core diplomacy.rs toggle_player_trade_policy) — it has no
+  // "send 100" path, which is why the old neutral (100) button was
+  // always rejected with a 422.
+  const cur = n.trade_policy != null ? n.trade_policy : 100;
+  const info = document.createElement("div");
+  info.className = "muted";
+  info.textContent = "current: " + dipPolicyLabel(cur) +
+    (n.posted_policy && n.posted_policy !== "None" ? " · posted: " + n.posted_policy : "");
+  sub.append(info);
   for (const [score, label] of DIP_SUBSIDY_LADDER) {
     const b = document.createElement("button");
-    b.textContent = label + " (" + score + ")";
+    b.textContent = label + " (" + score + ")" + (cur === score ? " [active]" : "");
+    b.title = "The core's toggle: sending the active level again turns it OFF (back to neutral); any other level replaces it.";
     b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: score })
       .then(() => fullRefresh())
       .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
     sub.append(b);
   }
   const c = document.createElement("button");
-  c.textContent = "neutral (100)";
-  c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: 100 })
-    .then(() => fullRefresh())
-    .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
+  if (cur === 100) {
+    c.textContent = "already neutral";
+    c.disabled = true;
+    c.title = "no subsidy is active; the core's toggle has nothing to turn off";
+  } else if (cur === 300) {
+    // the active policy is the boycott — its toggle is the boycott kind
+    // (the subsidy ladder never carries 300).
+    c.textContent = "clear the boycott (toggle off)";
+    c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "boycott" })
+      .then(() => fullRefresh())
+      .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
+  } else {
+    c.textContent = "clear " + dipPolicyLabel(cur) + " (toggle off)";
+    c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: cur })
+      .then(() => fullRefresh())
+      .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
+  }
   sub.append(c);
+  const x = document.createElement("button");
+  x.textContent = "close";
+  x.onclick = () => sub.remove();
+  sub.append(x);
   row.after(sub);
 }
 
@@ -3827,31 +4054,124 @@ let refreshGen = 0;
 let refreshBusy = false;
 let refreshQueued = false;
 
+// Fingerprint gate for the per-panel loaders: returns true (and the caller
+// returns) when the payload is byte-identical to the one the panel is
+// already showing. `extra` folds in non-payload inputs the render depends
+// on (phase, needsResume, ...).
+//
+// P3 (R12/U6): the stored fingerprint means "what the DOM is actually
+// showing", not "what we last fetched". A loader that defers its DOM
+// update (an open chooser owns the panel) must not advance the stored
+// fingerprint here — it calls panelSkip() instead, so the NEXT refresh
+// with the same (new) payload re-renders the panel for real.
+const _panelFp = {};
+function panelUnchanged(key, payload, extra) {
+  const fp = JSON.stringify([payload, extra == null ? null : extra]);
+  if (_panelFp[key] === fp) return true;
+  _panelFp[key] = fp;
+  return false;
+}
+function panelSkip(key) { _panelFp[key] = undefined; }
+
+// P3 (R03): the navy mission/target draft. Local browser state keyed by
+// force id, OUTSIDE the card DOM, so the card can be rebuilt from every
+// poll payload and the draft restored on rebuild. Only navyConfirm() may
+// turn a draft into the single navy_order command.
+const _navyDrafts = {};
+// P3 (R12): the same pattern for the work chooser, keyed by worker id.
+const _workDrafts = {};
+
+// P3 (R04 client half): one place to mark every world-derived UI state
+// invalid when the session identity changes. The new world's payload has
+// not been seen yet — nothing is to be treated as current until it is
+// re-read (map, selection, drafts, panel fingerprints, retail tile cache).
+function invalidateWorld() {
+  state.map = null;
+  state.lastMapKey = null;
+  state.selection = null;
+  state.site = null;
+  state.footprint = [];
+  state.capital = null;
+  state.pendingCapital = null;
+  state.moveUnit = null;
+  state.workMode = false;
+  state.workUnit = null;
+  state.workTile = null;
+  state.workLegal = null;
+  state.newspaper = null;
+  for (const k in _panelFp) delete _panelFp[k];
+  for (const k in _navyDrafts) delete _navyDrafts[k];
+  for (const k in _workDrafts) delete _workDrafts[k];
+  RM.tileCache.clear();
+  OC.oc = null;
+  if (OC.open) loadOceanView();
+  // the site box is the player's current question about the old world.
+  const sb = $("sitebox");
+  if (sb) sb.innerHTML = "<span class='muted'>the game was replaced — the view below re-reads the current world</span>";
+}
+
 async function pollRevision() {
   if (document.visibilityState !== "visible" || !state.token) return;
   try {
     const o = await api("/v1/games/local/observation");
     const sid = (o.session_id != null) ? o.session_id : null;
+    // P3 (R04): a session identity change means a replacement happened
+    // (new game or checkpoint load). Every world-derived cache of this
+    // page belongs to the OLD world — mark it invalid BEFORE adopting
+    // the new identity, and force the re-read (lastObsRevision reset: a
+    // same-revision replacement must not read as "nothing changed").
+    if (sid !== lastSessionId) {
+      invalidateWorld();
+      lastObsRevision = null;
+    }
     if (o.revision !== lastObsRevision || sid !== lastSessionId) {
       lastObsRevision = o.revision;
       lastSessionId = sid;
       await fullRefresh();
     }
-    // unchanged: nothing runs. The header's status line already carries
-    // the current revision from the last refresh.
-  } catch (e) { /* connection problems are owned by fullRefresh */ }
+    // unchanged: nothing runs (no panel rebuild, no notice churn). A
+    // previously failed poll recovers here: the stale notice clears
+    // without touching the panels.
+    if (lastErrorKind === "conn") {
+      lastErrorKind = "ok";
+      if (state.lastGood) $("status").textContent = "ok · rev " + state.lastGood.rev + " (back online)";
+      setMapNotice("", false);
+    }
+  } catch (e) {
+    // P3 (R12/U5): a failed poll is no longer silently swallowed into a
+    // status line that says "ok". Distinguish auth from connectivity and
+    // report the age of the last good read, so a multi-device client sees
+    // a truthful freshness state while the world it shows is stale.
+    if (e.status === 401 || !state.token) {
+      lastErrorKind = "auth";
+      $("status").textContent = "token required";
+      renderAuthGate();
+    } else {
+      lastErrorKind = "conn";
+      const rev = state.lastGood ? state.lastGood.rev : (lastObsRevision == null ? "never read" : lastObsRevision);
+      const age = state.lastGood ? Math.max(0, (Date.now() - state.lastGood.at) / 1000) : null;
+      const ageTxt = age == null ? "" : " (" + (age < 90 ? Math.round(age) + " s" : Math.round(age / 60) + " min") + " old)";
+      $("status").textContent = "stale · last good read rev " + rev + ageTxt + " — connection problem";
+      setMapNotice("Connection to the lab failed on the last poll — what is shown is the last good read (rev " + rev + "), not the current world. The page retries by itself.", true);
+    }
+  }
 }
 
 // F12 (browser half): the recovery for a 409 stale_session answer.
 // The game was replaced (new game or checkpoint load) after this page
-// last observed it. The command was NOT executed. Recovery: show what
-// happened, adopt the new identity from the answer itself, and re-observe
-// immediately (the normal 3 s poll would be up to three seconds late).
-// The command is never re-issued: re-issuing it against a different
-// game is exactly the kind of mistake this gate exists to prevent.
+// last observed it. The command was NOT executed. Recovery: everything
+// this page believes about the world is about the OLD game — mark all of
+// it invalid first, then adopt the new identity from the answer itself and
+// re-observe immediately (the normal 3 s poll would be up to three seconds
+// late). The new world's revision is deliberately NOT adopted here: it is
+// adopted only when the fresh observation actually arrives. The command
+// is never re-issued: re-issuing it against a different game is exactly
+// the kind of mistake this gate exists to prevent.
 async function handleStaleSession(e) {
   const actual = e.j && e.j.actual;
+  invalidateWorld();
   if (actual != null) lastSessionId = actual;
+  lastObsRevision = null; // unseen revision is never treated as current
   $("status").textContent =
     "the game changed (new game or checkpoint load) - your command was " +
     "not executed; re-reading the current game";
@@ -3863,18 +4183,6 @@ async function handleStaleSession(e) {
 // fullRefresh — a second module-scope registration removed 2026-11-29:
 // it doubled the refresh frequency for the document's lifetime)
 
-
-// Fingerprint gate for the per-panel loaders: returns true (and the caller
-// returns) when the payload is byte-identical to the one the panel is
-// already showing. `extra` folds in non-payload inputs the render depends
-// on (phase, needsResume, ...).
-const _panelFp = {};
-function panelUnchanged(key, payload, extra) {
-  const fp = JSON.stringify([payload, extra == null ? null : extra]);
-  if (_panelFp[key] === fp) return true;
-  _panelFp[key] = fp;
-  return false;
-}
 
 // ---- commands ------------------------------------------------------------------
 
@@ -4204,18 +4512,20 @@ async function loadPeople() {
   } catch (e) { if (e.status !== 401) peopleEngineers = []; }
   if (gen !== refreshGen) return;
   state.civilians = peopleCivilians;
-  // F11: the picked worker is the player's draft (state.moveUnit); an
-  // unchanged roster must not re-render the row and drop the pick.
-  if (panelUnchanged("people", [peopleCivilians, peopleEngineers])) return;
-  // A worker's target list may be mid-interaction (tile buttons or
-  // the yes/no preview buttons are present). Rebuilding the box
-  // here would destroy that DOM (2026-11-29, F13 lane: the 3-second
-  // refresh ate the open list between the tile click and the
-  // confirm). Skip the refresh while buttons are live; once the
-  // interaction ends (the list holds only the outcome span, no
-  // buttons) the next refresh updates the row normally.
+  // P3 (R12/U6): the skip check runs BEFORE the fingerprint advances.
+  // While a work chooser is live (tile buttons or yes/no present), the
+  // panel must not be rebuilt (F13: the 3 s refresh once ate the open
+  // list between the tile click and the confirm) AND the stored
+  // fingerprint must stay frozen at what the DOM actually shows — the
+  // old order advanced the fingerprint first, so a payload that changed
+  // while the chooser was open was never rendered again, even after the
+  // chooser closed. Now: the chooser open freezes the fingerprint;
+  // when it closes and the payload differs from the frozen one, the
+  // panelUnchanged check below returns false and the rebuild happens
+  // immediately on that same refresh.
   const wtOpen = box.querySelector(".work-targets");
   if (wtOpen && wtOpen.querySelector("button")) return;
+  if (panelUnchanged("people", [peopleCivilians, peopleEngineers])) return;
   box.innerHTML = "";
   if (!peopleCivilians.length && !peopleEngineers.length) {
     box.innerHTML = "<span class='muted'>no workers in service yet — recruit specialists in the orders panel above.</span>";
@@ -4271,6 +4581,15 @@ async function loadPeople() {
       pick.textContent = "choose where it works";
       pick.onclick = () => workTargetsFor(c, w, box);
       w.appendChild(pick);
+      // P3 (R12): the map-based selection — the full legal set is
+      // highlighted on the map and a tap previews before any order.
+      if (!atWork) {
+        const mp = document.createElement("button");
+        mp.className = "actionbtn small";
+        mp.textContent = "on the map";
+        mp.onclick = () => workMapMode(c);
+        w.appendChild(mp);
+      }
       if (atWork) {
         const cancel = document.createElement("button");
         cancel.className = "actionbtn small";
@@ -4288,11 +4607,22 @@ async function loadPeople() {
 
 
 function workTargetsFor(c, hostRow, box, _retries) {
+  // P3 (R12): the old "no" path appended a fresh list below the old one,
+  // so a back-and-forth choice built a growing stack of stale lists.
+  // The old list is removed before the new one is attached.
+  const old = hostRow.querySelectorAll(".work-targets");
+  for (const o of old) o.remove();
   const list = document.createElement("div");
   list.className = "work-targets";
+  // P3 (R12): the full legal set can be long (a prospector gets ~90);
+  // the list scrolls instead of running the card off the page.
+  list.style.maxHeight = "260px";
+  list.style.overflowY = "auto";
   list.innerHTML = "<span class='muted'>asking the game where this worker can work…</span>";
   hostRow.appendChild(list);
-  api(`/v1/games/local/civilians/${encodeURIComponent(String(c.unit))}/targets`)
+  // P3 (R12/U4): full=1 lifts the gateway's list cap — every legal site
+  // is offered, not an 8-item slice per kind.
+  api(`/v1/games/local/civilians/${encodeURIComponent(String(c.unit))}/targets?full=1`)
     .then((t) => {
       if (!list.isConnected) {
         // the panel re-rendered while the answer was in flight and
@@ -4307,6 +4637,7 @@ function workTargetsFor(c, hostRow, box, _retries) {
         }
         return;
       }
+      if (t.error) { list.innerHTML = `<span class='bad'>${esc(t.error)}</span>`; return; }
       const kinds = {
         prospect: "prospect (find hidden resources)",
         develop_resource: "develop a home resource",
@@ -4328,9 +4659,9 @@ function workTargetsFor(c, hostRow, box, _retries) {
         any = true;
         const hd = document.createElement("div");
         hd.className = "muted";
-        hd.textContent = `${label} — ${t.counts ? t.counts[k] : tiles.length} tile(s) offered, first ${tiles.length}:`;
+        hd.textContent = `${label} — ${t.counts ? t.counts[k] : tiles.length} tile(s) offered:`;
         list.appendChild(hd);
-        for (const tile of tiles.slice(0, 8)) {
+        for (const tile of tiles) {
           const b = document.createElement("button");
           b.className = "actionbtn small";
           b.textContent = "tile " + tile;
@@ -4345,10 +4676,11 @@ function workTargetsFor(c, hostRow, box, _retries) {
                 const note = document.createElement("div");
                 note.className = "muted";
                 note.textContent = `${pv.action} — cost ${cost} cash, ${turns} turn(s). ` +
-                  (pv.is_move ? "(this is a move)" : "Confirm?");
+                  (pv.is_move ? "(this is a move)" : (pv.command ? "Confirm?" : "(the game does not accept that site)"));
                 const yes = document.createElement("button");
                 yes.className = "actionbtn small";
                 yes.textContent = "yes, order it";
+                yes.disabled = !pv.command;
                 yes.onclick = () => {
                   list.innerHTML = "<span class='muted'>ordering…</span>";
                   sendCommand(cmdOf[k], { unit: parseInt(String(c.unit), 10), tile: tile })
@@ -4379,6 +4711,140 @@ function workTargetsFor(c, hostRow, box, _retries) {
     .catch((e) => {
       list.innerHTML = `<span class='bad'>${esc(e.message || e.status)}</span>`;
     });
+}
+
+// P3 (R12): map-based selection for a worker. The full legal set (all
+// kinds) is highlighted on the map; a tap on a highlighted site previews
+// the exact cost/turns/action in the site box before any order is sent.
+// The worker's card mirrors the state; closing the view restores the
+// normal site panel.
+async function workMapMode(c) {
+  const box = $("peoplebox");
+  const row = box ? Array.from(box.querySelectorAll(".work-row"))
+    .find(r => r.textContent.indexOf("#" + c.unit) >= 0) : null;
+  const host = row ? row.querySelector(".work-targets") : null;
+  if (row) for (const o of row.querySelectorAll(".work-targets")) o.remove();
+  const list = document.createElement("div");
+  list.className = "work-targets";
+  list.innerHTML = "<span class='muted'>asking the game for all legal work sites…</span>";
+  if (row) row.appendChild(list);
+  state.workMode = true;
+  state.workUnit = c.unit;
+  state.workTile = null;
+  state.workLegal = null;
+  try {
+    const t = await api(`/v1/games/local/civilians/${encodeURIComponent(String(c.unit))}/targets?full=1`);
+    if (state.workUnit !== c.unit) return; // closed while in flight
+    if (t.error) throw new Error(t.error);
+    const legal = new Set();
+    for (const k in (t.targets || {})) for (const tile of t.targets[k]) legal.add(tile);
+    if (!legal.size) {
+      state.workMode = false; state.workLegal = null;
+      if (list.isConnected) list.innerHTML = "<span class='muted'>the game offers no work site for this worker right now.</span>";
+      return;
+    }
+    state.workLegal = legal;
+    if (list.isConnected) list.innerHTML =
+      `<span class='muted'>${legal.size} legal sites are gold-outlined on the map — tap one to preview it.</span>`;
+    const nm = (typeof CIV_NAMES !== "undefined" && CIV_NAMES[c.type]) || c.type;
+    $("sitebox").innerHTML =
+      `<b>choosing work for ${nm} #${c.unit}</b><br>` +
+      `<span class='muted'>gold outline = legal work site (${legal.size}); white = the site you are previewing. ` +
+      `Tap a site to see its exact cost and duration before ordering.</span><br>` +
+      `<button class='actionbtn small' onclick='workExitMapMode(${c.unit})'>close map view</button>`;
+    revealSitebox();
+    drawMap();
+  } catch (e) {
+    state.workMode = false; state.workLegal = null; state.workUnit = null;
+    if (list.isConnected) list.innerHTML = `<span class='bad'>${esc(e.message || e.status)}</span>`;
+    if ($("sitebox").innerHTML.indexOf("choosing work") === 0) $("sitebox").innerHTML = "<span class='muted'>map view closed.</span>";
+  }
+}
+
+// P3 (R12): the preview for a tapped site (map mode). Nothing is sent
+// until the explicit yes; the worker card mirrors the preview.
+async function workPreviewSite(tile) {
+  const unit = state.workUnit;
+  const sb = $("sitebox");
+  sb.innerHTML = "<span class='muted'>asking the game what this work costs…</span>";
+  let pv;
+  try {
+    pv = await api(`/v1/games/local/civilians/${encodeURIComponent(String(unit))}/action/${tile}`);
+  } catch (e) {
+    if ($("sitebox") === sb) sb.innerHTML = `<span class='bad'>preview unavailable (${esc(e.message || e.status)})</span>`;
+    return;
+  }
+  if ($("sitebox") !== sb) return; // a rebuild raced us
+  const nm = (typeof CIV_NAMES !== "undefined" && (CIV_NAMES[(peopleCivilians || []).find((c) => c.unit === unit)?.type])) || "worker";
+  const cost = pv.cost != null ? pv.cost : 0;
+  const turns = pv.turns != null ? pv.turns : "?";
+  sb.innerHTML = "";
+  const head = document.createElement("b");
+  head.textContent = `work preview: ${nm} #${unit} → tile ${tile}`;
+  const note = document.createElement("div");
+  note.className = "muted";
+  note.textContent = `${pv.action} — cost ${cost} cash, ${turns} turn(s). ` +
+    (pv.is_move ? "(this is a move)" : (pv.command ? "Confirm?" : "(the game does not accept that site for this worker)"));
+  const yes = document.createElement("button");
+  yes.className = "actionbtn small";
+  yes.textContent = "yes, order it";
+  yes.disabled = !pv.command;
+  yes.onclick = () => {
+    sb.innerHTML = "<span class='muted'>ordering…</span>";
+    sendCommand(pv.command, { unit: parseInt(String(unit), 10), tile: tile })
+      .then(() => { workExitMapMode(unit); fullRefresh(); })
+      .catch((e) => {
+        if ($("sitebox") === sb) sb.innerHTML = `<span class='bad'>refused: ${esc((e.j && e.j.detail) || e.message || e.status)}</span>`;
+        $("status").textContent = "refused: " + ((e.j && e.j.detail) || e.message || e.status);
+      });
+  };
+  const no = document.createElement("button");
+  no.className = "actionbtn small";
+  no.textContent = "no";
+  no.onclick = () => {
+    state.workTile = null;
+    drawMap();
+    if ($("sitebox") === sb) $("sitebox").innerHTML =
+      `<b>choosing work for ${nm} #${unit}</b><br><span class='muted'>tap a gold-outlined site to preview it.</span><br>` +
+      `<button class='actionbtn small' onclick='workExitMapMode(${unit})'>close map view</button>`;
+  };
+  const close = document.createElement("button");
+  close.className = "actionbtn small";
+  close.textContent = "close map view";
+  close.onclick = () => workExitMapMode(unit);
+  sb.appendChild(head);
+  sb.appendChild(note);
+  sb.appendChild(yes);
+  sb.appendChild(no);
+  sb.appendChild(close);
+  // the worker's card mirrors the preview
+  const box = $("peoplebox");
+  const row = box ? Array.from(box.querySelectorAll(".work-row"))
+    .find(r => r.textContent.indexOf("#" + unit) >= 0) : null;
+  if (row) {
+    for (const o of row.querySelectorAll(".work-targets")) o.remove();
+    const m = document.createElement("div");
+    m.className = "work-targets";
+    m.innerHTML = `<span class='muted'>previewing tile ${tile} — ${cost} cash, ${turns} turn(s); confirm in the map panel</span>`;
+    row.appendChild(m);
+  }
+}
+
+// P3 (R12): exit the map work view (cancel/after an order): the
+// highlights go away and the site box returns to the selected tile.
+function workExitMapMode(unit) {
+  if (state.workUnit !== unit) return;
+  state.workMode = false;
+  state.workLegal = null;
+  state.workTile = null;
+  state.workUnit = null;
+  drawMap();
+  const box = $("peoplebox");
+  const row = box ? Array.from(box.querySelectorAll(".work-row"))
+    .find(r => r.textContent.indexOf("#" + unit) >= 0) : null;
+  if (row) for (const o of row.querySelectorAll(".work-targets")) o.remove();
+  if (state.selection != null) selectTile(state.selection);
+  else $("sitebox").innerHTML = "<span class='muted'>map view closed.</span>";
 }
   if (peopleEngineers.length) {
     box.insertAdjacentHTML("beforeend", `<div class='econ-sec'>engineers (build with these)</div>`);
@@ -4492,6 +4958,12 @@ async function fullRefresh() {
     const obs = await api("/v1/games/local/observation");
     lastErrorKind = "ok";
     lastObsRevision = obs.revision;
+    // F12: adopt the observed session identity on every successful read,
+    // not only on the 3 s poll — otherwise the window between a command
+    // answer and the next poll would issue commands without the identity
+    // guard. P3: the last-good-read timestamp feeds the stale status line.
+    lastSessionId = (obs.session_id != null) ? obs.session_id : null;
+    state.lastGood = { rev: obs.revision, at: Date.now() };
     const turn = obs.turn.economic_turn;
     if (justStarted) {
       if (turn > 2) justStarted = false;
@@ -4604,10 +5076,17 @@ function handleCapitalState(obs) {
 }
 
 async function loadMapIfNeeded(revision, obs) {
-  if (state.lastMapRevision !== revision) {
+  // P3 (R04 client half): the map cache is keyed on the PAIR
+  // (session_id, revision) — the envelope carries both on every poll.
+  // A same-revision replacement (every new game starts at revision 0)
+  // changes the session id, so the key changes and the new world's map
+  // is fetched; a plain turn in the same session reuses the cache as
+  // before.
+  const key = (obs && obs.session_id != null ? obs.session_id : "s") + ":" + revision;
+  if (state.lastMapKey !== key) {
     try {
       state.map = await api("/v1/games/local/map");
-      state.lastMapRevision = revision;
+      state.lastMapKey = key;
 
     // A persisted original-art preference restores itself once the map
     // (and with it the palette's nation data) exists.
@@ -4620,7 +5099,10 @@ async function loadMapIfNeeded(revision, obs) {
       if (RM.loading) RM.pendingRefresh = true;
       else loadRetailMapArt(false);
     }
-    if (OC.open && RM.tiles) { OC.oc = null; loadOceanView(); }
+    if (OC.open) {
+      OC.oc = null; // the ocean fleet picture belongs to the observed world
+      loadOceanView();
+    }
     } catch (e) {
       return; // transient fetch error: the loading notice stays up
     }

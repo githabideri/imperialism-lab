@@ -136,12 +136,26 @@ fn accepted_envelope(revision: u64, request_id: &str, body: Value, replayed: boo
 /// revision) pair gets `409 stale_session` on its next command after a
 /// restart, and re-observes instead of mutating the new game. The first
 /// game replacement increments it further.
+///
+/// The value is kept below 2^53 (JS Number.MAX_SAFE_INTEGER). The id is
+/// only ever *compared* and *echoed* by the browser (never arithmetised),
+/// so exact integer round-trip through JSON is all it needs; but a value
+/// past 2^53 is rounded by the page\u{2019}s number field, so every command
+/// carrying the rounded id 409\u2019d and the R04 (session, revision) key
+/// could never be held client-side. The millisecond clock plus the pid
+/// keeps it process-unique (a later process has a later clock, and same-
+/// millisecond boots differ by pid) while staying well inside the safe
+/// range; in-process replacement only ever adds a small counter.
 fn boot_session_id() -> u64 {
-    let now = std::time::SystemTime::now()
+    let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    now ^ ((std::process::id() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    let pid = std::process::id() as u64;
+    let raw = now_ms ^ pid.wrapping_mul(0x9E37_79B9);
+    // Mask to 2^53-1: exact in a JS number, and the mask is a no-op for
+    // realistic clock_ms (< 2^41) and pid products (< 2^49).
+    raw & 0x0001_FFFF_FFFF_FFFF
 }
 
 /// A single command application under the session lock.
@@ -775,6 +789,12 @@ pub fn army_destinations(&self, from: u32) -> Value {
 /// core's own reachability rules accept for that force (the same checks
 /// `navy_order` pre-validates), so the browser never offers a target the
 /// core would refuse and never lists one beyond the force's reach.
+/// P3 (R03): the response additionally carries `legal` — per order, the
+/// exact targets the player path offers for THAT order (the same cursor
+/// codes the navy_order command validates: 0x0c patrol, 0x0d/0x0f sail,
+/// 0x0e blockade, 0x10 marines; repair/evade are toolbar orders with no
+/// target). The browser's draft chooser lists only these, so a draft can
+/// never be committed into a 422.
 pub fn navy_targets(&self, force: u32) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     let human = c.human;
@@ -782,13 +802,18 @@ pub fn navy_targets(&self, force: u32) -> Value {
     if c.state.task_force(force_id).map(|f| f.nation) != Some(human.nation()) {
         return json!({
             "force": force, "error": "not_your_force",
-            "zones": [], "provinces": []
+            "zones": [], "provinces": [],
+            "legal": {"patrol": false, "sail": [], "blockade": [],
+                     "marines": [], "repair": true, "evade": true}
         });
     }
     let ocean = c.state.ocean();
     let mut zones: Vec<Value> = Vec::new();
+    let mut sail_zones: Vec<Value> = Vec::new();
+    let mut blockade_zones: Vec<Value> = Vec::new();
     for (i, z) in ocean.zones.iter().enumerate() {
-        if !c.state.navy_zone_is_valid_target(force_id, OceanZoneId::new(i as u16)) {
+        let zone = OceanZoneId::new(i as u16);
+        if !c.state.navy_zone_is_valid_target(force_id, zone) {
             continue;
         }
         let name = match z {
@@ -796,22 +821,54 @@ pub fn navy_targets(&self, force: u32) -> Value {
             imperialism_core::ZoneKind::PortZone(pz) => pz.zone.display_name.clone(),
         };
         zones.push(json!({"zone": i, "name": name}));
+        // the player-path cursor code for this zone decides which of
+        // sail/blockade it offers (0x0d own-port sail, 0x0e hostile-port
+        // blockade with an established war, 0x0f plain sail)
+        match c.state.navy_zone_map_order(force_id, zone) {
+            0x0d | 0x0f => sail_zones.push(json!({"zone": i, "name": name})),
+            0x0e => blockade_zones.push(json!({"zone": i, "name": name})),
+            _ => {}
+        }
     }
+    // patrol: offered at the force's own zone while that zone is a port
+    let location = c.state.task_force(force_id).unwrap().location;
+    let patrol_offered = c.state.navy_zone_map_order(force_id, location) == 0x0c;
     let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
     let provinces = snap["map"]["provinces"].as_array().cloned().unwrap_or_default();
     let mut provs: Vec<Value> = Vec::new();
+    let mut marines_provs: Vec<Value> = Vec::new();
     for (q, p) in provinces.iter().enumerate() {
         let Some(prov) = ProvinceId::try_new(q as u16) else { continue };
         if !c.state.navy_province_is_valid_target(force_id, prov) { continue; }
         let owner = p.get("owner").and_then(Value::as_u64);
-        provs.push(json!({
+        let row = json!({
             "province": q,
             "city": p["name"].as_str().unwrap_or(""),
             "owner": owner,
             "owner_name": owner.map(|o| Self::display_nation_name(&snap, o)).unwrap_or_default(),
-        }));
+        });
+        provs.push(row.clone());
+        // marines: the landing-reach set with the established-war cursor
+        // code (patch 0009), the same check navy_order validates
+        if c.state.province_navy_order_reachable(force_id, prov)
+            && c.state.navy_province_map_order(force_id, prov) == 0x10
+        {
+            marines_provs.push(row);
+        }
     }
-    json!({"force": force, "zones": zones, "provinces": provs})
+    json!({
+        "force": force,
+        "zones": zones,
+        "provinces": provs,
+        "legal": {
+            "patrol": patrol_offered,
+            "sail": sail_zones,
+            "blockade": blockade_zones,
+            "marines": marines_provs,
+            "repair": true,
+            "evade": true,
+        }
+    })
 }
 
 /// GET /v1/games/local/battle — the pending battle, presented. When a land
@@ -1189,7 +1246,10 @@ pub fn engineers(&self) -> Value {
     /// classification is the player's own visible information (the map
     /// shows unexplored tiles as unexplored; the resource KIND behind a
     /// prospect tile is never part of this answer, F07). Read-only.
-    pub fn civilian_targets(&self, unit: i32) -> Result<(u64, Value), (StatusCode, Value)> {
+    /// P3 (R12/U4): `full=true` returns the COMPLETE actionable list per
+    /// classification (no 96-cap); the browser's work chooser needs the
+    /// whole set to offer every possible site, not an 8-item slice.
+    pub fn civilian_targets(&self, unit: i32, full: bool) -> Result<(u64, Value), (StatusCode, Value)> {
         let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
         let uid = CivilianUnitId::from_serialized(unit);
         let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
@@ -1216,14 +1276,14 @@ pub fn engineers(&self) -> Value {
             let name = Self::tile_action_name(action);
             *counts.entry(name).or_insert(0) += 1;
             match action {
-                CivilianTileAction::Prospect => push_capped(&mut lists, "prospect", i),
-                CivilianTileAction::DevelopResource => push_capped(&mut lists, "develop_resource", i),
+                CivilianTileAction::Prospect => push_targets(&mut lists, "prospect", i, full),
+                CivilianTileAction::DevelopResource => push_targets(&mut lists, "develop_resource", i, full),
                 CivilianTileAction::EngineerDirection14
                 | CivilianTileAction::EngineerDirection03
                 | CivilianTileAction::EngineerDirection25 => {
-                    push_capped(&mut lists, "build_rail", i)
+                    push_targets(&mut lists, "build_rail", i, full)
                 }
-                CivilianTileAction::PurchaseLand => push_capped(&mut lists, "purchase_land", i),
+                CivilianTileAction::PurchaseLand => push_targets(&mut lists, "purchase_land", i, full),
                 _ => {}
             }
         }
@@ -1233,7 +1293,7 @@ pub fn engineers(&self) -> Value {
             .collect::<serde_json::Map<String, Value>>();
         Ok((
             c.revision,
-            json!({"unit": unit, "counts": counts, "targets": lists, "revision": c.revision}),
+            json!({"unit": unit, "counts": counts, "targets": lists, "full": full, "revision": c.revision}),
         ))
     }
 
@@ -3044,15 +3104,17 @@ fn record_no_advance(c: &mut Core, req: &CommandRequest, action: &ActionKind, bo
     }
 }
 
-/// One entry into a bounded target list (the preview never enumerates
-/// more than 96 tiles of a kind; the counts carry the whole).
-fn push_capped(lists: &mut serde_json::Map<String, Value>, key: &str, i: usize) {
+/// Append one tile to a per-kind target list. The default preview caps
+/// each list at 96 entries (the counts carry the whole); the browser's
+/// full work chooser passes `full` to lift the cap (P3 R12/U4), so every
+/// actionable tile is offered rather than an 8-item slice.
+fn push_targets(lists: &mut serde_json::Map<String, Value>, key: &str, i: usize, full: bool) {
     let arr = lists
         .entry(key.to_owned())
         .or_insert_with(|| json!(Vec::<u32>::new()))
         .as_array_mut()
         .expect("inserted an array");
-    if arr.len() < 96 {
+    if full || arr.len() < 96 {
         arr.push(json!(i as u32));
     }
 }
