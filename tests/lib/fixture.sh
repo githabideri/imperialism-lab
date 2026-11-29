@@ -1,5 +1,6 @@
 #!/bin/bash
-# fixture.sh — shared fixture launcher for the test runners (F17, 2026-11-28).
+# fixture.sh — shared fixture launcher for the test runners (F17, 2026-11-28;
+# ownership rework 2026-11-29, R01).
 #
 # A "fixture" is a gateway a test runner brings up to run against, on a
 # port the runner reserved. A listening port proves nothing about
@@ -18,16 +19,32 @@
 #
 #   fixture_acquire PORT...
 #       Claims the runner's reserved ports. REFUSES (exit 1) if any is
-#       already listening, or if another live runner holds its lock.
-#       Never kills a stranger. Locks live under /var/tmp/imp-lab-fixture
-#       (one directory per port, one lock file; a dead holder is stolen).
+#       already listening, or if another LIVE runner holds its lock.
+#       Never kills a stranger: a refusal touches nothing outside this
+#       invocation's own (already-acquired) locks.
+#
+#       Ownership model (R01): each acquisition is made by the atomicity
+#       of `mkdir` on a per-port lock directory (no "test -d then
+#       mkdir -p" — that race let two concurrent claimants both proceed).
+#       After a successful mkdir the lock file is written carrying a
+#       random owner_token (unique per invocation) plus the holder/
+#       fixture pids. Only ports whose directory THIS invocation actually
+#       created are recorded in OWNED_PORTS; a refused port is never
+#       added. fixture_cleanup may signal or remove a lock ONLY if it is
+#       in OWNED_PORTS AND its owner_token equals this invocation's
+#       token. A stale lock (holder_pid dead) is stolen and re-stamped
+#       with a fresh token.
+#
+#       Locks live under /var/tmp/imp-lab-fixture (one directory per
+#       port, one lock file).
 #
 #   fixture_spawn CMD...
 #       Starts the fixture (or the driver that spawns it) with setsid:
 #       a new session and process group, where the group leader's pid
-#       equals the group id. The pid+pgid is appended to each port lock
-#       so cleanup can find the whole tree (including a gateway a
-#       crashed driver leaked). The runner then does:
+#       equals the group id. The pid+pgid is recorded in each of this
+#       invocation's port locks so cleanup can find the whole tree
+#       (including a gateway a crashed driver leaked). The runner then
+#       does:
 #           fixture_spawn CMD... > out 2>&1
 #           wait "$FIXTURE_PID"
 #
@@ -53,10 +70,12 @@
 #       scenario_map (mode), phase, calendar.
 #
 #   fixture_cleanup
-#       Signals ONLY the process groups this runner spawned (TERM,
-#       short wait, KILL), then removes the port locks. Never touches a
-#       pid it did not spawn. Idempotent; belongs in the runner's
-#       EXIT trap.
+#       Signals ONLY the process groups this invocation spawned or
+#       recorded in its own port locks (TERM, group-liveness wait,
+#       KILL), then removes only the port locks this invocation owns and
+#       that still carry this invocation's owner_token. Never touches a
+#       pid or lock it did not acquire. Idempotent; belongs in the
+#       runner's EXIT trap.
 #
 # Runners source this AFTER their `cd` to the repo root and call the
 # functions in this order:
@@ -68,7 +87,11 @@
 LOCKDIR=/var/tmp/imp-lab-fixture
 FIXTURE_PID=""
 FIXTURE_GROUPS=""
-FIXTURE_PORTS=""
+OWNED_PORTS=""
+# owner_token: unique per invocation. Generated once per shell (below);
+# a fresh shell (each runner is its own bash process) gets a fresh
+# token, so two runners can never share one.
+OWNER_TOKEN=""
 
 # -- environment ----------------------------------------------------------
 
@@ -100,7 +123,27 @@ fixture_scrub_env() {
   return 0
 }
 
-# -- acquisition ----------------------------------------------------------
+# -- internal helpers -----------------------------------------------------
+
+_fixture_new_token() {
+  # One random token per invocation: 16 hex from /dev/urandom plus the
+  # shell pid, so two shells can never collide even if the random halves
+  # did (they cannot, but the pid makes "ours" trivially local).
+  OWNER_TOKEN="$$-$(od -An -N8 -tx8 /dev/urandom 2>/dev/null | tr -d ' \n')"
+}
+
+_lock_get() { # $1=lockfile  $2=key  -> value (empty if absent)
+  grep "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-
+}
+
+# Liveness of a single pid. Routed through a function so a test harness
+# can force the answer (see tests/test_fixture_ownership.sh) without
+# reaching for `kill` in the assertion path.
+fixture_pid_alive() { kill -0 "$1" 2>/dev/null; }
+
+# Liveness of a whole process group. Probing the GROUP (not just the
+# leader) means a dead leader with live descendants is still reaped.
+fixture_group_alive() { kill -0 -- "-$1" 2>/dev/null; }
 
 _port_holder() {
   # pid of a listener on :$1 (empty when none or not visible to us)
@@ -112,49 +155,134 @@ _port_listening() {
   ss -tln 2>/dev/null | grep -q ":$1 "
 }
 
+# Write this invocation's lock file into directory $1 (which we own),
+# recording the current holder/fixture state and the owner_token.
+_write_lock() { # $1=lockdir
+  local port holder fpid fpgid
+  port=$(basename "$1" | sed 's/^port-//')
+  # If this dir was freshly created by us there is no prior lock; if we
+  # are (re)writing our own, preserve the recorded fixture pids.
+  holder=$(_lock_get "$1/lock" holder_pid); [ -n "$holder" ] || holder=$$
+  fpid=$(_lock_get "$1/lock" fixture_pid);  [ -n "$fpid" ]  || fpid="-"
+  fpgid=$(_lock_get "$1/lock" fixture_pgid); [ -n "$fpgid" ] || fpgid="-"
+  {
+    echo "port=$port"
+    echo "runner=$0"
+    echo "holder_pid=$holder"
+    echo "fixture_pid=$fpid"
+    echo "fixture_pgid=$fpgid"
+    echo "acquired=$(date -u +%FT%TZ)"
+    echo "owner_token=$OWNER_TOKEN"
+  } > "$1/lock"
+}
+
+# -- acquisition ----------------------------------------------------------
+
+# Claim one port. Returns 0 and records it in OWNED_PORTS on success;
+# returns 1 on any refusal (the caller turns that into FATAL + exit).
+# A refusal never adds the port to OWNED_PORTS and never signals or
+# removes a lock it does not own.
+_acquire_one() {
+  local port=$1 d
+  d="$LOCKDIR/port-$port"
+
+  # Service-owned ports are never fixture ports, even while the
+  # service is down: a lane gateway would be a ghost on the
+  # services address, and the next systemctl start would fail or
+  # steal it back. (2026-11-29: a stray pkill -f on the release
+  # binary killed BOTH lab services at once; the lanes must not
+  # sit on 8587/8601 whatever else happens.)
+  case "$port" in
+    8587|8601)
+      echo "FATAL: port $port belongs to a lab service (production/test); lanes may not acquire it" >&2
+      return 1
+      ;;
+  esac
+
+  # A listening port is not a fixture we may take.
+  if _port_listening "$port"; then
+    local holder
+    holder=$(_port_holder "$port")
+    echo "FATAL: fixture port $port is occupied${holder:+ (pid $holder)}; refusing to run (free it first; a listener does not prove it is ours)" >&2
+    return 1
+  fi
+
+  # Atomic claim: mkdir succeeds only for exactly one concurrent
+  # claimant. Never a "-d test + mkdir -p" pair.
+  if mkdir "$d" 2>/dev/null; then
+    _write_lock "$d"
+    OWNED_PORTS="$OWNED_PORTS $port"
+    return 0
+  fi
+
+  # The directory already exists. Read the current lock.
+  local tok holder runner
+  tok=$(_lock_get "$d/lock" owner_token)
+  holder=$(_lock_get "$d/lock" holder_pid)
+  runner=$(_lock_get "$d/lock" runner)
+
+  # Re-acquiring our own lock (idempotent second call): keep it.
+  if [ -n "$tok" ] && [ "$tok" = "$OWNER_TOKEN" ]; then
+    OWNED_PORTS="$OWNED_PORTS $port"
+    return 0
+  fi
+
+  # A live foreign holder: refuse. The lock is left byte-for-byte
+  # intact; nothing is signalled (we do not even read its pgid for a
+  # kill here).
+  if [ -n "$holder" ] && fixture_pid_alive "$holder"; then
+    echo "FATAL: fixture port $port is held by runner pid $holder (${runner:-unknown}); refusing to run" >&2
+    return 1
+  fi
+
+  # No lock file at all: another claimant just mkdir'd and has not
+  # written its lock yet. Do NOT steal a directory that may be a
+  # live in-progress claim; refuse (the next run will see the written
+  # lock).
+  if [ ! -f "$d/lock" ]; then
+    echo "FATAL: fixture port $port has a lock directory without a lock file (a claimant is mid-acquisition); refusing to run" >&2
+    return 1
+  fi
+
+  # A lock whose holder is dead: stale. Steal it, but only if we can
+  # still prove the holder is dead at the moment we remove the directory
+  # (a concurrent re-claim would have rewritten owner_token/handler, and
+  # we must not clobber it).
+  local dead_holder
+  dead_holder=""
+  [ -z "$holder" ] && dead_holder="absent"
+  { [ -n "$holder" ] && ! fixture_pid_alive "$holder"; } && dead_holder="dead"
+  [ -n "$dead_holder" ] || {
+    echo "FATAL: fixture port $port lock state changed during acquisition; refusing to run" >&2
+    return 1
+  }
+  # Re-verify the token we are about to overwrite is still the one we
+  # read (no re-claim in between), then take the directory.
+  local tok_now
+  tok_now=$(_lock_get "$d/lock" owner_token)
+  [ "$tok_now" = "$tok" ] || {
+    echo "FATAL: fixture port $port lock re-stamped by another claimant; refusing to run" >&2
+    return 1
+  }
+  rm -rf "$d"
+  if ! mkdir "$d" 2>/dev/null; then
+    # Lost the steal race to a third claimant: it now owns the directory.
+    echo "FATAL: fixture port $port was re-acquired while stealing a stale lock; refusing to run" >&2
+    return 1
+  fi
+  _write_lock "$d"
+  OWNED_PORTS="$OWNED_PORTS $port"
+  return 0
+}
+
 fixture_acquire() {
-  local port d holder runner
+  local port
+  _fixture_new_token
   for port in "$@"; do
-    FIXTURE_PORTS="$FIXTURE_PORTS $port"
-    d="$LOCKDIR/port-$port"
-    # Service-owned ports are never fixture ports, even while the
-    # service is down: a lane gateway would be a ghost on the
-    # services address, and the next systemctl start would fail or
-    # steal it back. (2026-11-29: a stray pkill -f on the release
-    # binary killed BOTH lab services at once; the lanes must not
-    # sit on 8587/8601 whatever else happens.)
-    case "$port" in
-      8587|8601)
-        echo "FATAL: port $port belongs to a lab service (production/test); lanes may not acquire it" >&2
-        fixture_cleanup
-        exit 1
-        ;;
-    esac
-    if _port_listening "$port"; then
-      holder=$(_port_holder "$port")
-      echo "FATAL: fixture port $port is occupied${holder:+ (pid $holder)}; refusing to run (free it first; a listener does not prove it is ours)" >&2
+    if ! _acquire_one "$port"; then
       fixture_cleanup
       exit 1
     fi
-    if [ -d "$d" ]; then
-      holder=$(grep '^holder_pid=' "$d/lock" 2>/dev/null | head -1 | cut -d= -f2)
-      runner=$(grep '^runner=' "$d/lock" 2>/dev/null | head -1 | cut -d= -f2-)
-      if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
-        echo "FATAL: fixture port $port is held by runner pid $holder (${runner:-unknown}); refusing to run" >&2
-        fixture_cleanup
-        exit 1
-      fi
-      rm -rf "$d" # dead holder: steal the port
-    fi
-    mkdir -p "$d"
-    {
-      echo "port=$port"
-      echo "runner=$0"
-      echo "holder_pid=$$"
-      echo "fixture_pid=-"
-      echo "fixture_pgid=-"
-      echo "acquired=$(date -u +%FT%TZ)"
-    } > "$d/lock"
   done
   return 0
 }
@@ -175,13 +303,20 @@ fixture_spawn() {
   FIXTURE_PID=$!
   FIXTURE_GROUPS="$FIXTURE_GROUPS $FIXTURE_PID"
   local port d
-  for port in $FIXTURE_PORTS; do
+  for port in $OWNED_PORTS; do
     d="$LOCKDIR/port-$port"
     [ -d "$d" ] || continue
+    # Only re-stamp a lock we actually own (token must match); a
+    # re-stamped-by-someone-else lock is not ours to rewrite.
+    [ "$(_lock_get "$d/lock" owner_token)" = "$OWNER_TOKEN" ] || continue
     {
-      grep -v '^fixture_pid=\|^fixture_pgid=' "$d/lock" 2>/dev/null || true
+      _lock_get "$d/lock" port
+      _lock_get "$d/lock" runner
+      _lock_get "$d/lock" holder_pid
       echo "fixture_pid=$FIXTURE_PID"
       echo "fixture_pgid=$FIXTURE_PID"
+      _lock_get "$d/lock" acquired
+      echo "owner_token=$OWNER_TOKEN"
     } > "$d/lock.tmp"
     mv "$d/lock.tmp" "$d/lock"
   done
@@ -204,7 +339,7 @@ sys.exit(0 if d.get("ok") else 1)'; then
       return 0
     fi
     # The fixture process is gone; waiting cannot help.
-    if [ -n "${FIXTURE_PID:-}" ] && ! kill -0 "$FIXTURE_PID" 2>/dev/null; then
+    if [ -n "${FIXTURE_PID:-}" ] && ! fixture_pid_alive "$FIXTURE_PID"; then
       return 1
     fi
     i=$((i + 1))
@@ -247,43 +382,48 @@ PYEOF
 
 # -- cleanup --------------------------------------------------------------
 
-# Kill one recorded process group (TERM, wait, KILL) if it is alive.
+# Kill one recorded process group (TERM, group-liveness wait, KILL) if any
+# member is still alive. Probes the GROUP, not just the leader, so a dead
+# leader with live descendants is still reaped.
 _kill_group() {
   local g=$1 i
   [ -n "$g" ] && [ "$g" != "-" ] || return 0
-  if kill -0 "$g" 2>/dev/null; then
+  if fixture_group_alive "$g"; then
     kill -TERM -- "-$g" 2>/dev/null || true
     i=0
     while [ "$i" -lt 10 ]; do
-      kill -0 "$g" 2>/dev/null || break
+      fixture_group_alive "$g" || break
       i=$((i + 1))
       sleep 0.5
     done
-    if kill -0 "$g" 2>/dev/null; then
+    if fixture_group_alive "$g"; then
       kill -KILL -- "-$g" 2>/dev/null || true
     fi
   fi
   return 0
 }
 
+# Signal/remove ONLY what this invocation owns: the groups it spawned
+# (FIXTURE_GROUPS, always ours by construction) and, for each port in
+# OWNED_PORTS whose lock still carries THIS invocation's owner_token, the
+# group recorded in that lock and the lock directory itself. Anything else
+# (a foreign live lock, a re-stamped lock) is left untouched.
 fixture_cleanup() {
-  local g port i d fpid
+  local g port d tok fpid
   for g in $FIXTURE_GROUPS; do
     _kill_group "$g"
   done
-  # Groups recorded in our own port locks but not in $FIXTURE_GROUPS:
-  # that is a spawn done in a subshell (e.g. a runner that captures a
-  # run with $( ... )) whose fixture tree this shell must still reap.
-  for port in $FIXTURE_PORTS; do
+  for port in $OWNED_PORTS; do
     d="$LOCKDIR/port-$port"
     [ -d "$d" ] || continue
-    fpid=$(grep '^fixture_pgid=' "$d/lock" 2>/dev/null | head -1 | cut -d= -f2)
+    tok=$(_lock_get "$d/lock" owner_token)
+    [ "$tok" = "$OWNER_TOKEN" ] || continue
+    fpid=$(_lock_get "$d/lock" fixture_pgid)
     _kill_group "$fpid"
     rm -rf "$d"
   done
   FIXTURE_PID=""
   FIXTURE_GROUPS=""
-  FIXTURE_PORTS=""
+  OWNED_PORTS=""
   return 0
 }
-
