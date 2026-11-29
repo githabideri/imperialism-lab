@@ -1688,6 +1688,8 @@ const state = {
   token: localStorage.getItem("imp-token") || "",
   map: null,
   lastMapRevision: undefined,
+  mapFirstFit: false,
+  lastFittedSessionId: undefined,
   phase: null,
   human: null,
   task: null,
@@ -2718,10 +2720,13 @@ async function showDealBook() {
 async function loadTradePanel() {
   const box = $("tradepanel");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/board-of-trade");
-    if (!j || !j.rows) { box.innerHTML = "<span class='muted'>no market yet</span>"; return; }
+    if (gen !== refreshGen) return;
     const ordersOpen = state.phase === "PlayerOrders" && !state.pending;
+    if (panelUnchanged("trade", [j, ordersOpen])) return;
+    if (!j || !j.rows) { box.innerHTML = "<span class='muted'>no market yet</span>"; return; }
     let h = `<div class='econ-note'>merchant marine ${j.merchant_marine} · cargo left this turn ${j.available_cargo}<br>` +
       `<span class='muted'>${esc(j.note)}</span></div>`;
     const actionRows = [];
@@ -3065,13 +3070,16 @@ async function loadEndReport(force) {
   const wrap = $("endreportwrap");
   const box = $("endreportbox");
   if (!box || !wrap) return;
+  const gen = refreshGen;
   wrap.style.display = "none";
   const t = state.task && state.task.task;
   const terminal = ["victory", "player_eliminated", "great_power_loss", "session_ended", "game_score", "high_scores"].includes(t);
   if (!terminal && !force) { box.innerHTML = ""; return; }
   let j;
   try { j = await api("/v1/games/local/end-report"); }
-  catch (e) { if (e.status !== 401) { box.innerHTML = `<span class='muted'>end report unavailable (${esc(e.message || e.status)})</span>`; wrap.style.display = "block"; } return; }
+  catch (e) { if (gen !== refreshGen) return; if (e.status !== 401) { box.innerHTML = `<span class='muted'>end report unavailable (${esc(e.message || e.status)})</span>`; wrap.style.display = "block"; } return; }
+  if (gen !== refreshGen) return;
+  if (panelUnchanged("endreport", j)) return;
   wrap.style.display = "block";
   const tone = j.outcome === "victory" ? "good" : j.outcome === "defeat" ? "bad" : "";
   const syn = j.synthetic ? "<span class='badge'>SYNTHETIC FIXTURE — injected end state, not legitimate play</span>" : "";
@@ -3103,10 +3111,13 @@ async function loadEndReport(force) {
 async function loadDipPanel() {
   const box = $("dippanel");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/diplomacy");
-    if (!j || !j.nations) { box.innerHTML = "<span class='muted'>no nations yet</span>"; return; }
+    if (gen !== refreshGen) return;
     const ordersOpen = state.phase === "PlayerOrders" && !state.pending;
+    if (panelUnchanged("dip", [j, ordersOpen])) return;
+    if (!j || !j.nations) { box.innerHTML = "<span class='muted'>no nations yet</span>"; return; }
     let h = "";
     const actionRows = [];
     for (const n of j.nations) {
@@ -3211,7 +3222,9 @@ function dipGrantPrompt(n, row) {
     for (const recurring of [false, true]) {
       const b = document.createElement("button");
       b.textContent = amount + (recurring ? "/turn" : " once");
-      b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "grant", grant_amount: amount, recurring });
+      b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "grant", grant_amount: amount, recurring })
+        .then(() => fullRefresh())
+        .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
       sub.append(b);
     }
   }
@@ -3228,12 +3241,16 @@ function dipSubsidyPrompt(n, row) {
   for (const [score, label] of DIP_SUBSIDY_LADDER) {
     const b = document.createElement("button");
     b.textContent = label + " (" + score + ")";
-    b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: score });
+    b.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: score })
+      .then(() => fullRefresh())
+      .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
     sub.append(b);
   }
   const c = document.createElement("button");
   c.textContent = "neutral (100)";
-  c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: 100 });
+  c.onclick = () => sendCommand("diplomacy_order", { target: n.nation, kind: "subsidy", policy_score: 100 })
+    .then(() => fullRefresh())
+    .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message); });
   sub.append(c);
   row.after(sub);
 }
@@ -3244,19 +3261,29 @@ let lastSaveMsg = "";
 
 async function refreshSaveBox() {
   const box = $("savebox");
+  if (!box) return;
+  const gen = refreshGen;
   const canSave = state.phase === "PlayerOrders";
   let html = "";
+  let resumeCks = null;
   if (state.needsResume) {
     try {
       const j = await api("/v1/games/local/checkpoints");
-      const cks = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn);
-      if (cks.length) {
-        const c = cks[0];
-        html += `<div class='resumebanner'><b>The game looks freshly restarted</b> (now turn ${state.turn ?? 0}). Your latest save is <b>${esc(c.name)}</b> (turn ${c.turn}).<br>
-          <button id="resumeload" type="button" class="primary">load it and continue</button>
-          <button id="resumedismiss" type="button">dismiss</button></div>`;
-      }
+      if (gen !== refreshGen) return;
+      resumeCks = (j.checkpoints || []).slice().sort((a, b) => b.turn - a.turn);
     } catch (e) { /* list unavailable: fall through to the normal box */ }
+    if (gen !== refreshGen) return;
+  }
+  // F11: an unchanged save box must not re-render — the expanded
+  // checkpoint list and the last-message line are the player's own
+  // working state. (The list fetch itself happens only on demand below.)
+  const taskLabel = state.task ? state.task.task : null;
+  if (panelUnchanged("savebox", [canSave, state.needsResume, lastSaveMsg, taskLabel, state.turn])) return;
+  if (state.needsResume && resumeCks && resumeCks.length) {
+    const c = resumeCks[0];
+    html += `<div class='resumebanner'><b>The game looks freshly restarted</b> (now turn ${state.turn ?? 0}). Your latest save is <b>${esc(c.name)}</b> (turn ${c.turn}).<br>
+      <button id="resumeload" type="button" class="primary">load it and continue</button>
+      <button id="resumedismiss" type="button">dismiss</button></div>`;
   }
   if (!canSave) {
     html += `<span class='muted'>Saving is available at the end of your orders phase, with no decision pending.` +
@@ -3267,7 +3294,20 @@ async function refreshSaveBox() {
            <span id="savemsg" class='muted'>${esc(lastSaveMsg)}</span>`;
   html += `<button id="listckpts" type="button" style="margin-top:6px">saved checkpoints…</button><div id="ckplist"></div>
            <span class='muted' style='display:block;margin-top:6px'>Starting a new game or loading a checkpoint replaces the loaded game; a snapshot of it is taken automatically first (while it is savable), so nothing is lost.</span>`;
+  // F11: the expanded list is player state — a rebuild (new checkpoint,
+  // phase change, remote revision) restores it instead of silently
+  // collapsing it. The flag lives in state, not in the DOM: two rebuilds
+  // racing one async fetch (tick N re-expands, tick N+1 re-reads the DOM
+  // before the fetch lands and sees it collapsed) would otherwise lose
+  // the expansion forever.
+  if (state.ckExpanded === undefined) {
+    const old = $("ckplist");
+    state.ckExpanded = !!(old && old.children.length > 0);
+  }
   box.innerHTML = html;
+  const lb0 = $("listckpts");
+  if (lb0) lb0.onclick = async () => { state.ckExpanded = true; fillCkplist(); };
+  if (state.ckExpanded) fillCkplist();
   const rl = $("resumeload");
   if (rl) {
     // the handler re-fetches the latest checkpoint itself, so it cannot
@@ -3305,33 +3345,38 @@ async function refreshSaveBox() {
       await refreshSaveBox();
     }
   };
-  const lb = $("listckpts");
-  if (lb) {
-    lb.onclick = async () => {
-      try {
-        const j = await api("/v1/games/local/checkpoints");
-        const el = $("ckplist");
-        el.innerHTML = (j.checkpoints || []).map((c) =>
-          `<div class='ckrow'><span class='muted'>turn ${c.turn} · v${c.version}</span> ${esc(c.name)} ` +
-          `<button type="button" data-n="${esc(c.name)}">load</button></div>`).join("") ||
-          "<span class='muted'>no checkpoints saved yet</span>";
-        el.querySelectorAll("button[data-n]").forEach((b) => {
-          b.onclick = async () => {
-            if (!confirm("Load this checkpoint? The current game will be replaced; a snapshot of it is taken automatically first.")) return;
-            justStarted = true;
-            try {
-              const r = await api("/v1/games/local/checkpoints/load", { name: b.dataset.n });
-              lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
-              fullRefresh();
-            } catch (e2) {
-              $("savemsg").textContent = "load failed: " + (e2.j && e2.j.detail || e2.message);
-            }
-          };
-        });
-      } catch (e) {
-        $("ckplist").innerHTML = "checkpoint list error: " + esc(e.message);
-      }
-    };
+}
+
+// The checkpoint list behind "saved checkpoints…". Shared by the list
+// button and by refreshSaveBox's re-expansion (F11).
+async function fillCkplist() {
+  const el = $("ckplist");
+  if (!el) return;
+  try {
+    const j = await api("/v1/games/local/checkpoints");
+    // a rebuild during the fetch replaces the node; the new box's own
+    // re-expansion (state.ckExpanded) owns the new node — this stale
+    // write would land on a detached node and is discarded.
+    if (!el.isConnected) return;
+    el.innerHTML = (j.checkpoints || []).map((c) =>
+      `<div class='ckrow'><span class='muted'>turn ${c.turn} · v${c.version}</span> ${esc(c.name)} `
+      + `<button type="button" data-n="${esc(c.name)}">load</button></div>`).join("")
+      || "<span class='muted'>no checkpoints saved yet</span>";
+    el.querySelectorAll("button[data-n]").forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm("Load this checkpoint? The current game will be replaced; a snapshot of it is taken automatically first.")) return;
+        justStarted = true;
+        try {
+          const r = await api("/v1/games/local/checkpoints/load", { name: b.dataset.n });
+          lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
+          fullRefresh();
+        } catch (e2) {
+          $("savemsg").textContent = "load failed: " + (e2.j && e2.j.detail || e2.message);
+        }
+      };
+    });
+  } catch (e) {
+    el.innerHTML = "checkpoint list error: " + esc(e.message);
   }
 }
 
@@ -3341,13 +3386,23 @@ let setupOptions = null;
 
 async function refreshSetupBox() {
   const box = $("setupbox");
+  const gen = refreshGen;
   // 2026-11-28: the new-game form is reachable on every instance (the
   // replacement is protected by the gateway's auto-snapshot).
   $("setupwrap").style.display = "";
+  // F11: the form is a local draft. It is built ONCE per instance and
+  // never re-rendered by the poll: an edit the human is thinking about
+  // (nation, seed, scenario) survives any number of unchanged polls and
+  // survives a revision bump from another client. It is rebuilt only when
+  // setupOptions is reset (new game started / instance replaced), which
+  // also clears the box first (see the startgame handler).
+  if (setupOptions && box.querySelector("#setmode")) return;
   if (!setupOptions) {
     try {
       setupOptions = await api("/v1/setup/options");
+      if (gen !== refreshGen) return;
     } catch (e) {
+      if (gen !== refreshGen) return;
       box.innerHTML = `<span class='muted'>setup options unavailable: ${esc(e.message)}</span>`;
       return;
     }
@@ -3415,6 +3470,9 @@ async function refreshSetupBox() {
       const res = await api("/v1/games/local/new-game", body);
       msg.textContent = `started: ${res.human_nation} · ${res.phase}`;
       setupOptions = null;
+      // F11: the form is player state — a replacement game starts from a
+      // clean draft (defaults), rebuilt on the next refresh.
+      box.innerHTML = "";
       fullRefresh();
     } catch (e) {
       msg.textContent = "start failed: " + (e.j && e.j.detail || e.message);
@@ -3422,35 +3480,82 @@ async function refreshSetupBox() {
   };
 }
 
-// Watch mode (2026-11-28): the page is a live view of the lab. Every 10
-// seconds (only while the tab is visible) it re-reads the revision; if
-// the game moved, the page refreshes IN PLACE (no reload: the map
-// position and the original-art setting are untouched).
+// ---- the refresh coordinator (F11, 2026-11-29) -----------------------------
+// ONE timer for the whole page (the 2026-11-28 watch-mode poll and the old
+// 3s fullRefresh interval were two timers; the interval one rebuilt every
+// panel every 3 seconds no matter what, resetting forms, expanded lists
+// and the camera while a human was using them).
+//
+// tick: every 3 seconds (visible tab only) re-read the revision. UNCHANGED
+// revision -> the page does nothing at all: no fetch storm, no panel
+// rebuild, forms/drafts/camera exactly as the human left them. CHANGED
+// revision -> one fullRefresh, which re-reads every surface. Each loader
+// rebuilds its panel only when ITS payload actually changed (fingerprint
+// below), so a revision bump that does not touch the army still keeps the
+// army panel's mounted DOM (selections, open lists) in place.
+//
+// refreshGen: incremented at the start of each fullRefresh. Loaders capture
+// it before their await and drop their result when a newer refresh has
+// started (obsolete in-flight reads are discarded, never applied on top of
+// the fresh state).
+//
+// single-flight: a second trigger while one is running is queued, not
+// stacked (the queued pass runs when the current one finishes).
 let lastObsRevision = null;
+let refreshGen = 0;
+let refreshBusy = false;
+let refreshQueued = false;
+
 async function pollRevision() {
   if (document.visibilityState !== "visible" || !state.token) return;
   try {
     const o = await api("/v1/games/local/observation");
-    if (lastObsRevision === null) {
+    if (o.revision !== lastObsRevision) {
       lastObsRevision = o.revision;
-    } else if (o.revision !== lastObsRevision) {
       await fullRefresh();
     }
+    // unchanged: nothing runs. The header's status line already carries
+    // the current revision from the last refresh.
   } catch (e) { /* connection problems are owned by fullRefresh */ }
 }
-setInterval(pollRevision, 10000);
+setInterval(pollRevision, 3000);
+
+// Fingerprint gate for the per-panel loaders: returns true (and the caller
+// returns) when the payload is byte-identical to the one the panel is
+// already showing. `extra` folds in non-payload inputs the render depends
+// on (phase, needsResume, ...).
+const _panelFp = {};
+function panelUnchanged(key, payload, extra) {
+  const fp = JSON.stringify([payload, extra == null ? null : extra]);
+  if (_panelFp[key] === fp) return true;
+  _panelFp[key] = fp;
+  return false;
+}
 
 // ---- commands ------------------------------------------------------------------
 
-function sendCommand(action, args) {
+// F11: sendCommand is awaitable. It resolves with the gateway's structured
+// command result (revision, per-action body — outcome, note, route, ...) or
+// REJECTS with the gateway's own refusal detail. It does not refresh on
+// its own: the caller awaits, uses the result, and triggers the single
+// post-command refresh once. (Before: it returned nothing, refreshed
+// internally AND the callers refreshed again — a double refresh per
+// command, and no caller ever saw the outcome.)
+async function sendCommand(action, args) {
   const req = {
     action,
     args: args || {},
     request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
   };
-  api("/v1/games/local/commands", req)
-    .then((r) => { $("status").textContent = "ok · rev " + r.revision; fullRefresh(); })
-    .catch((e) => { $("status").textContent = "rejected: " + (e.j && e.j.detail || e.message || e.status); });
+  try {
+    const r = await api("/v1/games/local/commands", req);
+    $("status").textContent = "ok · rev " + r.revision;
+    return r;
+  } catch (e) {
+    const detail = (e.j && (e.j.detail || e.j.player)) || e.message || e.status;
+    $("status").textContent = "rejected: " + detail;
+    throw Object.assign(new Error(detail), { status: e.status, j: e.j });
+  }
 }
 
 async function moveCivilian(unit, tile) {
@@ -3541,10 +3646,16 @@ function checkStoredResume() {
 }
 
 async function loadCityOrders() {
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/city-orders");
+    if (gen !== refreshGen) return; // a newer refresh owns the panel now
     cityOrderCache = j.orders || [];
+    // F11: the orders panel is a working surface (its +/- are the player's
+    // own draft for this turn); an unchanged payload must not re-render it.
+    if (panelUnchanged("cityorders", cityOrderCache)) return;
   } catch (e) {
+    if (gen !== refreshGen) return;
     if (e.status !== 401) cityOrderCache = null;
     return;
   }
@@ -3588,8 +3699,11 @@ async function loadCityOrders() {
 async function loadEconomy() {
   const box = $("economybox");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/city-economy");
+    if (gen !== refreshGen) return;
+    if (panelUnchanged("economy", j)) return;
     if (!j || !j.population) { box.innerHTML = "<span class='muted'>no city yet</span>"; return; }
     const p = j.population, f = j.food;
     let h = "";
@@ -3686,6 +3800,7 @@ let peopleCivilians = [], peopleEngineers = [];
 async function loadPeople() {
   const box = $("peoplebox");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const cv = await api("/v1/games/local/civilians");
     peopleCivilians = cv.civilians || [];
@@ -3694,7 +3809,11 @@ async function loadPeople() {
     const en = await api("/v1/games/local/engineers");
     peopleEngineers = en.engineers || [];
   } catch (e) { if (e.status !== 401) peopleEngineers = []; }
+  if (gen !== refreshGen) return;
   state.civilians = peopleCivilians;
+  // F11: the picked worker is the player's draft (state.moveUnit); an
+  // unchanged roster must not re-render the row and drop the pick.
+  if (panelUnchanged("people", [peopleCivilians, peopleEngineers])) return;
   box.innerHTML = "";
   if (!peopleCivilians.length && !peopleEngineers.length) {
     box.innerHTML = "<span class='muted'>no workers in service yet — recruit specialists in the orders panel above.</span>";
@@ -3787,6 +3906,9 @@ const EVENT_LABELS = {
 
 function renderEvents(ev) {
   const ol = $("events");
+  // F11: the feed is a read-only log; an unchanged list must not re-render
+  // (re-rendering it scrolled and flickered the panel every poll).
+  if (panelUnchanged("events", ev)) return;
   ol.innerHTML = (ev.events || []).slice(-20).map((e) => {
     const label = EVENT_LABELS[e.action] || e.action;
     let text = label;
@@ -3821,6 +3943,9 @@ function setGuidanceBoxes(msg) {
 }
 
 async function fullRefresh() {
+  if (refreshBusy) { refreshQueued = true; return; }
+  refreshBusy = true;
+  refreshGen++;
   try {
     setMapNotice("Loading the map…", !state.map);
     const obs = await api("/v1/games/local/observation");
@@ -3843,7 +3968,7 @@ async function fullRefresh() {
     renderHeader(obs);
     renderTask();
     handleCapitalState(obs);
-    await loadMapIfNeeded(obs.revision);
+    await loadMapIfNeeded(obs.revision, obs);
     const ev = await api("/v1/games/local/events").catch(() => ({ events: [] }));
     renderEvents(ev);
     const civ = await api("/v1/games/local/civilians").catch(() => ({ civilians: [] }));
@@ -3872,6 +3997,12 @@ async function fullRefresh() {
         setGuidanceBoxes(`The connection to the game is interrupted (${esc(e.message || e.status)}). The page retries by itself. If the lab machine restarted, the in-memory game is gone — load your latest save below or start a new game.`);
       }
       lastErrorKind = "conn";
+    }
+  } finally {
+    refreshBusy = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      fullRefresh();
     }
   }
 }
@@ -3930,7 +4061,7 @@ function handleCapitalState(obs) {
   }
 }
 
-async function loadMapIfNeeded(revision) {
+async function loadMapIfNeeded(revision, obs) {
   if (state.lastMapRevision !== revision) {
     try {
       state.map = await api("/v1/games/local/map");
@@ -3957,22 +4088,32 @@ async function loadMapIfNeeded(revision) {
     if (state.phase === "CapitalSelection") {
       setSiteline("<span class='muted'>tap a tile: its terrain and the site report appear right here, no scrolling</span>");
     }
-    if (state.mapFirstFit === false) return;
-    state.mapFirstFit = true;
-    // First map arrival: open on the player's own territory at a readable
-    // zoom. The retail map is a local window you pan, never a world view,
-    // and a phone screen cannot pick 4px tiles. "whole map" keeps the
-    // overview on demand.
-    view.t = 21;
-    let hx = 54, hy = 30;
-    if (state.capital != null) {
-      const u = tileUnits(state.capital, 108);
-      hx = u.x + 0.5; hy = u.y + 0.5;
-    } else {
-      const n = state.map.nations && state.map.nations.find((n) => n.id === state.human);
-      if (n && n.label) { hx = n.label.x; hy = n.label.y; }
+    // F11: fit the camera exactly twice in a page's life: the first map
+    // arrival, and a game REPLACEMENT (new session identity — new game or
+    // checkpoint load). A plain revision change (a turn played, by anyone)
+    // must not drag the camera back to the home zoom: the old guard
+    // (`mapFirstFit === false ? return : fit`) re-ran the fit on every
+    // changed revision. The user's own pan/zoom (view + imp-view) is
+    // never touched by a refresh.
+    const sid = obs ? obs.session_id : null;
+    if (!state.mapFirstFit || sid != null && state.lastFittedSessionId !== sid) {
+      state.mapFirstFit = true;
+      state.lastFittedSessionId = sid;
+      // First map arrival: open on the player's own territory at a readable
+      // zoom. The retail map is a local window you pan, never a world view,
+      // and a phone screen cannot pick 4px tiles. "whole map" keeps the
+      // overview on demand.
+      view.t = 21;
+      let hx = 54, hy = 30;
+      if (state.capital != null) {
+        const u = tileUnits(state.capital, 108);
+        hx = u.x + 0.5; hy = u.y + 0.5;
+      } else {
+        const n = state.map.nations && state.map.nations.find((n) => n.id === state.human);
+        if (n && n.label) { hx = n.label.x; hy = n.label.y; }
+      }
+      centerOn(hx, hy);
     }
-    centerOn(hx, hy);
   }
   if (state.map) {
     // data is in: the floating minimap/legend may appear, the waiting
@@ -4030,7 +4171,7 @@ async function bootPage() {
     setGuidanceBoxes("The gateway is not reachable. The page retries by itself; if the lab machine is off, it must be started first.");
   }
   await fullRefresh();
-  setInterval(fullRefresh, 3000);
+  setInterval(pollRevision, 3000);
 }
 bootPage();
 
