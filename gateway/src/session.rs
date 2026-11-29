@@ -599,6 +599,7 @@ pub fn navy(&self) -> Value {
                     "flagship": f.authority.ship.map(id_u64),
                     "composition": comp,
                     "order": order,
+                    "order_name": Self::task_force_order_name(order as i64),
                     "target_name": f.target_name,
                     "aggression": aggression,
                 })
@@ -607,6 +608,7 @@ pub fn navy(&self) -> Value {
                 "force": id_u64(id),
                 "zone": force.location.get() as u64,
                 "order": force.order.get() as u64,
+                "order_name": Self::task_force_order_name(force.order.get() as i64),
                 "aggression": serde_json::to_value(force.aggression).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| "balanced".to_owned()),
             }),
         };
@@ -619,6 +621,169 @@ pub fn navy(&self) -> Value {
         "ship_count": ships.len(),
         "force_count": forces.len(),
     })
+}
+
+/// A nation's display name from the serialized state (same lookup the
+/// diplomacy view uses: the entry's own name, else the catalogue name).
+fn display_nation_name(snap: &Value, id: u64) -> String {
+    if id >= NationId::COUNT as u64 { return format!("state {id}"); }
+    let table = if id < 7 { &snap["nations"]["majors"] } else { &snap["nations"]["minors"] };
+    table.get(id.to_string())
+        .and_then(|e| e["common"]["display_name"].as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| Some(observation::nation_name(i64::from(id as i64)).to_owned()))
+        .unwrap_or_else(|| format!("state {id}"))
+}
+
+/// F14: the task-force order's retail code, as the name the navy command
+/// side (and the browser's dropdown) speak. `TaskForceOrder` serializes to
+/// its retail code; the 2026-11-28 read model emitted only the number and
+/// the browser's string-valued dropdown never matched it, so every force
+/// read back as "sail" no matter its actual standing order.
+fn task_force_order_name(code: i64) -> &'static str {
+    match code {
+        0 => "none",
+        1 => "sail",
+        3 => "patrol",
+        4 => "transit",
+        5 => "marines",
+        6 => "blockade",
+        7 => "escort",
+        8 => "repair",
+        9 => "evade",
+        _ => "?",
+    }
+}
+
+/// GET /v1/games/local/army-destinations?from=P — F14: the destination
+/// preview for the strategic army map. Every addressable target province
+/// is classified with the core's own map-cursor classifier — the exact
+/// pre-check `move_army` applies — so what the browser offers is what the
+/// core will take: your own provinces come back as adjacent (free) or
+/// non-adjacent redeploy destinations, and provinces of a nation you are
+/// at WAR with come back as hostile attack destinations. Foreign
+/// provinces of non-war nations are not listed at all: they would be an
+/// information leak and the core refuses them anyway (no covering war).
+pub fn army_destinations(&self, from: u32) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let human = c.human;
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let from_p = match ProvinceId::try_new(from as u16) {
+        Some(p) => p,
+        None => return json!({
+            "human": human.get(), "from": from, "movable": false, "destinations": []
+        }),
+    };
+    // The same source rule move_army enforces: yours (or a colony of
+    // yours), with at least one idle non-militia unit in it.
+    let movable = match province_owner_entry(&snap, from as usize) {
+        Some(Some(o)) if owned_by_human(&snap, o, c.human.get()) => c
+            .state
+            .garrison_model(from_p)
+            .units
+            .iter()
+            .any(|u| u.idle && !u.militia),
+        _ => false,
+    };
+    // The human's diplomacy relationship table (the same one the
+    // diplomacy view reads): the covering war a hostile order needs.
+    let my_row = snap["diplomacy"]["relationships"]
+        .get(usize::from(human.get()))
+        .and_then(Value::as_array);
+    let at_war = |o: u64| {
+        my_row.and_then(|r| r.get(o as usize)).and_then(Value::as_str) == Some("war")
+    };
+    let provinces = snap["map"]["provinces"].as_array().cloned().unwrap_or_default();
+    let tiles = snap["map"]["tiles"].as_array().cloned().unwrap_or_default();
+    // The same addressable-target tile move_army demands of a destination
+    // province: land, not a city marker, no march overlay.
+    let target_tile = |q: u64| -> Option<TileId> {
+        for (i, t) in tiles.iter().enumerate() {
+            if t["province"].as_u64() == Some(q)
+                && t["terrain"].as_str() != Some("water")
+                && !t["flags"].as_str().unwrap_or("").contains("CITY_MARKER")
+                && t["per_tile_visited"].as_i64().unwrap_or(0) == 0
+            {
+                return TileId::try_new(i as u16);
+            }
+        }
+        None
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for (q, p) in provinces.iter().enumerate() {
+        if q as u64 == from as u64 { continue; }
+        let Some(tile) = target_tile(q as u64) else { continue };
+        let owner = p.get("owner").and_then(Value::as_u64);
+        let cursor = c.state.army_map_cursor_state(human.nation(), Some(from_p), tile, 0, false);
+        let (relation, hostile) = match cursor {
+            ArmyMapCursorState::FriendlyAdjacent => ("adjacent", false),
+            ArmyMapCursorState::FriendlyNonAdjacent => ("redeploy", false),
+            ArmyMapCursorState::Hostile => match owner {
+                Some(o) if at_war(o) => ("attack", true),
+                _ => continue, // no covering war: not an offer, and not a leak
+            },
+            _ => continue,
+        };
+        out.push(json!({
+            "province": q,
+            "city": p["name"].as_str().unwrap_or(""),
+            "owner": owner,
+            "owner_name": owner.map(|o| Self::display_nation_name(&snap, o)).unwrap_or_default(),
+            "relation": relation,
+            "hostile": hostile,
+        }));
+    }
+    json!({
+        "human": human.get(),
+        "from": from,
+        "movable": movable,
+        "destinations": out,
+    })
+}
+
+/// GET /v1/games/local/navy-targets?force=F — F14: the named-target
+/// preview for a task force: the sea zones and landing provinces the
+/// core's own reachability rules accept for that force (the same checks
+/// `navy_order` pre-validates), so the browser never offers a target the
+/// core would refuse and never lists one beyond the force's reach.
+pub fn navy_targets(&self, force: u32) -> Value {
+    let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+    let human = c.human;
+    let force_id = TaskForceId::new(force as usize);
+    if c.state.task_force(force_id).map(|f| f.nation) != Some(human.nation()) {
+        return json!({
+            "force": force, "error": "not_your_force",
+            "zones": [], "provinces": []
+        });
+    }
+    let ocean = c.state.ocean();
+    let mut zones: Vec<Value> = Vec::new();
+    for (i, z) in ocean.zones.iter().enumerate() {
+        if !c.state.navy_zone_is_valid_target(force_id, OceanZoneId::new(i as u16)) {
+            continue;
+        }
+        let name = match z {
+            imperialism_core::ZoneKind::Zone(zz) => zz.display_name.clone(),
+            imperialism_core::ZoneKind::PortZone(pz) => pz.zone.display_name.clone(),
+        };
+        zones.push(json!({"zone": i, "name": name}));
+    }
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let provinces = snap["map"]["provinces"].as_array().cloned().unwrap_or_default();
+    let mut provs: Vec<Value> = Vec::new();
+    for (q, p) in provinces.iter().enumerate() {
+        let Some(prov) = ProvinceId::try_new(q as u16) else { continue };
+        if !c.state.navy_province_is_valid_target(force_id, prov) { continue; }
+        let owner = p.get("owner").and_then(Value::as_u64);
+        provs.push(json!({
+            "province": q,
+            "city": p["name"].as_str().unwrap_or(""),
+            "owner": owner,
+            "owner_name": owner.map(|o| Self::display_nation_name(&snap, o)).unwrap_or_default(),
+        }));
+    }
+    json!({"force": force, "zones": zones, "provinces": provs})
 }
 
 /// GET /v1/games/local/battle — the pending battle, presented. When a land

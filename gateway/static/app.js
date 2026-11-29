@@ -2859,8 +2859,13 @@ function dipPolicyLabel(p) {
 async function loadArmyPanel() {
   const box = $("armypanel");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/armies");
+    if (gen !== refreshGen) return;
+    // F11: the readiness view is a working surface (ready toggles, idle
+    // orders, destination choices); an unchanged payload must not re-render.
+    if (panelUnchanged("army", j)) return;
     if (!j || (!j.provinces || !j.provinces.length) && (!j.roster || !j.roster.length)) {
       box.innerHTML = "<span class='muted'>no army yet — recruit regiments in your cities</span>";
       return;
@@ -2890,12 +2895,19 @@ async function loadArmyPanel() {
       const r = (j.roster || []).slice(0, 12).map((u) => `${esc(u.name)} (${esc(u.kind)}) @ ${esc(u.city)}`).join(", ");
       h = `<span class='muted'>no garrisons in your provinces; army-wide: ${esc(r || "none")}</span>`;
     }
+    // F14: the movement surface is source province + the core's OWN
+    // classified destination offers (adjacent / redeploy / attack with a
+    // covering war). The old from→to selects could only ever submit
+    // friendly redeploys — the hostile flag was never sent, so an attack
+    // could not be ordered from the UI at all.
+    const movableProvs = (j.provinces || []).filter((p) =>
+      (p.garrison || []).some((u) => u.idle === true && !u.militia));
     h += `<div class='dip-card'><b>Movement</b>
-      <br><span class='muted'>move a garrison from one of your provinces to another (the core checks whether it is legal):</span>
-      <br><select id='armyfrom' class='micro'>${(j.provinces || []).filter((p) => (p.garrison || []).length).map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
-      →
-      <select id='armyto' class='micro'>${(j.provinces || []).map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
-      <button class='micro' onclick='moveGarrison()'>move</button>
+      <br><span class='muted'>pick the province to move from; the destinations are the core's own classification of what a move there would be (adjacent moves free, redeploy spends the movement budget, attack needs the running war):</span>
+      <br><select id='armyfrom' class='micro' onchange='armyDestinations(this.value)'>${movableProvs.map((p) => `<option value='${p.province}'>${esc(p.city)}</option>`).join("")}</select>
+      <span class='muted' id='armydestmsg'>choose a province to see its destinations</span>
+      <br><select id='armydest' class='micro' disabled></select>
+      <button class='micro' id='armymove' onclick='moveGarrison()' disabled>move</button>
     </div>`;
     box.innerHTML = h;
   } catch (e) {
@@ -2919,13 +2931,46 @@ async function setProvinceOrders(province, mode) {
   } catch (e) { flashCommandError({ error: e.message }); }
   fullRefresh();
 }
-async function moveGarrison() {
-  const from = $("armyfrom").value, to = $("armyto").value;
-  if (from == null || to == null || from === to) { flashCommandError({ error: "pick two different provinces" }); return; }
+// F14: ask the core (its own map-cursor classifier) what destinations the
+// selected province can take orders to, and offer exactly those.
+async function armyDestinations(prov) {
+  const sel = $("armydest"), btn = $("armymove"), msg = $("armydestmsg");
+  if (sel) { sel.disabled = true; sel.innerHTML = ""; }
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = "asking the core…";
   try {
-    const r = await sendCommand("move_army", { from: +from, to: +to });
-    if (r && r.error) flashCommandError(r);
-  } catch (e) { flashCommandError({ error: e.message }); }
+    const j = await api("/v1/games/local/army-destinations?from=" + prov);
+    if (!$("armydest") || $("armydest") !== sel) return; // a rebuild raced us
+    if (!j.movable) {
+      if (msg) msg.textContent = "no movable units there (idle, non-militia)";
+      return;
+    }
+    const relLabel = {
+      adjacent: "adjacent — moves free",
+      redeploy: "redeploy — distance spends the movement budget",
+      attack: "ATTACK",
+    };
+    sel.innerHTML = `<option value=''>— choose a destination —</option>` +
+      j.destinations.map((d) =>
+        `<option value='${d.province}' data-hostile='${d.hostile ? 1 : 0}'>${esc(d.city)} (${relLabel[d.relation] || d.relation}${d.hostile ? " · " + esc(d.owner_name) : ""})</option>`).join("");
+    if (btn) btn.disabled = !j.destinations.length;
+    if (msg) msg.textContent = j.destinations.length ? "" : "no legal destination for this province right now";
+  } catch (e) {
+    if (msg) msg.textContent = "destinations unavailable (" + (e.j && e.j.detail || e.message) + ")";
+  }
+}
+// F14: the hostile flag is no longer a guess: the destination's own
+// classification (from the core, above) decides it. A hostile move parks
+// the battle at the end of the turn — the task card then offers the
+// named combat modes (play it yourself / let the minister resolve it).
+async function moveGarrison() {
+  const from = $("armyfrom") && $("armyfrom").value;
+  const o = $("armydest") && $("armydest").selectedOptions[0];
+  if (from == null || !o || o.value === "") { flashCommandError({ error: "pick a province and a destination" }); return; }
+  const hostile = o.dataset.hostile === "1";
+  try {
+    await sendCommand("move_army", { from: +from, to: +o.value, hostile });
+  } catch (e) { flashCommandError(e); }
   fullRefresh();
 }
 function flashCommandError(r) {
@@ -2936,8 +2981,11 @@ function flashCommandError(r) {
 async function loadNavyPanel() {
   const box = $("navypanel");
   if (!box) return;
+  const gen = refreshGen;
   try {
     const j = await api("/v1/games/local/navy");
+    if (gen !== refreshGen) return;
+    if (panelUnchanged("navy", j)) return;
     if (!j || (!j.ships || !j.ships.length) && (!j.forces || !j.forces.length)) {
       box.innerHTML = "<span class='muted'>no fleet yet — build ships at your ports</span>";
       return;
@@ -2946,33 +2994,100 @@ async function loadNavyPanel() {
       .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
     const aggrOpts = (cur) => ["cautious", "balanced", "aggressive"]
       .map((m) => `<option value='${m}'${(cur === m) ? " selected" : ""}>${m}</option>`).join("");
-    let h = `<div class='hint'>A task force follows one standing order (sail / patrol / marines / blockade / repair / evade), one target, and one aggression setting — the core executes them on its own clock.</div>`;
+    let h = `<div class='hint'>A task force follows one standing order (sail / patrol / marines / blockade / repair / evade), one named target, and one aggression setting — the core executes them on its own clock. Loose warships (no force yet) are below: form a force to order them.</div>`;
     for (const f of (j.forces || [])) {
       const comp = (f.composition || []).map((c) => c.type + " " + c.count).join(" · ");
+      // F14: the report's `order` is the retail NUMBER; the dropdown speaks
+      // NAMES. The gateway's order_name field is what gets pre-selected.
+      const cur = f.order_name || "";
       h += `<div class='dip-card'><b>Force ${f.force}</b><span class='muted'> — ${esc(f.zone_name || ("zone " + f.zone))}</span>`;
       h += `<br><span class='muted'>${esc(comp || "—")}${f.admiral != null ? " · admiral " + f.admiral : ""}</span>`;
-      h += `<br>order <select class='micro' onchange='navySetOrder(${f.force}, this.value)'>${orderOpts(f.order || "")}</select>`;
-      if (f.target_name) h += `<br>target: ${esc(f.target_name)}`;
+      h += `<br>mission <select id='navyorder${f.force}' class='micro' onchange='navyMissionChanged(${f.force}, this)'>${orderOpts(cur)}</select>`;
+      h += ` <span id='navytarget${f.force}'><span class='muted'>pick a mission to see its reachable targets</span></span>`;
+      if (f.target_name) h += `<br><span class='muted'>current target: ${esc(f.target_name)}</span>`;
       h += `<br>aggression <select class='micro' onchange='navySetAggression(${f.force}, this.value)'>${aggrOpts(f.aggression || "balanced")}</select>`;
       h += `</div>`;
     }
-    if (!h) {
-      h = (j.ships || []).slice(0, 15).map((s) =>
-        `<span class='muted'>${esc(s.name)} (${esc(s.type)}) @ ${esc(s.zone_name || ("zone " + s.zone))}${s.force != null ? " · force " + s.force : " · unassigned"}</span><br>`
-      ).join("");
+    // F14: loose ships are no longer hidden behind the forces: every zone
+    // holding your unassigned warships gets a form-a-force button.
+    const loose = (j.ships || []).filter((s) => s.force == null);
+    if (loose.length) {
+      const byZone = {};
+      for (const s of loose) (byZone[s.zone] = byZone[s.zone] || []).push(s);
+      h += `<div class='dip-card'><b>Loose warships</b>`;
+      for (const z of Object.keys(byZone).sort((a, b) => a - b)) {
+        const zs = byZone[z];
+        h += `<br><span class='muted'>${zs.map((s) => esc(s.name)).join(", ")} @ ${esc(zs[0].zone_name || ("zone " + z))}</span>
+          <button class='micro' style='margin-left:6px' onclick='navyFormForce(${z})'>form a force</button>`;
+      }
+      h += `</div>`;
     }
-    box.innerHTML = h || "<span class='muted'>no fleet yet</span>";
+    box.innerHTML = h || "<span class='muted'>no fleet yet — build ships at your ports</span>";
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>navy view unavailable (${esc(e.message || e.status)})</span>`;
   }
 }
 
 // P5 interactive navy orders.
-async function navySetOrder(force, order) {
+// F14: a mission change loads that force's reachable targets (the core's
+// own reach rules, via the navy-targets preview); picking a target sends
+// navy_order with the mission and the named target together. The old flow
+// always sent target:"none", so a force could never be given a named
+// mission from the UI.
+const _navyTargetCache = {};
+async function navyMissionChanged(force, sel) {
+  const host = $("navytarget" + force);
+  if (!host) return;
+  _navyTargetCache[force] = null;
+  host.innerHTML = "<span class='muted'> targets: asking the core…</span>";
+  let j;
   try {
-    const r = await sendCommand("navy_order", { force, order, target: "none" });
-    if (r && r.error) flashCommandError(r);
-  } catch (e) { flashCommandError({ error: e.message }); }
+    j = await api("/v1/games/local/navy-targets?force=" + force);
+    _navyTargetCache[force] = j;
+  } catch (e) {
+    if ($("navytarget" + force) === host)
+      host.innerHTML = "<span class='muted'> targets unavailable (" + (e.j && e.j.detail || e.message) + ")</span>";
+    return;
+  }
+  if (j.error) {
+    if (host.parentNode) host.innerHTML = `<span class='muted'> targets unavailable (${esc(j.error)})</span>`;
+    return;
+  }
+  const opts = [`<option value='none'>— no target —</option>`]
+    .concat((j.zones || []).map((z) => `<option value='zone:${z.zone}'>zone · ${esc(z.name || ("#" + z.zone))}</option>`))
+    .concat((j.provinces || []).map((p) => `<option value='province:${p.province}'>landing · ${esc(p.city)}${p.owner_name ? " (" + esc(p.owner_name) + ")" : ""}</option>`));
+  const tsel = document.createElement("select");
+  tsel.className = "micro";
+  tsel.id = "navytargetsel" + force;
+  tsel.innerHTML = opts.join("");
+  tsel.onchange = () => navySendTarget(force, tsel.value);
+  if (host.parentNode) {
+    host.innerHTML = "<span class='muted'> target</span> ";
+    host.appendChild(tsel);
+  }
+  // a mission change with no target picked commits the mission alone
+  // (target "none") — the same shape the command contract has always
+  // carried; picking a target afterwards sends mission + target together.
+  if (tsel.value === "none") await navySendTarget(force, "none");
+}
+async function navySendTarget(force, val) {
+  const m = $("navyorder" + force);
+  const order = m && m.value ? m.value : "sail";
+  let target = "none", target_id = 0;
+  if (val && val !== "none") {
+    const [kind, id] = val.split(":");
+    target = kind; target_id = +id;
+  }
+  try {
+    await sendCommand("navy_order", { force: +force, order, target, target_id });
+  } catch (e) { flashCommandError(e); }
+  _navyTargetCache[force] = null; // reach may have changed with the new order
+  fullRefresh();
+}
+async function navyFormForce(zone) {
+  try {
+    await sendCommand("form_navy_force", { zone: +zone });
+  } catch (e) { flashCommandError(e); }
   fullRefresh();
 }
 async function navySetAggression(force, aggression) {

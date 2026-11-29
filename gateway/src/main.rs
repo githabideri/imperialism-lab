@@ -472,6 +472,52 @@ async fn navy(
     Ok(Json(session.navy()))
 }
 
+#[derive(serde::Deserialize)]
+struct ArmyDestQuery {
+    from: Option<u32>,
+}
+
+#[derive(serde::Deserialize)]
+struct NavyTargetsQuery {
+    force: Option<u32>,
+}
+
+/// `GET /v1/games/local/army-destinations?from=P` — F14: the core-classified
+/// destination offers for a selected province (adjacent / redeploy / attack
+/// with a covering war). Read-only; no mutation, no RNG.
+async fn army_destinations(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<ArmyDestQuery>,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    let Some(from) = q.from else {
+        return Ok((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"error": "validation", "detail": "the from parameter is required (your source province)"})),
+        ));
+    };
+    Ok((StatusCode::OK, Json(session.army_destinations(from))))
+}
+
+/// `GET /v1/games/local/navy-targets?force=F` — F14: the named-target
+/// offers (reachable sea zones and landing provinces) for a task force.
+/// Read-only; no mutation, no RNG.
+async fn navy_targets(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<NavyTargetsQuery>,
+) -> Result<impl IntoResponse, Response> {
+    authorize(&headers, &session)?;
+    let Some(force) = q.force else {
+        return Ok((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"error": "validation", "detail": "the force parameter is required (your task force id)"})),
+        ));
+    };
+    Ok((StatusCode::OK, Json(session.navy_targets(force))))
+}
+
 /// `GET /v1/games/local/battle` — the pending land/naval battle card with the
 /// NAMED combat mode and the explicit resolution choice (P4 P0 rule).
 async fn battle(
@@ -777,7 +823,9 @@ async fn main() {
         .route("/v1/games/local/city-economy", get(city_economy))
         .route("/v1/games/local/roster", get(roster))
         .route("/v1/games/local/armies", get(armies))
+        .route("/v1/games/local/army-destinations", get(army_destinations))
         .route("/v1/games/local/navy", get(navy))
+        .route("/v1/games/local/navy-targets", get(navy_targets))
         .route("/v1/games/local/battle", get(battle))
         .route("/v1/games/local/tactical", get(tactical))
         .route("/v1/games/local/end-report", get(end_report))
