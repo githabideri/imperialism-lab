@@ -390,13 +390,20 @@ def boot_fixture(fixture, port, ckdir=None):
                          "free" % port)
     g = None
     if fixture["mode"] == "random":
+        # F19: the retail seed is TEXT. The old int() coercion made
+        # "042" and "42" the same fixture and dropped any non-numeric
+        # seed identity; the env parser takes the string as-is.
         g = LabGame(port, nation=fixture.get("nation", 2),
-                    seed=int(fixture.get("seed_text", "42")),
+                    seed=fixture.get("seed_text", "42"),
                     clock=fixture.get("clock", 0),
                     difficulty=fixture.get("difficulty", "normal"),
                     mode="random", shared_ckdir=ckdir)
     elif fixture["mode"] == "scenario":
+        # F19: the declared scenario nation is forwarded (it was
+        # recorded but silently dropped, so a replay could boot a
+        # different nation than the fixture record claims).
         g = LabGame(port, scenario_id=fixture["scenario_id"],
+                    nation=fixture.get("nation", 2),
                     shared_ckdir=ckdir)
     else:
         raise SystemExit("unknown fixture mode %r" % fixture["mode"])
@@ -555,27 +562,62 @@ def drive_campaign(view, policy, horizon=None):
     summary = {"policy": policy.name, "objective": policy.objective,
                "horizon": horizon, "turns": 0, "terminal": None}
     max_steps = 600
+    # F19: a completed turn is an OBSERVED economic-turn transition,
+    # not a finish that was attempted. A run of finishes that do not
+    # move the observed turn is a stalled harness (a verification
+    # failure), reported as such instead of a normal summary.
+    completed = 0
+    finish_rejects = 0
+    player_orders_streak = 0
+    last_seen = None
     for _ in range(max_steps):
         t = view.task()
         if t in TERMINAL_TASKS:
-            summary["terminal"] = (policy.turn_count, t)
+            summary["terminal"] = (completed, t)
             break
         if t == "player_orders":
             policy.turn(view)
             policy._cmd_checked(view, "finish_player_orders",
                                 {"turn_alerts": False})
-            policy.turn_count += 1
-            if policy.turn_count >= horizon:
-                summary["turns"] = policy.turn_count
-                break
+            seen = view.observation().get("turn", {}).get("economic_turn")
+            if seen is not None and (last_seen is None or seen > last_seen):
+                completed += 1
+                policy.turn_count += 1
+                last_seen = seen
+                player_orders_streak = 0
+                if completed >= horizon:
+                    summary["turns"] = completed
+                    break
+            else:
+                finish_rejects += 1
+                player_orders_streak += 1
+                if player_orders_streak >= 4:
+                    summary["stalled"] = True
+                    summary["stall_reason"] = (
+                        "finish_player_orders issued %d times at the "
+                        "PlayerOrders boundary with no observed "
+                        "economic-turn transition (last seen %r)"
+                        % (finish_rejects, last_seen))
+                    break
             continue
         if t is None:
             # the driver parked with no decision (campaign_in_progress)
             policy._cmd_checked(view, "advance", {})
+            player_orders_streak = 0
             continue
         if not policy.answer_stop(view, t, view.pending_decision()):
             # the policy declined to answer; nudge the driver
             policy._cmd_checked(view, "advance", {})
-    summary["turns"] = policy.turn_count
+            player_orders_streak = 0
+            continue
+        player_orders_streak = 0
+    if not summary.get("stalled") and "terminal" not in summary \
+            and summary.get("turns") != completed:
+        summary["stalled"] = True
+        summary["stall_reason"] = (
+            "step budget exhausted with no terminal stop and horizon "
+            "not reached (%d observed turns)" % completed)
+    summary["turns"] = summary.get("turns", completed)
+    summary["turn_attempts_refused"] = finish_rejects
     summary["rejections"] = policy.rejections
     return summary

@@ -187,9 +187,14 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
     score = pol.score(view, {
         "treasury_start": m0["treasury"],
         "treasury_end": m1["treasury"],
-        "units_lost": m0["military_units"] - m1["military_units"],
-        "military_start": m0["military_units"],
-        "military_end": m1["military_units"],
+        # F19: player-causal losses (own units present at start,
+        # absent at end); the global-map delta stays as context but
+        # is no longer the "losses" figure.
+        "units_lost": len(m0["own_unit_ids"] - m1["own_unit_ids"]),
+        "own_military_start": m0["own_military_units"],
+        "own_military_end": m1["own_military_units"],
+        "military_map_start": m0["military_units"],
+        "military_map_end": m1["military_units"],
     })
     rec.to_document()["policy_summary"] = summary
     record_path = os.path.join(results_dir,
@@ -222,9 +227,18 @@ def _snapshot(st, human):
     if isinstance(rel, list) and human < len(rel) and isinstance(rel[human], list):
         wars = [n for n, r in enumerate(rel[human])
                 if r == "war" and n != human]
+    # F19: losses are the player's OWN causal losses — units owned by
+    # the human nation that existed at this snapshot and are gone at
+    # the next — not the length of the global unit map (AI recruiting
+    # and militia growth mask a net count, and a net count is not a
+    # casualty count).
+    own_ids = {u for u, d in (st.get("military_units") or {}).items()
+               if isinstance(d, dict) and d.get("nation") == human}
     return {
         "treasury": major.get("common", {}).get("treasury", 0),
         "military_units": len(st.get("military_units") or {}),
+        "own_unit_ids": own_ids,
+        "own_military_units": len(own_ids),
         "ships": len(st.get("ships") or {}),
         "civilian_units": len(st.get("civilian_units") or {}),
         "wars": wars,

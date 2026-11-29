@@ -51,6 +51,10 @@ class Diplomatic(BasePolicy):
         self.alliances = 0
         self.grants_posted = 0
         self.subsidies_posted = 0
+        # F19: per-target ledger of investments currently active in
+        # the core (diplomacy_order is a toggle; see turn()).
+        self.active_grants = set()
+        self.active_subsidies = set()
         self.alliance_offers = 0
         self.wars_declared = 0
         self.any_war = False
@@ -95,21 +99,40 @@ class Diplomatic(BasePolicy):
             for n in dip.get("nations") or [] if not n.get("us"))
         turn_no = self.turn_count + 1
         for n in self._targets(view)[:2]:
-            standing = standing_of.get(n["nation"], 90)
+            target = n["nation"]
+            standing = standing_of.get(target, 90)
             if n.get("relationship") == "alliance":
+                # the alliance is the terminal state of the
+                # investment; re-arm the ledger for a later breakdown
+                self.active_grants.discard(target)
+                self.active_subsidies.discard(target)
                 continue
             if standing < STANDING_OFFER_AT:
-                self._cmd_checked(view, "diplomacy_order",
-                                  {"target": n["nation"], "kind": "grant",
-                                   "grant_amount": 1000, "recurring": True})
-                self.grants_posted += 1
-                self._cmd_checked(view, "diplomacy_order",
-                                  {"target": n["nation"], "kind": "subsidy",
-                                   "policy_score": 95})
-                self.subsidies_posted += 1
-            elif turn_no % 5 == 0:
+                # F19: diplomacy_order is a TOGGLE in the core —
+                # posting the same grant/subsidy again cancels it, so
+                # the old every-turn re-post alternated
+                # invest/cancel. The ledger keeps the investment
+                # continuous: post once, hold while standing stays
+                # low, clear (re-arm) once it recovers.
+                if target not in self.active_grants:
+                    self._cmd_checked(view, "diplomacy_order",
+                                      {"target": target, "kind": "grant",
+                                       "grant_amount": 1000,
+                                       "recurring": True})
+                    self.grants_posted += 1
+                    self.active_grants.add(target)
+                if target not in self.active_subsidies:
+                    self._cmd_checked(view, "diplomacy_order",
+                                      {"target": target, "kind": "subsidy",
+                                       "policy_score": 95})
+                    self.subsidies_posted += 1
+                    self.active_subsidies.add(target)
+            else:
+                self.active_grants.discard(target)
+                self.active_subsidies.discard(target)
+            if standing >= STANDING_OFFER_AT and turn_no % 5 == 0:
                 r = self._cmd_checked(view, "diplomacy_order",
-                                      {"target": n["nation"],
+                                      {"target": target,
                                        "kind": "alliance"})
                 self.alliance_offers += 1
                 if r.get("result") == "entanglement_confirmation_required":

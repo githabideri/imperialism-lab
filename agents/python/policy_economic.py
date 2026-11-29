@@ -26,8 +26,12 @@ browser has):
      inside three turns — the factories cost roughly 1,400 each on
      this fixture).
 
-  5. Peace: the inherited default stop answers — no wars, no trade
-     offers accepted (a sale is better done on our own terms).
+  5. Peace: the inherited default stop answers — no wars. Incoming
+     trade offers for the raw inputs we bid on are ACCEPTED (a
+     sustained supply loop: selling the one-shot initial stock alone
+     is not proof of sustained purchasing and production); offers
+     for anything else are still declined (a sale is better done on
+     our own terms).
 
 No machine learning: a fixed rule, run identically on every fixture.
 """
@@ -75,6 +79,41 @@ class Economic(BasePolicy):
         self.orders_issued = 0
         self.ships_ordered = 0
         self.factories_built = 0
+        self.trade_accepts = 0
+        self.trade_declines = 0
+
+    def answer_stop(self, view, task, decision):
+        """F19: the policy's intended purchases are the raw inputs.
+        An incoming offer that sells one of them is accepted (with
+        the offer's own quantity, capped so a single decision can
+        never drain the campaign's treasury); every other offer is
+        declined, keeping the policy's documented sell-on-our-own
+        terms principle."""
+        if task == "trade_offer":
+            offer = (decision or {}).get("raw") or {}
+            if not isinstance(offer, dict):
+                offer = {}
+            commodity = ""
+            for k in ("commodity", "resource", "item", "name"):
+                v = offer.get(k)
+                if isinstance(v, str):
+                    commodity = v
+                    break
+            if commodity in RAW_INPUTS:
+                q = offer.get("quantity", offer.get("amount", 1))
+                try:
+                    qty = max(1, min(int(q), 64))
+                except (TypeError, ValueError):
+                    qty = 1
+                self._cmd_checked(view, "answer_trade_offer",
+                                  {"quantity": qty, "stop_buying": False})
+                self.trade_accepts += 1
+                return True
+            self._cmd_checked(view, "answer_trade_offer",
+                              {"quantity": 0, "stop_buying": False})
+            self.trade_declines += 1
+            return True
+        return super(Economic, self).answer_stop(view, task, decision)
 
     def _orders(self, view):
         return {o["order"]: o

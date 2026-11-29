@@ -49,20 +49,39 @@ class Military(BasePolicy):
         return {p: d["owner"] for p, d in provs.items()}
 
     def _neighbors(self, view):
-        """province -> set of provinces sharing a tile edge."""
+        """province -> set of provinces sharing a tile edge.
+
+        F19: ported from the core's own map_geometry neighbour table
+        (HexDirection): six neighbours with the odd-row stagger,
+        horizontal wrap, no vertical wrap. The old four-neighbour
+        square grid without wrap made "no adjacent target"
+        unreliable evidence about a seed.
+        """
         from p4common import WIDTH, HEIGHT
+        # two passes, as before: the full tile->province map must be
+        # in place before any adjacency lookup
         tile_prov = {}
         for t in (view.map().get("tiles") or []):
-            if t.get("province") is not None:
-                tile_prov[t["i"]] = t["province"]
+            if t.get("province") is None:
+                continue
+            tile_prov[t["i"]] = t["province"]
         adj = {}
         for i, p in tile_prov.items():
             r, c = divmod(i, WIDTH)
-            for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-                if 0 <= nr < HEIGHT and 0 <= nc < WIDTH:
-                    q = tile_prov.get(nr * WIDTH + nc)
-                    if q is not None and q != p:
-                        adj.setdefault(p, set()).add(q)
+            odd = r & 1
+            for dr, dc in ((-1, 1 if odd else 0),        # NE
+                           (0, 1),                        # E
+                           (1, 1 if odd else 0),          # SE
+                           (1, 0 if odd else -1),         # SW
+                           (0, -1),                       # W
+                           (-1, 0 if odd else -1)):       # NW
+                nr = r + dr
+                if not 0 <= nr < HEIGHT:
+                    continue
+                nc = (c + dc) % WIDTH                     # horizontal wrap
+                q = tile_prov.get(nr * WIDTH + nc)
+                if q is not None and q != p:
+                    adj.setdefault(p, set()).add(q)
         return adj
 
     def _war_partners(self, view):
