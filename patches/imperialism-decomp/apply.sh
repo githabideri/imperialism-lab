@@ -13,5 +13,5 @@ while read -r name hash; do
   case "$name" in ""|"#"*) continue ;; esac
   git -C "$CHECKOUT" apply --check "$HERE/$name" || { echo "FAIL: $name does not apply cleanly" >&2; exit 1; }
   git -C "$CHECKOUT" apply "$HERE/$name"
-done < <(grep -v "^#" "$HERE/manifest.txt" | grep -v "^pin ")
+done < <(grep -v "^#" "$HERE/manifest.txt" | grep -v "^pin " | grep -v "^expected_tree=")
 echo "applied all patches in the manifest to $CHECKOUT"

@@ -1,6 +1,15 @@
 # ordered patch manifest — the single source of patch order and identity
 # consumed by manifest-check.sh, apply.sh, verify.sh and the build stamp
 pin a46830297f984167c4e0bfb9633030b284476e19
+#
+# expected_tree: the content-addressed git tree object of (pin + all eight
+# patches above, in order). Computed ONCE by materializing the pin in a
+# throwaway worktree, applying the patches, building a temp index with the
+# documented build-output excludes, and `git write-tree`. verify.sh
+# rebuilds that same tree from a live checkout (read-tree HEAD + add -A with
+# the same excludes) and compares the two hashes, so verification is
+# independent of git's abbreviated-hash width and of staged/unstaged state.
+expected_tree=e356dab90999ea98f6750d52c7a10861a1390b5f
 0001-depot-port-naming-fidelity.patch a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99
 0002-capital-placement-fidelity.patch 5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7
 0003-scenario-sea-zone-densify.patch 5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d

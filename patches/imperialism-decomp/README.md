@@ -59,8 +59,14 @@ play).
 `./apply.sh [checkout-dir]`. The script applies 0001 then 0002 (they
 refuse any HEAD other than the pin and any dirty working tree).
 **Verification** of a running checkout: `./verify.sh [checkout-dir]` —
-the uncommitted diff must be byte-identical to the combined patches
-(materialized in a throwaway worktree). **Reverting** to pristine:
+the checkout is replayed into a temporary index (pin tree plus the whole
+working tree: staged, unstaged and untracked non-ignored files, minus the
+documented build-output excludes) and its git tree-object hash is compared
+to the manifest\u2019s `expected_tree`. This is a content-addressed comparison,
+independent of git\u2019s abbreviated-hash width and of staged-vs-unstaged
+state (an unrelated staged edit can no longer hide behind a plain
+`git diff`). `expected_tree` was computed once from a throwaway
+materialization of the pin plus the ordered patch set. **Reverting** to pristine:
 `git -C <checkout> checkout -- .`. A core release rebuild after
 changing a patch takes roughly 30 minutes on the lab's 4-vCPU box.
 
