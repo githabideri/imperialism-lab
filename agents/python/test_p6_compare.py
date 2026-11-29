@@ -203,6 +203,9 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
     with open(record_path, "w") as f:
         json.dump(rec.to_document(), f, indent=2)
 
+    # own_unit_ids stays a set in memory (the causal-loss diff at the
+    # score step needs set semantics); it is serialized as a sorted
+    # list only at the return, so the record is JSON-safe and stable.
     g.kill()
     return {
         "label": label,
@@ -214,7 +217,8 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
         "duration_s": duration,
         "summary": summary,
         "score": score,
-        "metrics": {"start": m0, "end": m1},
+        "metrics": {"start": dict(m0, own_unit_ids=sorted(m0["own_unit_ids"])),
+                    "end": dict(m1, own_unit_ids=sorted(m1["own_unit_ids"]))},
         "terminal": end.get("ended"),
         "record_path": record_path,
     }
