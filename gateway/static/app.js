@@ -1495,17 +1495,71 @@ async function loadOceanView() {
     }
     if (!OC.oc) OC.oc = await api("/v1/games/local/ocean");
     // the raster needs the shared palette and the fleet atlases, which
-    // load with the map art; wait for that (bounded) instead of racing
+    // load with the map art; wait for that (bounded) instead of racing.
+    // F10: once the art is definitively unavailable (load finished and
+    // failed), stop waiting — the labeled view below is what we have.
     for (let i = 0; i < 60 && !(RM.pal && RM.tiles && RM.fleetOcean.length); i++) {
+      if (!RETAIL.loading && !RETAIL.ready) break;
       await new Promise((r) => setTimeout(r, 500));
     }
     if (RM.pal && RM.tiles && RM.fleetOcean.length) await ocCompose();
+    else await ocComposeLabeled(); // F10: art-less degrade, not a dead canvas
     if (OC.img) ocRenderVisible();
   } catch (e) {
     console.error("ocean view load failed: " + (e && e.message ? e.message : e));
   } finally {
     OC.loading = false;
   }
+}
+
+// F10: when the retail art is unavailable (it is not part of a public
+// build), the ocean view degrades to a WORKING labeled view: owner-colored
+// land from the standard /map payload, the game's own sea-zone names,
+// the route lines, and port/depot/city marks. Close/zoom/pan/tap operate
+// identically on either raster.
+async function ocComposeLabeled() {
+  const c = document.createElement("canvas");
+  c.width = OC.W; c.height = OC.H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#05070c"; ctx.fillRect(0, 0, OC.W, OC.H);
+  const tiles = state.map && state.map.tiles;
+  if (tiles) {
+    for (const t of tiles) {
+      const row = (t.i / 108) | 0, col = t.i % 108;
+      const x = col * 16 - (row % 2 === 0 ? 8 : 0), y = row * 16;
+      if (t.terrain && t.terrain !== "water") {
+        ctx.fillStyle = ownerColor(t.owner) || "#454b54";
+        ctx.fillRect(x, y, 16, 16);
+        if (t.city || t.port || t.depot) {
+          ctx.fillStyle = "#e8edf3";
+          ctx.font = "600 10px system-ui";
+          ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+          ctx.fillText(t.port ? "P" : (t.depot ? "D" : "C"), x + 5, y + 11);
+        }
+      }
+    }
+  }
+  if (OC.oc) {
+    ctx.strokeStyle = "rgba(160,175,190,0.55)"; ctx.lineWidth = 1;
+    for (const r of OC.oc.routes) {
+      const sx = (((r[0] - 1 + 216) % 216)) * 8, sy = r[1] * 16;
+      const ex = (((r[2] - 1 + 216) % 216)) * 8, ey = r[3] * 16;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+    }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "600 12px system-ui";
+    for (const z of OC.oc.zones) {
+      if (!z.display_name || z.active_tile == null) continue;
+      const row = (z.active_tile / 108) | 0, col = z.active_tile % 108;
+      const ix = (col * 16 + 8 - (row % 2 === 0 ? 8 : 0));
+      const iy = row * 16 + 8;
+      ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.lineWidth = 3;
+      ctx.strokeText(z.display_name, ix, iy);
+      ctx.fillStyle = "#dfe6ee";
+      ctx.fillText(z.display_name, ix, iy);
+    }
+  }
+  OC.img = c;
 }
 
 function ocClampPan() {
@@ -1569,15 +1623,27 @@ function ocTileAtPoint(px, py) {
 function ocInfoLine(i) {
   const el = $("oceaninfo");
   if (!el) return;
-  if (i == null || !RM.row[i]) { el.textContent = ""; return; }
-  const t = RM.row[i];
-  const parts = ["tile " + i, TERRAIN_CODES[t.tn] ? " " + TERRAIN_CODES[t.tn] : ""];
-  if (t.own != null && t.own < 23) parts.push((t.own < 7 ? "major" : "minor") + " #" + t.own);
-  if (t.prov != null) parts.push("province " + t.prov);
-  if (t.fl & 4) parts.push("port");
-  if (t.fl & 16) parts.push("depot");
-  if (t.fort > 0) parts.push("fort lv" + t.fort);
-  if (t.tl !== 0) parts.push("transport");
+  if (RM.row && RM.row[i]) {
+    const t = RM.row[i];
+    const parts = ["tile " + i, TERRAIN_CODES[t.tn] ? " " + TERRAIN_CODES[t.tn] : ""];
+    if (t.own != null && t.own < 23) parts.push((t.own < 7 ? "major" : "minor") + " #" + t.own);
+    if (t.prov != null) parts.push("province " + t.prov);
+    if (t.fl & 4) parts.push("port");
+    if (t.fl & 16) parts.push("depot");
+    if (t.fort > 0) parts.push("fort lv" + t.fort);
+    if (t.tl !== 0) parts.push("transport");
+    el.textContent = parts.join(" \u00b7 ");
+    return;
+  }
+  // F10: art-less view — the standard map's tiles carry the same facts.
+  const t = state.map && state.map.tiles ? state.map.tiles[i] : null;
+  if (!t) { el.textContent = ""; return; }
+  const parts = ["tile " + i, t.terrain ? " " + (TERRAIN_CODES[t.terrain] || t.terrain) : ""];
+  if (t.owner != null) parts.push((t.owner < 7 ? "major" : "minor") + " #" + t.owner);
+  if (t.province != null && t.province >= 0) parts.push("province " + t.province);
+  if (t.port) parts.push("port");
+  if (t.depot) parts.push("depot");
+  if (t.fortified) parts.push("fortified");
   el.textContent = parts.join(" \u00b7 ");
 }
 

@@ -93,8 +93,16 @@
     <ol id="events" reversed></ol>
   </aside>
 </main>
-<script src="app.js"></script>
-
+  <!-- F10: this block must PRECEDE the blocking script. initOceanView
+       runs from app.js (its last statement) and attaches the
+       close/zoom/pan/pointer handlers to #oceanov by id; while this
+       markup sat after the <script> (as it has since the ocean view
+       landed, 828928b) the lookup found nothing and every opened
+       overlay was a wall of dead controls - the 2026-11-28 review.
+       Moving it here is the fix; keep it above the script. When the
+       retail art is unavailable the client degrades to the labeled
+       view (app.js ocComposeLabeled), so the overlay always shows
+       something real. -->
   <div id="oceanov">
     <div class="oceanctl">
       <button id="oceanclose" type="button">&#215; close</button>
@@ -104,5 +112,8 @@
     <canvas id="oceancanvas"></canvas>
     <div id="oceaninfo"></div>
   </div>
+
+<script src="app.js"></script>
+
 </body>
 </html>

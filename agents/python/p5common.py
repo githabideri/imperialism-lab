@@ -45,8 +45,9 @@ class LabGame(Game):
 
     def __init__(self, port, nation=2, seed=42, clock=0, difficulty="normal",
                  mode="random", scenario_id=None, bin=None, synthetic=False,
-                 shared_ckdir=None):
+                 shared_ckdir=None, extra_env=None):
         self.synthetic = synthetic
+        self.extra_env = dict(extra_env or {})
         if shared_ckdir is None:
             d = os.path.join(CHUNK, "ck%d" % port)
             shutil.rmtree(d, ignore_errors=True)
@@ -75,6 +76,7 @@ class LabGame(Game):
             "IMPERIALISM_CHECKPOINT_DIR": self.ckdir,
             "IMPERIALISM_SESSIONS": "1",
         })
+        env.update(self.extra_env)
         if scenario_id is not None:
             env["IMPERIALISM_SCENARIO_ID"] = str(scenario_id)
         else:
