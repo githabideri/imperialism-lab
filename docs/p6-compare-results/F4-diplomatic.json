@@ -12,23 +12,51 @@
   },
   "policy": "diplomatic",
   "horizon": 40,
+  "identity": {
+    "build": {
+      "lab_commit": "971af8b5b02f64f2e07532697d004a985833e900",
+      "upstream_commit": "a46830297f984167c4e0bfb9633030b284476e19",
+      "patches": [
+        "0001-depot-port-naming-fidelity.patch",
+        "0002-capital-placement-fidelity.patch",
+        "0003-scenario-sea-zone-densify.patch",
+        "0004-region-marker-checkpoint.patch",
+        "0005-interior-planning-checkpoint.patch",
+        "0006-eliminated-major-guards.patch",
+        "0007-shipid-key-deserialize.patch",
+        "0008-town-naming-fidelity.patch"
+      ],
+      "binary_sha256": "28bc3587d4b1a49230e7f7f0275f2427d9800be5780cf0583105c6b38f3b9484",
+      "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+    },
+    "policy_module": "6c90dc7eb64ca51e27f23bd9793299116416053e5b2f478b7265fcc01c4e4ed2",
+    "policy": "diplomatic",
+    "fixture_env": {
+      "mode": "random",
+      "nation": 3,
+      "seed_text": "77",
+      "clock": 0,
+      "difficulty": "normal"
+    },
+    "horizon": 40
+  },
   "runs": [
     {
       "label": "run1",
       "initial": {
-        "state_sha256": "941aa527b9b2de287da6f785ca2ae8266eab747ca3c52d61eaee09c819607120",
+        "state_sha256": "bf47d28e20100d5328405bfb045fd093eb08481e0e118df2cb6f074dcefb942c",
         "revision": 0,
         "turn": 0,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "a720ea2fc65bccc9421e81a1446fa52f0a97bc5dbd76ca6a585946e87b90d29c",
+        "state_sha256": "a049fcc8af34bc8fcf8c6185eb725e705038760e73f14cd05973b778e5d3c115",
         "revision": 218,
         "economic_turn": 40,
         "phase": "QuarterGate",
         "last_stop": "deal_book"
       },
-      "duration_s": 35.9,
+      "duration_s": 35.1,
       "summary": {
         "policy": "diplomatic",
         "objective": "keep the campaign at peace for the horizon and end with the standing improved by at least 10 points to 100 or better with at least two great powers (alliances scored as bonus)",
@@ -74,24 +102,24 @@
         }
       },
       "terminal": false,
-      "record_path": "/var/tmp/p6results/F4-diplomatic-run1-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F4-diplomatic-run1-record.json"
     },
     {
       "label": "run2",
       "initial": {
-        "state_sha256": "941aa527b9b2de287da6f785ca2ae8266eab747ca3c52d61eaee09c819607120",
+        "state_sha256": "bf47d28e20100d5328405bfb045fd093eb08481e0e118df2cb6f074dcefb942c",
         "revision": 0,
         "turn": 0,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "a720ea2fc65bccc9421e81a1446fa52f0a97bc5dbd76ca6a585946e87b90d29c",
+        "state_sha256": "a049fcc8af34bc8fcf8c6185eb725e705038760e73f14cd05973b778e5d3c115",
         "revision": 218,
         "economic_turn": 40,
         "phase": "QuarterGate",
         "last_stop": "deal_book"
       },
-      "duration_s": 36.1,
+      "duration_s": 33.5,
       "summary": {
         "policy": "diplomatic",
         "objective": "keep the campaign at peace for the horizon and end with the standing improved by at least 10 points to 100 or better with at least two great powers (alliances scored as bonus)",
@@ -137,7 +165,7 @@
         }
       },
       "terminal": false,
-      "record_path": "/var/tmp/p6results/F4-diplomatic-run2-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F4-diplomatic-run2-record.json"
     }
   ],
   "deterministic": true,

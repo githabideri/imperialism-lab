@@ -10,23 +10,49 @@
   },
   "policy": "military",
   "horizon": 40,
+  "identity": {
+    "build": {
+      "lab_commit": "971af8b5b02f64f2e07532697d004a985833e900",
+      "upstream_commit": "a46830297f984167c4e0bfb9633030b284476e19",
+      "patches": [
+        "0001-depot-port-naming-fidelity.patch",
+        "0002-capital-placement-fidelity.patch",
+        "0003-scenario-sea-zone-densify.patch",
+        "0004-region-marker-checkpoint.patch",
+        "0005-interior-planning-checkpoint.patch",
+        "0006-eliminated-major-guards.patch",
+        "0007-shipid-key-deserialize.patch",
+        "0008-town-naming-fidelity.patch"
+      ],
+      "binary_sha256": "28bc3587d4b1a49230e7f7f0275f2427d9800be5780cf0583105c6b38f3b9484",
+      "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+    },
+    "policy_module": "6ead42a1ea34bde0346408e10fc5956b3625b1a688910783a13902172d38e797",
+    "policy": "military",
+    "fixture_env": {
+      "mode": "scenario",
+      "scenario_id": 0,
+      "nation": 2
+    },
+    "horizon": 40
+  },
   "runs": [
     {
       "label": "run1",
       "initial": {
-        "state_sha256": "41fa4c21133e1da8e6c2f95ef5cf4864645e61d896eaba05a4df180ae36ca81f",
+        "state_sha256": "7238109eb27ffd49b33910dfbd09a7ff85d327312605a318056f6308a54e44b3",
         "revision": 0,
         "turn": 20,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "c87060ef3e2e262613533afe95e332a19bf1ed57cbe32f744dc4599969251b50",
+        "state_sha256": "420ab542d1f6ac8034def8c0498d31af541cd6231efab1205d63b3cfb8d40b3e",
         "revision": 112,
         "economic_turn": 50,
         "phase": "DealBook",
         "last_stop": "great_power_loss"
       },
-      "duration_s": 39.0,
+      "duration_s": 35.9,
       "summary": {
         "policy": "military",
         "objective": "gain at least one new province within the horizon (declare + attack; battles in the core's named tactical-delegated mode)",
@@ -65,24 +91,24 @@
         }
       },
       "terminal": true,
-      "record_path": "/var/tmp/p6results/F6-military-run1-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F6-military-run1-record.json"
     },
     {
       "label": "run2",
       "initial": {
-        "state_sha256": "41fa4c21133e1da8e6c2f95ef5cf4864645e61d896eaba05a4df180ae36ca81f",
+        "state_sha256": "7238109eb27ffd49b33910dfbd09a7ff85d327312605a318056f6308a54e44b3",
         "revision": 0,
         "turn": 20,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "c87060ef3e2e262613533afe95e332a19bf1ed57cbe32f744dc4599969251b50",
+        "state_sha256": "420ab542d1f6ac8034def8c0498d31af541cd6231efab1205d63b3cfb8d40b3e",
         "revision": 112,
         "economic_turn": 50,
         "phase": "DealBook",
         "last_stop": "great_power_loss"
       },
-      "duration_s": 39.0,
+      "duration_s": 35.8,
       "summary": {
         "policy": "military",
         "objective": "gain at least one new province within the horizon (declare + attack; battles in the core's named tactical-delegated mode)",
@@ -121,7 +147,7 @@
         }
       },
       "terminal": true,
-      "record_path": "/var/tmp/p6results/F6-military-run2-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F6-military-run2-record.json"
     }
   ],
   "deterministic": true,

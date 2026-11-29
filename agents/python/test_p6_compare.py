@@ -46,6 +46,10 @@ import policy_economic
 import policy_diplomatic
 import policy_military
 
+# Module-scope build identity: run_once fills it from the booted
+# fixture; current_identity reads it when stamping a fresh cell.
+build = None
+
 
 def _file_sha(path):
     h = hashlib.sha256()
@@ -59,7 +63,7 @@ def current_identity(pol, env, horizon):
     fixture and horizon all match the current run configuration."""
     mod = sys.modules[pol.__module__].__file__
     return {
-        "build": build,
+        "build": build if build is not None else build_identity(),
         "policy_module": _file_sha(os.path.abspath(mod)),
         "policy": pol.name,
         "fixture_env": env,
@@ -156,6 +160,7 @@ def _fingerprint(g):
 
 
 def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
+    global build
     g = boot_fixture(env, port)
     health = call(g.port, "/v1/health", token=g.token)
     build = build_identity(upstream_commit=health.get("upstream_commit"))

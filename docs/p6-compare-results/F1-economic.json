@@ -12,30 +12,60 @@
   },
   "policy": "economic",
   "horizon": 40,
+  "identity": {
+    "build": {
+      "lab_commit": "971af8b5b02f64f2e07532697d004a985833e900",
+      "upstream_commit": "a46830297f984167c4e0bfb9633030b284476e19",
+      "patches": [
+        "0001-depot-port-naming-fidelity.patch",
+        "0002-capital-placement-fidelity.patch",
+        "0003-scenario-sea-zone-densify.patch",
+        "0004-region-marker-checkpoint.patch",
+        "0005-interior-planning-checkpoint.patch",
+        "0006-eliminated-major-guards.patch",
+        "0007-shipid-key-deserialize.patch",
+        "0008-town-naming-fidelity.patch"
+      ],
+      "binary_sha256": "28bc3587d4b1a49230e7f7f0275f2427d9800be5780cf0583105c6b38f3b9484",
+      "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+    },
+    "policy_module": "c4098c3c0fe049737f27796a4bc43ae60f4c2c601e4dbf574a2c34d10670b2db",
+    "policy": "economic",
+    "fixture_env": {
+      "mode": "random",
+      "nation": 2,
+      "seed_text": "42",
+      "clock": 0,
+      "difficulty": "normal"
+    },
+    "horizon": 40
+  },
   "runs": [
     {
       "label": "run1",
       "initial": {
-        "state_sha256": "d8f5f1decef84f8e7fcfe0d5e6980c770427df2409b5bd1d02b0fa7fc9bc6bfa",
+        "state_sha256": "3f3455eb2953d2e6e190f748a3187f568b4dbd90db7a1a672e041c0a70d2e7cc",
         "revision": 0,
         "turn": 0,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "bdd467df6c14b9817a53ee766f1feacbe77d92253efd3e46c74bf44718b50422",
-        "revision": 287,
+        "state_sha256": "f182219f7849bc62e16cca126931b2060d2715c925deeb4c580c9d06300c7ab8",
+        "revision": 286,
         "economic_turn": 40,
         "phase": "QuarterGate",
         "last_stop": "deal_book"
       },
-      "duration_s": 46.8,
+      "duration_s": 43.7,
       "summary": {
         "policy": "economic",
         "objective": "grow the treasury to at least 130% of its starting value within the horizon (merchant marine + selling finished goods + buying raw inputs; no wars)",
         "horizon": 40,
         "turns": 40,
         "terminal": null,
-        "rejections": {}
+        "rejections": {
+          "rejected": 1
+        }
       },
       "score": {
         "objective": "treasury >= 130% of start",
@@ -44,11 +74,13 @@
         "treasury_start": 10000,
         "treasury_end": 17023,
         "treasury_change": 7023,
-        "ships_ordered": 2,
+        "ships_ordered": 1,
         "factories_built": 4,
         "orders_issued": 61,
         "sales_posted": 74,
-        "rejections": {}
+        "rejections": {
+          "rejected": 1
+        }
       },
       "metrics": {
         "start": {
@@ -67,31 +99,33 @@
         }
       },
       "terminal": false,
-      "record_path": "/var/tmp/p6results/F1-economic-run1-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F1-economic-run1-record.json"
     },
     {
       "label": "run2",
       "initial": {
-        "state_sha256": "d8f5f1decef84f8e7fcfe0d5e6980c770427df2409b5bd1d02b0fa7fc9bc6bfa",
+        "state_sha256": "3f3455eb2953d2e6e190f748a3187f568b4dbd90db7a1a672e041c0a70d2e7cc",
         "revision": 0,
         "turn": 0,
         "phase": "CapitalSelection"
       },
       "final": {
-        "state_sha256": "bdd467df6c14b9817a53ee766f1feacbe77d92253efd3e46c74bf44718b50422",
-        "revision": 287,
+        "state_sha256": "f182219f7849bc62e16cca126931b2060d2715c925deeb4c580c9d06300c7ab8",
+        "revision": 286,
         "economic_turn": 40,
         "phase": "QuarterGate",
         "last_stop": "deal_book"
       },
-      "duration_s": 46.9,
+      "duration_s": 43.9,
       "summary": {
         "policy": "economic",
         "objective": "grow the treasury to at least 130% of its starting value within the horizon (merchant marine + selling finished goods + buying raw inputs; no wars)",
         "horizon": 40,
         "turns": 40,
         "terminal": null,
-        "rejections": {}
+        "rejections": {
+          "rejected": 1
+        }
       },
       "score": {
         "objective": "treasury >= 130% of start",
@@ -100,11 +134,13 @@
         "treasury_start": 10000,
         "treasury_end": 17023,
         "treasury_change": 7023,
-        "ships_ordered": 2,
+        "ships_ordered": 1,
         "factories_built": 4,
         "orders_issued": 61,
         "sales_posted": 74,
-        "rejections": {}
+        "rejections": {
+          "rejected": 1
+        }
       },
       "metrics": {
         "start": {
@@ -123,7 +159,7 @@
         }
       },
       "terminal": false,
-      "record_path": "/var/tmp/p6results/F1-economic-run2-record.json"
+      "record_path": "/var/tmp/imp-p6-results-Mt5KQw/F1-economic-run2-record.json"
     }
   ],
   "deterministic": true,
