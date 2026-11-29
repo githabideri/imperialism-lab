@@ -3070,6 +3070,24 @@ fn run_action(
                            "detail": format!("province {to} is foreign; order against it with hostile: true (a covering war is required)")}),
                 ));
             }
+            // F06: the source must carry at least one movable unit
+            // (idle, non-militia) — the original's army map cannot even
+            // select a province without one, and the click path below
+            // would silently ignore such a source (the player would
+            // never learn why nothing happened).
+            let movable = c
+                .state
+                .garrison_model(from_p)
+                .units
+                .iter()
+                .any(|u| u.idle && !u.militia);
+            if !movable {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "no_movable_units",
+                           "detail": format!("no idle non-militia units in province {from} (militia cannot be ordered)")}),
+                ));
+            }
             match c.state.handle_army_selected_map_click(nation, from_p, tile) {
                 ArmyMapClickOutcome::IssuedOrders => {
                     let route = if *hostile {
@@ -3110,9 +3128,9 @@ fn run_action(
                     let detail = match (&other, cursor) {
                         (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::EmptyOrBlocked) => {
                             if *hostile {
-                                "no idle non-militia units in the source province, or no covering war for the destination (the classifier refuses the hostile placement)".to_string()
+                                "no covering war for the destination, or the destination tile is blocked (the classifier refuses the hostile placement)".to_string()
                             } else {
-                                "no idle non-militia units in the source province, or the destination is not reachable for a redeploy".to_string()
+                                "the destination is not reachable for a redeploy from your province".to_string()
                             }
                         }
                         (&ArmyMapClickOutcome::Ignored, ArmyMapCursorState::Hostile) =>
