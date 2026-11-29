@@ -3753,7 +3753,10 @@ async function handleStaleSession(e) {
                "everything below now shows the current game", true);
   await pollRevision();
 }
-setInterval(pollRevision, 3000);
+// (the 3 s poll is registered once, in bootPage(), after the first
+// fullRefresh — a second module-scope registration removed 2026-11-29:
+// it doubled the refresh frequency for the document's lifetime)
+
 
 // Fingerprint gate for the per-panel loaders: returns true (and the caller
 // returns) when the payload is byte-identical to the one the panel is
@@ -4027,6 +4030,44 @@ async function loadEconomy() {
           infra.join(" · ") + `</div>`;
       }
     }
+    // The development loop, one honest line per stage, from the same
+    // views the panels use (no synthetic data): shortage (a production
+    // order constrained on a resource), work (workers the game has at
+    // work), connection (transport ties the city already has), delivery
+    // (what the warehouse gained since the last render) and production
+    // (the plan above).
+    {
+      const loop = [];
+      try {
+        const co = await api("/v1/games/local/city-orders").catch(() => null);
+        const constrained = ((co && co.orders) || []).filter((o) =>
+          o.constraint === "resources" && (o.limit || 0) > 0);
+        loop.push("shortage — " + (constrained.length
+          ? constrained.map((o) => esc(o.order) + " (limit " + o.limit + ")").join(", ")
+          : "none right now"));
+      } catch (e) { loop.push("shortage — n/a"); }
+      const atWork = (state.civilians || []).filter((c) => c.order && typeof c.order === "object");
+      loop.push("work — " + (atWork.length
+        ? atWork.map((c) => (CIV_NAMES[c.type] || c.type) + " " +
+            Object.keys(c.order)[0].replace("_", " ")).join(", ")
+        : "none (pick a worker in the people panel below)"));
+      if (state.map && state.map.tiles) {
+        const ties = state.map.tiles.filter((t) => t && t.owner === state.human && t.railway).length;
+        loop.push("connection — " + ties + " of your tiles carry transport (depot, rail or pending rail)");
+      }
+      const nowWh = {};
+      Object.entries(j.warehouse || {}).forEach(([k, v]) => { if (v !== 0) nowWh[k] = v; });
+      const last = state.lastWarehouse || {};
+      const gained = Object.keys(nowWh).filter((k) => (nowWh[k] || 0) > (last[k] || 0))
+        .map((k) => k + " +" + (nowWh[k] - (last[k] || 0)));
+      const lost = Object.keys(nowWh).filter((k) => (nowWh[k] || 0) < (last[k] || 0))
+        .map((k) => k + " " + (nowWh[k] - (last[k] || 0)));
+      loop.push("delivery — " + ((gained.length || lost.length)
+        ? gained.concat(lost).join(", ") + " since the last render"
+        : "warehouse unchanged since the last render"));
+      state.lastWarehouse = nowWh;
+      h += `<div class='loop-line'>` + loop.join("<br>") + `</div>`;
+    }
     box.innerHTML = h;
   } catch (e) {
     if (e.status !== 401) box.innerHTML = `<span class='muted'>economy view unavailable (${esc(e.message || e.status)})</span>`;
@@ -4060,6 +4101,15 @@ async function loadPeople() {
   // F11: the picked worker is the player's draft (state.moveUnit); an
   // unchanged roster must not re-render the row and drop the pick.
   if (panelUnchanged("people", [peopleCivilians, peopleEngineers])) return;
+  // A worker's target list may be mid-interaction (tile buttons or
+  // the yes/no preview buttons are present). Rebuilding the box
+  // here would destroy that DOM (2026-11-29, F13 lane: the 3-second
+  // refresh ate the open list between the tile click and the
+  // confirm). Skip the refresh while buttons are live; once the
+  // interaction ends (the list holds only the outcome span, no
+  // buttons) the next refresh updates the row normally.
+  const wtOpen = box.querySelector(".work-targets");
+  if (wtOpen && wtOpen.querySelector("button")) return;
   box.innerHTML = "";
   if (!peopleCivilians.length && !peopleEngineers.length) {
     box.innerHTML = "<span class='muted'>no workers in service yet — recruit specialists in the orders panel above.</span>";
@@ -4092,6 +4142,138 @@ async function loadPeople() {
       row.appendChild(b);
     }
   }
+  // The original work workflows (F13): a worker is picked, the core's own
+  // classification lists where it can work (prospect / develop / rail /
+  // purchase), the tap previews the exact cost and duration, and the
+  // confirm issues the order. An active work order shows its cancel
+  // (the refund). All of it is the core's legality; a refusal is the
+  // core's own word and nothing changed.
+  if (peopleCivilians.length) {
+    box.insertAdjacentHTML("beforeend",
+      `<div class='econ-sec'>work (pick a worker, then choose where it works)</div>`);
+    for (const c of peopleCivilians) {
+      const w = document.createElement("div");
+      w.className = "work-row";
+      const order = c.order && typeof c.order === "object" ? c.order : null;
+      const atWork = order ? Object.keys(order)[0] : null;
+      w.innerHTML = `<span class='work-pick'><b>${CIV_NAMES[c.type] || c.type} #${c.unit}</b> ` +
+        `<span class='muted'>(tile ${c.tile})</span>` +
+        (atWork ? ` <span class='good'>— at work: ${esc(atWork.replace("_", " "))} (turns left ${order[atWork] && order[atWork].turns != null ? order[atWork].turns : "?"})</span>`
+                : ` <span class='muted'>— idle</span>`) + `</span>`;
+      const pick = document.createElement("button");
+      pick.className = "actionbtn small";
+      pick.textContent = "choose where it works";
+      pick.onclick = () => workTargetsFor(c, w, box);
+      w.appendChild(pick);
+      if (atWork) {
+        const cancel = document.createElement("button");
+        cancel.className = "actionbtn small";
+        cancel.textContent = "cancel (refund the cost)";
+        cancel.onclick = () => {
+          sendCommand("cancel_civilian_work", { unit: parseInt(String(c.unit), 10) })
+            .then(() => fullRefresh())
+            .catch((e) => { $("status").textContent = "refused: " + ((e.j && e.j.detail) || e.message || e.status); });
+        };
+        w.appendChild(cancel);
+      }
+      box.appendChild(w);
+    }
+  }
+
+
+function workTargetsFor(c, hostRow, box, _retries) {
+  const list = document.createElement("div");
+  list.className = "work-targets";
+  list.innerHTML = "<span class='muted'>asking the game where this worker can work…</span>";
+  hostRow.appendChild(list);
+  api(`/v1/games/local/civilians/${encodeURIComponent(String(c.unit))}/targets`)
+    .then((t) => {
+      if (!list.isConnected) {
+        // the panel re-rendered while the answer was in flight and
+        // destroyed this list with it; start again in the live panel
+        // (bounded: a re-render storm must not loop forever)
+        if ((_retries || 0) < 3) {
+          const row = box.querySelector(".work-row")
+            ? Array.from(box.querySelectorAll(".work-row"))
+                .find(r => r.textContent.indexOf("#" + c.unit) >= 0)
+            : null;
+          if (row) { workTargetsFor(c, row, box, (_retries || 0) + 1); return; }
+        }
+        return;
+      }
+      const kinds = {
+        prospect: "prospect (find hidden resources)",
+        develop_resource: "develop a home resource",
+        build_rail: "lay a rail link",
+        purchase_land: "purchase land",
+      };
+      const cmdOf = { prospect: "prospect", develop_resource: "develop_resource",
+        build_rail: "build_rail", purchase_land: "purchase_land" };
+      // The tile buttons are elements, not markup: building the header
+      // into an html string and then doing list.innerHTML = h wipes out
+      // the buttons that were appended before it (2026-11-29, F13 lane:
+      // the header "… N tile(s) offered" rendered with zero buttons
+      // behind it). Build everything as elements instead.
+      list.innerHTML = "";
+      let any = false;
+      for (const [k, label] of Object.entries(kinds)) {
+        const tiles = (t.targets && t.targets[k]) || [];
+        if (!tiles.length) continue;
+        any = true;
+        const hd = document.createElement("div");
+        hd.className = "muted";
+        hd.textContent = `${label} — ${t.counts ? t.counts[k] : tiles.length} tile(s) offered, first ${tiles.length}:`;
+        list.appendChild(hd);
+        for (const tile of tiles.slice(0, 8)) {
+          const b = document.createElement("button");
+          b.className = "actionbtn small";
+          b.textContent = "tile " + tile;
+          b.onclick = () => {
+            list.innerHTML = `<span class='muted'>previewing tile ${tile}…</span>`;
+            api(`/v1/games/local/civilians/${encodeURIComponent(String(c.unit))}/action/${tile}`)
+              .then((pv) => {
+                if (!list.isConnected) return; // re-rendered under us
+                list.innerHTML = "";
+                const cost = pv.cost != null ? pv.cost : 0;
+                const turns = pv.turns != null ? pv.turns : "?";
+                const note = document.createElement("div");
+                note.className = "muted";
+                note.textContent = `${pv.action} — cost ${cost} cash, ${turns} turn(s). ` +
+                  (pv.is_move ? "(this is a move)" : "Confirm?");
+                const yes = document.createElement("button");
+                yes.className = "actionbtn small";
+                yes.textContent = "yes, order it";
+                yes.onclick = () => {
+                  list.innerHTML = "<span class='muted'>ordering…</span>";
+                  sendCommand(cmdOf[k], { unit: parseInt(String(c.unit), 10), tile: tile })
+                    .then(() => fullRefresh())
+                    .catch((e) => {
+                      list.innerHTML = `<span class='bad'>refused: ${esc((e.j && e.j.detail) || e.message || e.status)}</span>`;
+                      $("status").textContent = "refused: " + ((e.j && e.j.detail) || e.message || e.status);
+                    });
+                };
+                const no = document.createElement("button");
+                no.className = "actionbtn small";
+                no.textContent = "no";
+                no.onclick = () => { workTargetsFor(c, hostRow, box); };
+                list.appendChild(note);
+                list.appendChild(yes);
+                list.appendChild(no);
+              })
+              .catch((e) => {
+                if (!list.isConnected) return;
+                list.innerHTML = `<span class='bad'>${esc(e.message || e.status)}</span>`;
+              });
+          };
+          list.appendChild(b);
+        }
+      }
+      if (!any) list.innerHTML = "<span class='muted'>the game offers no work tile for this worker right now (its targets are the dimmed tiles on the map).</span>";
+    })
+    .catch((e) => {
+      list.innerHTML = `<span class='bad'>${esc(e.message || e.status)}</span>`;
+    });
+}
   if (peopleEngineers.length) {
     box.insertAdjacentHTML("beforeend", `<div class='econ-sec'>engineers (build with these)</div>`);
     for (const en of peopleEngineers) {
@@ -4127,6 +4309,11 @@ const EVENT_LABELS = {
   close_newspaper: "read the newspaper",
   finish_player_orders: "ended the turn",
   answer_trade_offer: "answered a trade offer",
+  prospect: "sent a prospector to work",
+  develop_resource: "sent a worker to develop a resource",
+  build_rail: "sent an engineer to lay a rail link",
+  purchase_land: "purchased land",
+  cancel_civilian_work: "cancelled a work order",
   answer_diplomacy_offer: "answered a diplomatic offer",
   answer_diplomacy_war_join: "answered a war-join request",
   close_turn_deal_book: "reviewed the deal book",

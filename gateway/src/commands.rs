@@ -385,10 +385,38 @@ pub enum ActionKind {
     /// 0001 — no naming stop).
     EngineerConstruct { unit: i32, choice: String },
     /// `TCivMgr::HandleCivilianTileOrderAction`, restricted by the gateway to
-    /// the core's own `CivilianTileAction::MoveUnit` classification (anything
-    /// else — prospecting, development, rail, purchase — is reported, never
-    /// silently executed).
+    /// the core's own `CivilianTileAction::MoveUnit` classification.
+    /// Pure movement: immediate, no cost, no turn advance.
     MoveCivilian { unit: i32, tile: u32 },
+    /// The same classifier's prospecting branch (the original's
+    /// "click the tile with the prospector selected"): the unit moves onto
+    /// the tile and spends one turn searching for a hidden deposit. No
+    /// cost. Eligibility is the core's own (`civilian_target_eligible`):
+    /// land, the search-capability gate, and not yet revealed to you.
+    Prospect { unit: i32, tile: u32 },
+    /// The same classifier's development branch: your specialist moves
+    /// onto its own tile and raises the surface or extractive resource to
+    /// the next class. Cost 100 / 1000 / 5000 by the target class (the
+    /// core's own table, charged from the treasury up front), three turns
+    /// of work. Cancellation refunds the same rate.
+    DevelopResource { unit: i32, tile: u32 },
+    /// The same classifier's rail branches: the engineer lays the rail
+    /// link between its tile and the adjacent destination tile. Cost by
+    /// the destination terrain (the core's own table, 100..400), one turn;
+    /// the pending link is written on both tiles and the engineer moves
+    /// over. Cancellation removes the pending link and refunds.
+    BuildRail { unit: i32, tile: u32 },
+    /// The same classifier's purchase branch: the developer buys foreign
+    /// land carrying sellable resources. The retail dialog is two-stage
+    /// (preview cost, confirm); the preview endpoint carries the cost and
+    /// the core's own `confirm_developer_tile_purchase` re-checks
+    /// eligibility and the treasury when this order arrives.
+    PurchaseLand { unit: i32, tile: u32 },
+    /// `TCivMgr::HandleCivilianReportDecision` cancel branch: the working
+    /// or moving civilian returns to its order's source tile, its order
+    /// resets to idle, and the work cost is refunded at the original rate
+    /// (a pending rail link is removed first).
+    CancelCivilianWork { unit: i32 },
     /// One line of the retail Bid and Offers screen: `set_player_trade_order`
     /// in the core. A `Buy` posts a standing -1 bid (max four simultaneous;
     /// oil and fuel require the advanced production capability); `Sell`
@@ -460,6 +488,11 @@ impl ActionKind {
             Self::SetCityOrder { .. } => "set_city_order",
             Self::EngineerConstruct { .. } => "engineer_construct",
             Self::MoveCivilian { .. } => "move_civilian",
+            Self::Prospect { .. } => "prospect",
+            Self::DevelopResource { .. } => "develop_resource",
+            Self::BuildRail { .. } => "build_rail",
+            Self::PurchaseLand { .. } => "purchase_land",
+            Self::CancelCivilianWork { .. } => "cancel_civilian_work",
             Self::SetTradeOrder { .. } => "set_trade_order",
             Self::DiplomacyOrder { .. } => "diplomacy_order",
         }
@@ -520,6 +553,11 @@ fn allowed_args(action: &str) -> &'static [&'static str] {
         "set_city_order" => &["order", "quantity"],
         "engineer_construct" => &["unit", "choice"],
         "move_civilian" => &["unit", "tile"],
+        "prospect" => &["unit", "tile"],
+        "develop_resource" => &["unit", "tile"],
+        "build_rail" => &["unit", "tile"],
+        "purchase_land" => &["unit", "tile"],
+        "cancel_civilian_work" => &["unit"],
         "set_trade_order" => &["commodity", "order", "quantity"],
         "diplomacy_order" => &[
             "target", "kind", "grant_amount", "recurring", "policy_score", "confirm",
@@ -828,6 +866,34 @@ impl TryFrom<&CommandRequest> for ActionKind {
                 Ok(Self::MoveCivilian {
                     unit: i32::try_from(unit).map_err(|e| e.to_string())?,
                     tile: u32::try_from(tile).map_err(|_| "tile out of range (0..6480)".to_string())?,
+                })
+            }
+            "prospect" | "develop_resource" | "build_rail" | "purchase_land" => {
+                let unit = a
+                    .get("unit")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.unit is required (civilian unit id)")?;
+                let tile = a
+                    .get("tile")
+                    .and_then(|v| v.as_u64())
+                    .ok_or("args.tile is required (tile index 0..6480)")?;
+                let tile =
+                    u32::try_from(tile).map_err(|_| "tile out of range (0..6480)".to_string())?;
+                let unit = i32::try_from(unit).map_err(|e| e.to_string())?;
+                match req.action.as_str() {
+                    "prospect" => Ok(Self::Prospect { unit, tile }),
+                    "develop_resource" => Ok(Self::DevelopResource { unit, tile }),
+                    "build_rail" => Ok(Self::BuildRail { unit, tile }),
+                    _ => Ok(Self::PurchaseLand { unit, tile }),
+                }
+            }
+            "cancel_civilian_work" => {
+                let unit = a
+                    .get("unit")
+                    .and_then(|v| v.as_i64())
+                    .ok_or("args.unit is required (civilian unit id)")?;
+                Ok(Self::CancelCivilianWork {
+                    unit: i32::try_from(unit).map_err(|e| e.to_string())?,
                 })
             }
             "set_trade_order" => {

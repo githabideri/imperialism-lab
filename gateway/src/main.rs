@@ -570,6 +570,20 @@ async fn port_zones(
     Ok(Json(session.port_zones()))
 }
 
+/// `GET /v1/games/local/civilians/{unit}/targets` — the unit's actionable
+/// tiles by classification (F13 read model; the map-click target preview).
+async fn civilian_targets(
+    State(session): State<GameSession>,
+    headers: axum::http::HeaderMap,
+    Path(unit): Path<i32>,
+) -> Result<Json<serde_json::Value>, Response> {
+    authorize(&headers, &session)?;
+    match session.civilian_targets(unit) {
+        Ok((_rev, body)) => Ok(Json(body)),
+        Err((code, err)) => Err((code, Json(err)).into_response()),
+    }
+}
+
 /// `GET /v1/games/local/civilians/{unit}/action/{tile}` — the core's own
 /// classification of a (unit, destination) pair. `is_move` is the only case
 /// the `move_civilian` command will execute.
@@ -832,6 +846,7 @@ async fn main() {
         .route("/v1/games/local/towns", get(towns))
         .route("/v1/games/local/port-zones", get(port_zones))
         .route("/v1/games/local/civilians/{unit}/action/{tile}", get(civilian_action))
+        .route("/v1/games/local/civilians/{unit}/targets", get(civilian_targets))
         .route("/v1/games/local/map", get(map_view))
         .route("/v1/games/local/map/render", get(map_render_view))
         .route("/v1/games/local/ocean", get(ocean_view))

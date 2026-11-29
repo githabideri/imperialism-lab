@@ -161,7 +161,13 @@ pub fn civilians(&self) -> Value {
                 "tile": tile,
                 "x": x,
                 "y": y,
-                "order": u["order"].as_str().unwrap_or("?"),
+                // The order passes through verbatim: idle serializes as
+                // the string "idle", an active work order as its own
+                // object ({"lay_rail": {"segment": ..., "turns": n}}) so
+                // the UI can show the kind, the remaining turns and its
+                // cancel. as_str() collapsed both to "?" and the work
+                // panel could not tell an active worker from an idle one.
+                "order": u["order"].clone(),
             }));
         }
     }
@@ -972,9 +978,10 @@ pub fn port_zones(&self) -> Value {
 }
 
 /// GET /v1/games/local/civilians/{unit}/action/{tile} — the core's own
-/// classification of a (unit, destination) pair (`civilian_tile_action`).
-/// Read-only. `is_move` is true only for `MoveUnit`, the single
-/// classification the `move_civilian` command executes.
+/// classification of a (unit, destination) pair (`civilian_tile_action`),
+/// with the player-facing preview the original's map click shows before
+/// committing: the work kind, its cost, its duration, and which command
+/// would execute it. Read-only: no order is issued, no RNG draw.
 pub fn civilian_action(&self, unit: i32, tile: u32) -> Result<(u64, Value), (u64, Value)> {
     let tile16 = u16::try_from(tile)
         .map_err(|e| (0, json!({"error": "validation", "detail": format!("tile out of range: {e:?}")})))?;
@@ -983,6 +990,40 @@ pub fn civilian_action(&self, unit: i32, tile: u32) -> Result<(u64, Value), (u64
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     let uid = CivilianUnitId::from_serialized(unit);
     let action = c.state.civilian_tile_action(uid, tid);
+    // The preview numbers: the same tables the work commands use (the
+    // develop/rail costs come from the serialized tile; the purchase
+    // cost is the core's own pure function).
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let tile_v = snap["map"]["tiles"].get(tile16 as usize).cloned().unwrap_or(Value::Null);
+    let unit_v = snap["civilian_units"].get(&unit.to_string()).cloned().unwrap_or(Value::Null);
+    let (cost, turns, command) = match action {
+        CivilianTileAction::MoveUnit => (0, 0, Some("move_civilian")),
+        CivilianTileAction::Prospect => (0, 1, Some("prospect")),
+        CivilianTileAction::DevelopResource => {
+            let extractive = matches!(
+                unit_v.get("unit_type").and_then(|v| v.as_str()),
+                Some("miner") | Some("driller"));
+            let key = if extractive { "extractive" } else { "surface" };
+            let class = tile_v.get("development").and_then(|d| d.get(key))
+                .and_then(|v| v.as_i64()).unwrap_or(0);
+            (crate::session::develop_cost_by_class(class), 3, Some("develop_resource"))
+        }
+        CivilianTileAction::EngineerDirection14
+        | CivilianTileAction::EngineerDirection03
+        | CivilianTileAction::EngineerDirection25 => (
+            crate::session::rail_cost_by_terrain(
+                tile_v.get("terrain").and_then(|t| t.as_str()).unwrap_or(""),
+            ),
+            1,
+            Some("build_rail"),
+        ),
+        CivilianTileAction::PurchaseLand => (
+            c.state.developer_tile_purchase_cost(tid),
+            1,
+            Some("purchase_land"),
+        ),
+        _ => (0, 0, None),
+    };
     Ok((
         c.revision,
         json!({
@@ -990,6 +1031,9 @@ pub fn civilian_action(&self, unit: i32, tile: u32) -> Result<(u64, Value), (u64
             "tile": tile,
             "action": Self::tile_action_name(action),
             "is_move": action == CivilianTileAction::MoveUnit,
+            "command": command,
+            "cost": cost,
+            "turns": turns,
             "revision": c.revision,
         }),
     ))
@@ -1081,6 +1125,61 @@ pub fn engineers(&self) -> Value {
                                       "diplomacy_budget_base": diplo,
                                       "available": (treasury + diplo / 10).max(0)}})
 }
+    /// GET /v1/games/local/civilians/{unit}/targets — where this unit can
+    /// do what, in one server-side pass over the map (the original shows
+    /// the same by dimming the tiles it will not accept): a count per
+    /// classification plus bounded lists of the actionable tiles. The
+    /// classification is the player's own visible information (the map
+    /// shows unexplored tiles as unexplored; the resource KIND behind a
+    /// prospect tile is never part of this answer, F07). Read-only.
+    pub fn civilian_targets(&self, unit: i32) -> Result<(u64, Value), (StatusCode, Value)> {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        let uid = CivilianUnitId::from_serialized(unit);
+        let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+        // Only the player's own workers (the original's selection list).
+        if let Some(uv) = snap["civilian_units"].get(&unit.to_string()) {
+            if uv["owner_nation"].as_u64() != Some(c.human.get() as u64) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    json!({"error": "not_your_unit", "detail": "only your own workers have a target preview"}),
+                ));
+            }
+        } else {
+            return Err((
+                StatusCode::CONFLICT,
+                json!({"error": "no_such_unit", "detail": format!("unit {unit} is not in the state")}),
+            ));
+        }
+        let mut counts: std::collections::HashMap<&'static str, u32> = std::collections::HashMap::new();
+        let mut lists: serde_json::Map<String, Value> = serde_json::Map::new();
+        // (as_array() yields Option<&Vec>; .flatten() walks the elements
+        // — .into_iter() alone would yield the Vec itself once.)
+        for (i, _t) in snap["map"]["tiles"].as_array().into_iter().flatten().enumerate() {
+            let action = c.state.civilian_tile_action(uid, TileId::try_new(i as u16).unwrap());
+            let name = Self::tile_action_name(action);
+            *counts.entry(name).or_insert(0) += 1;
+            match action {
+                CivilianTileAction::Prospect => push_capped(&mut lists, "prospect", i),
+                CivilianTileAction::DevelopResource => push_capped(&mut lists, "develop_resource", i),
+                CivilianTileAction::EngineerDirection14
+                | CivilianTileAction::EngineerDirection03
+                | CivilianTileAction::EngineerDirection25 => {
+                    push_capped(&mut lists, "build_rail", i)
+                }
+                CivilianTileAction::PurchaseLand => push_capped(&mut lists, "purchase_land", i),
+                _ => {}
+            }
+        }
+        let counts = counts
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), json!(v)))
+            .collect::<serde_json::Map<String, Value>>();
+        Ok((
+            c.revision,
+            json!({"unit": unit, "counts": counts, "targets": lists, "revision": c.revision}),
+        ))
+    }
+
     pub fn booted(
         state: GameState,
         human_nation: MajorNationId,
@@ -2613,6 +2712,242 @@ fn tactical_view(c: &Core, human: MajorNationId) -> Value {
     })
 }
 
+// ---- F13: civilian work orders (the original's map-click vocabulary) ----
+
+/// F13: the ownership pre-check shared by every civilian command: only
+/// major-nation workers of the human. The core's civilian dialog has no
+/// foreign-unit path, and minor-owned units take the diplomatic-mission
+/// code paths that can panic in the reconstruction (the same gate
+/// move_civilian has applied since 2026-11-25). The unit is read from the
+/// serialized snapshot: the live struct's fields are crate-private.
+fn civilian_owned_by_human(c: &Core, unit: i32) -> Result<Value, (StatusCode, Value)> {
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    match snap["civilian_units"].get(&unit.to_string()) {
+        None => Err((
+            StatusCode::CONFLICT,
+            json!({"error": "no_such_unit", "detail": format!("unit {unit} is not in the state")}),
+        )),
+        Some(uv) => match uv.get("owner_nation").and_then(|v| v.as_u64()) {
+            Some(o) if o == c.human.get() as u64 => Ok(uv.clone()),
+            Some(o) if o < 8 => Err((
+                StatusCode::FORBIDDEN,
+                json!({"error": "not_your_unit",
+                       "detail": format!("unit {unit} belongs to nation {o}, not yours ({}); the original's civilian commands operate on your own workers only", c.human.get())}),
+            )),
+            Some(_) => Err((
+                StatusCode::CONFLICT,
+                json!({"error": "unsupported_unit",
+                       "detail": "worker orders support major-nation units (0-6) only"}),
+            )),
+            None => Err((
+                StatusCode::CONFLICT,
+                json!({"error": "no_such_unit", "detail": format!("unit {unit} has no owner in the state")}),
+            )),
+        },
+    }
+}
+
+/// The core's rail-cost table (upstream civilian_work.rs `rail_cost`):
+/// laying a link into a destination tile costs by its terrain.
+pub(crate) fn rail_cost_by_terrain(terrain: &str) -> i32 {
+    match terrain {
+        "plains" | "farmland" => 100,
+        "forest" | "desert" => 150,
+        "hills" => 200,
+        "swamp" => 300,
+        "mountain" => 400,
+        _ => 0,
+    }
+}
+
+/// The core's development-cost table (civilian_work.rs, the
+/// DevelopResource branch): the cost of advancing a resource from the
+/// given development class.
+pub(crate) fn develop_cost_by_class(class: i64) -> i32 {
+    match class {
+        0 => 100,
+        1 => 1_000,
+        _ => 5_000,
+    }
+}
+
+/// The core's fort-cost table (civilian_work.rs `fort_cost`): the refund
+/// a cancelled fort build pays back, by the tile's province fort level.
+fn fort_cost_by_level(level: &str) -> i32 {
+    match level {
+        "none" => 5_000,
+        "one" => 7_500,
+        "two" => 10_000,
+        _ => 0,
+    }
+}
+
+/// F13: the branch of the core's classifier this command asks for.
+/// The rail order is one order in the player's vocabulary but three
+/// classification variants in the core (the hex direction of the
+/// destination); the branch abstracts that.
+enum CivilianWorkBranch {
+    Prospect,
+    Develop,
+    Rail,
+}
+
+impl CivilianWorkBranch {
+    fn matches(&self, a: CivilianTileAction) -> bool {
+        match self {
+            Self::Prospect => a == CivilianTileAction::Prospect,
+            Self::Develop => a == CivilianTileAction::DevelopResource,
+            Self::Rail => matches!(
+                a,
+                CivilianTileAction::EngineerDirection14
+                    | CivilianTileAction::EngineerDirection03
+                    | CivilianTileAction::EngineerDirection25
+            ),
+        }
+    }
+    fn representative(&self) -> CivilianTileAction {
+        match self {
+            Self::Prospect => CivilianTileAction::Prospect,
+            Self::Develop => CivilianTileAction::DevelopResource,
+            Self::Rail => CivilianTileAction::EngineerDirection14,
+        }
+    }
+    fn phrase(&self) -> &'static str {
+        match self {
+            Self::Prospect => "prospecting",
+            Self::Develop => "resource development",
+            Self::Rail => "rail construction (an adjacent destination)",
+        }
+    }
+}
+
+/// F13: one civilian work order issued from the map (prospect / develop /
+/// rail). All three run through the core's own classifier and work-order
+/// path (`issue_civilian_tile_order`): the destination must classify as
+/// the command's branch for this unit, or the order is a clean refusal
+/// carrying the classification and no state is touched. On success the
+/// work order is queued exactly as the retail map click queues it and the
+/// turn does not advance (the retail map keeps the player in the orders
+/// window; the core's civilian phase completes the work over the
+/// following turns).
+fn apply_civilian_tile_work(
+    c: &mut Core,
+    req: &CommandRequest,
+    action: &ActionKind,
+    unit: i32,
+    tile: u32,
+    branch: CivilianWorkBranch,
+) -> Result<TurnStop, (StatusCode, Value)> {
+    let word = action.name();
+    let want = branch.representative();
+    let tile16 = u16::try_from(tile).map_err(|_| (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+    ))?;
+    let tid = TileId::try_new(tile16).ok_or_else(|| (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+    ))?;
+    let uid = CivilianUnitId::from_serialized(unit);
+    civilian_owned_by_human(c, unit)?;
+    let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+    let tile_v = snap["map"]["tiles"].get(tile16 as usize).cloned().unwrap_or(Value::Null);
+    // The player-facing numbers: the cost and duration the original's
+    // preview shows before the click commits.
+    let (cost, turns) = match want {
+        CivilianTileAction::Prospect => (0, 1),
+        CivilianTileAction::DevelopResource => {
+            let unit_type = snap["civilian_units"].get(&unit.to_string())
+                .and_then(|u| u.get("unit_type")).and_then(|v| v.as_str()).unwrap_or("");
+            let extractive = matches!(unit_type, "miner" | "driller");
+            let key = if extractive { "extractive" } else { "surface" };
+            let class = tile_v.get("development").and_then(|d| d.get(key))
+                .and_then(|v| v.as_i64()).unwrap_or(0);
+            (develop_cost_by_class(class), 3)
+        }
+        CivilianTileAction::EngineerDirection14
+        | CivilianTileAction::EngineerDirection03
+        | CivilianTileAction::EngineerDirection25 => {
+            let terrain = tile_v.get("terrain").and_then(|t| t.as_str()).unwrap_or("");
+            (rail_cost_by_terrain(terrain), 1)
+        }
+        _ => (0, 0),
+    };
+    // The core's own classification of (unit, destination).
+    let pre = c.state.civilian_tile_action(uid, tid);
+    if !branch.matches(pre) {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": format!("not_a_{word}"),
+                   "tile_action": GameSession::tile_action_name(pre),
+                   "detail": format!("the core classifies that destination as {} for this unit; {word} is issued only where it classifies as {}", GameSession::tile_action_name(pre), branch.phrase())}),
+        ));
+    }
+    match c.state.issue_civilian_tile_order(uid, tid) {
+        Ok(_) => {
+            let body = json!({
+                "unit": unit,
+                "tile": tile16,
+                "result": "ordered",
+                "work": word,
+                "cost": cost,
+                "turns": turns,
+                "note": format!("the work order is queued; it completes over the coming turns and the turn does not advance. Cancellation refunds the original cost (cancel_civilian_work).")
+            });
+            record_no_advance(c, req, action, &body);
+            Ok(stop_from_name(c.last_stop.as_deref()))
+        }
+        Err(CivilianOrderRejection::InsufficientFunds) => Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "insufficient_funds",
+                   "cost": cost,
+                   "detail": format!("the order costs {cost}; your available cash does not cover it (the construction cash is the treasury plus the diplomacy-budget share; see the engineers view)"),
+            }),
+        )),
+        Err(CivilianOrderRejection::Blocked) => Err((
+            StatusCode::CONFLICT,
+            json!({"error": "work_blocked", "detail": "the core refuses that destination for this unit"}),
+        )),
+        Err(other) => Err((
+            StatusCode::CONFLICT,
+            json!({"error": "rejected", "detail": format!("{other:?}")}),
+        )),
+    }
+}
+
+/// F13: the event bookkeeping for a work order that (like a retail map
+/// click) does NOT advance the turn driver: the event keeps the driver's
+/// current stop so the stop-driven gates are not clobbered, and the
+/// revision still moves (the state did change).
+fn record_no_advance(c: &mut Core, req: &CommandRequest, action: &ActionKind, body: &Value) {
+    c.seq += 1;
+    c.events.push_back(json!({
+        "seq": c.seq,
+        "request_id": req.request_id,
+        "action": action.name(),
+        "body": body,
+        "stop_after": c.last_stop.clone().unwrap_or_else(|| stop_name(&TurnStop::PlayerOrders).to_string()),
+        "revision": c.revision + 1,
+    }));
+    while c.events.len() > EVENT_CAP {
+        c.events.pop_front();
+    }
+}
+
+/// One entry into a bounded target list (the preview never enumerates
+/// more than 96 tiles of a kind; the counts carry the whole).
+fn push_capped(lists: &mut serde_json::Map<String, Value>, key: &str, i: usize) {
+    let arr = lists
+        .entry(key.to_owned())
+        .or_insert_with(|| json!(Vec::<u32>::new()))
+        .as_array_mut()
+        .expect("inserted an array");
+    if arr.len() < 96 {
+        arr.push(json!(i as u32));
+    }
+}
+
+
 fn apply_locked(
     c: &mut Core,
     human: MajorNationId,
@@ -3842,6 +4177,139 @@ fn run_action(
                 )),
             }
         }
+        // F13: the original's civilian work vocabulary. The classifier is
+        // the core's own; these commands execute exactly the branches
+        // move_civilian used to report.
+        ActionKind::Prospect { unit, tile } =>
+            apply_civilian_tile_work(c, req, action, *unit, *tile, CivilianWorkBranch::Prospect),
+        ActionKind::DevelopResource { unit, tile } =>
+            apply_civilian_tile_work(c, req, action, *unit, *tile, CivilianWorkBranch::Develop),
+        ActionKind::BuildRail { unit, tile } =>
+            apply_civilian_tile_work(c, req, action, *unit, *tile, CivilianWorkBranch::Rail),
+        ActionKind::PurchaseLand { unit, tile } => {
+            let tile16 = u16::try_from(*tile).map_err(|_| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+            ))?;
+            let tid = TileId::try_new(tile16).ok_or_else(|| (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "validation", "detail": "tile out of range (0..6480)"}),
+            ))?;
+            let uid = CivilianUnitId::from_serialized(*unit);
+            civilian_owned_by_human(c, *unit)?;
+            let pre = c.state.civilian_tile_action(uid, tid);
+            if pre != CivilianTileAction::PurchaseLand {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "not_a_purchase",
+                           "tile_action": GameSession::tile_action_name(pre),
+                           "detail": "the core classifies that destination differently; a land purchase exists only where a developer stands on eligible foreign land carrying sellable resources"}),
+                ));
+            }
+            // The core's own two-stage confirmation (preview above, confirm
+            // here): eligibility and the treasury are re-checked at issue.
+            let cost = c.state.developer_tile_purchase_cost(tid);
+            match c.state.confirm_developer_tile_purchase(uid, tid) {
+                Ok(()) => {
+                    let body = json!({
+                        "unit": unit,
+                        "tile": tile16,
+                        "result": "ordered",
+                        "work": "purchase_land",
+                        "cost": cost,
+                        "turns": 1,
+                        "note": "the land purchase completes over the coming turns (the tile becomes yours and its visible resources develop); the turn does not advance"
+                    });
+                    record_no_advance(c, req, action, &body);
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                Err(CivilianOrderRejection::InsufficientFunds) => Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "insufficient_funds",
+                           "cost": cost,
+                           "detail": format!("the land costs {cost}; your available cash does not cover it")}),
+                )),
+                Err(other) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "rejected", "detail": format!("{other:?}")}),
+                )),
+            }
+        }
+        ActionKind::CancelCivilianWork { unit } => {
+            let uid = CivilianUnitId::from_serialized(*unit);
+            let unit_v = civilian_owned_by_human(c, *unit)?;
+            let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
+            // Which order the unit carries (serialized: a string for the
+            // idle modes, {"kind": {...}} for a work order).
+            let order = unit_v.get("order").cloned().unwrap_or(Value::Null);
+            let kind = order.as_object().and_then(|o| o.keys().next()).cloned();
+            if matches!(
+                kind.as_deref(),
+                None | Some("idle") | Some("sleep") | Some("later") | Some("done")
+            ) {
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "nothing_to_cancel",
+                           "detail": "the unit has no active work order to cancel"}),
+                ));
+            }
+            // The refund, at the original rate, read from the core's own
+            // tables (the unit's current tile after the order moved it).
+            let cur_tile = unit_v.get("location")
+                .and_then(|l| l.get("OnMap")).or_else(|| unit_v.get("location")
+                    .and_then(|l| l.get("onMap"))).and_then(|v| v.as_u64()).unwrap_or(0);
+            let cur_tile_v = snap["map"]["tiles"].get(cur_tile as usize).cloned().unwrap_or(Value::Null);
+            let terrain = cur_tile_v.get("terrain").and_then(|t| t.as_str()).unwrap_or("");
+            let refund = match kind.as_deref() {
+                Some("redeploy") => 0,
+                Some("lay_rail") => rail_cost_by_terrain(terrain),
+                Some("build_depot") => 2_000,
+                Some("build_port") => 3_000,
+                Some("prospect") => 0,
+                Some("develop_resource") => {
+                    let extractive = matches!(
+                        unit_v.get("unit_type").and_then(|v| v.as_str()),
+                        Some("miner") | Some("driller"));
+                    let key = if extractive { "extractive" } else { "surface" };
+                    let class = cur_tile_v.get("development").and_then(|d| d.get(key))
+                        .and_then(|v| v.as_i64()).unwrap_or(0);
+                    develop_cost_by_class(class)
+                }
+                Some("build_fort") => {
+                    let level = cur_tile_v.get("province").and_then(|p| p.as_u64())
+                        .and_then(|p| snap["map"]["provinces"].get(p as usize))
+                        .and_then(|p| p.get("fort_level")).and_then(|v| v.as_str())
+                        .unwrap_or("none");
+                    fort_cost_by_level(level)
+                }
+                Some("purchase_land") => {
+                    // The unit's current tile is always a valid map tile in
+                    // this game; the fallback is only the degenerate case
+                    // of a corrupted snapshot (tile 0 is valid in every
+                    // map) and the refund then reads that tile.
+                    let tid = TileId::try_new(u16::try_from(cur_tile).unwrap_or(0))
+                        .unwrap_or_else(|| TileId::try_new(0).expect("tile 0 is always valid"));
+                    c.state.developer_tile_purchase_cost(tid)
+                }
+                _ => 0,
+            };
+            match c.state.cancel_civilian_work_order(uid) {
+                Ok(()) => {
+                    let body = json!({
+                        "unit": unit,
+                        "result": "cancelled",
+                        "refund": refund,
+                        "note": "the unit returns to its source tile, its order is idle, and the work cost is refunded at the original rate"
+                    });
+                    record_no_advance(c, req, action, &body);
+                    Ok(stop_from_name(c.last_stop.as_deref()))
+                }
+                Err(other) => Err((
+                    StatusCode::CONFLICT,
+                    json!({"error": "rejected", "detail": format!("the core refuses the cancellation: {other:?}")}),
+                )),
+            }
+        }
         ActionKind::SetTradeOrder {
             commodity,
             order,
@@ -4382,7 +4850,12 @@ fn permitted_phases(action: &ActionKind) -> &'static [i64] {
         // map during the player's orders (the internal driver phases are
         // tolerated too, mirroring city orders).
         ActionKind::EngineerConstruct { .. } => ENGINEER_CONSTRUCTION,
-        ActionKind::MoveCivilian { .. } => ENGINEER_CONSTRUCTION,
+        ActionKind::MoveCivilian { .. }
+        | ActionKind::Prospect { .. }
+        | ActionKind::DevelopResource { .. }
+        | ActionKind::BuildRail { .. }
+        | ActionKind::PurchaseLand { .. }
+        | ActionKind::CancelCivilianWork { .. } => ENGINEER_CONSTRUCTION,
         // The army and navy maps are both reached from the strategic map
         // during the player's orders window (the internal driver phases are
         // tolerated too, mirroring the civilian move); the orders execute in

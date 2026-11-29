@@ -219,6 +219,8 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>, naming:
                 "args": {"zone": "ocean zone ordinal (integer)"},
                 "effect": "organizes your unorganized warships in that zone into a task force (all selected); the player action that makes navy orders possible",
             }));
+            // F13: the original's civilian work vocabulary (see below).
+            push_civilian_work_actions(&mut actions);
         }
         p if p == 13 || p == 6 || p == 7 => {
             // (diplomacy/trade offers are also offered via the stop-driven
@@ -284,6 +286,7 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>, naming:
                 },
                 "effect": "sets the absolute order quantity on your home city; the turn then advances like a closed retail dialog",
             }));
+            push_civilian_work_actions(&mut actions);
             actions.push(json!({"action": "advance", "args": {}}));
         }
         p if p == 17 => {
@@ -302,6 +305,43 @@ fn legal_actions(state: &GameState, phase: i64, last_stop: Option<&str>, naming:
         }
     }
     json!(actions)
+}
+
+/// F13: the original's civilian map-click vocabulary as discovery entries.
+/// Every one of these runs the core's own classification of (unit,
+/// destination) first; a mismatched destination is a clean refusal that
+/// names the classification (the preview endpoint carries it too).
+fn push_civilian_work_actions(actions: &mut Vec<Value>) {
+    actions.push(json!({
+        "action": "move_civilian",
+        "args": {"unit": "your civilian unit id (integer)", "tile": "destination tile (0..6480)"},
+        "effect": "pure movement of one of your workers (immediate, free, no turn advance)",
+    }));
+    actions.push(json!({
+        "action": "prospect",
+        "args": {"unit": "your prospector's id", "tile": "a land tile not yet revealed to you (0..6480)"},
+        "effect": "one turn of searching for a hidden deposit (no cost)",
+    }));
+    actions.push(json!({
+        "action": "develop_resource",
+        "args": {"unit": "your specialist's id", "tile": "your own tile carrying a developable resource (0..6480)"},
+        "effect": "develop the resource to the next class (3 turns; cost 100/1000/5000 by the class it leaves)",
+    }));
+    actions.push(json!({
+        "action": "build_rail",
+        "args": {"unit": "your engineer's id", "tile": "the adjacent destination tile (0..6480)"},
+        "effect": "lay the rail link between the engineer's tile and the destination (1 turn; cost by destination terrain)",
+    }));
+    actions.push(json!({
+        "action": "purchase_land",
+        "args": {"unit": "your developer's id", "tile": "foreign land carrying sellable resources (0..6480)"},
+        "effect": "buy the land and develop its visible resources (1 turn; cost from the core's purchase table — the overseas development step)",
+    }));
+    actions.push(json!({
+        "action": "cancel_civilian_work",
+        "args": {"unit": "your worker's id (integer)"},
+        "effect": "cancel the unit's current work order: it returns to its source tile, the work cost is refunded at the original rate",
+    }));
 }
 
 /// Pending-decision readout for the current stop (the caller sees the offer
