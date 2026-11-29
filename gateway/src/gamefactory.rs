@@ -58,10 +58,22 @@ impl GameSetup {
         let mode = v["mode"].as_str().unwrap_or("");
         match mode {
             "random" => {
-                let nation = v["nation"].as_u64().unwrap_or(2) as u8;
-                if nation > 6 {
-                    return Err("nation must be 0..=6 (the seven player nations)".into());
-                }
+                // R10: checked narrowing at the boundary. The old code
+                // cast FIRST (`as u8`) and only then range-checked, so
+                // an oversized value wrapped silently (258 became 2 and
+                // started a game as a different nation than requested).
+                let nation = match v["nation"].as_u64() {
+                    None => 2,
+                    Some(n) => {
+                        let n8 = u8::try_from(n).map_err(|_| "nation must fit u8")?;
+                        if n8 > 6 {
+                            return Err(
+                                "nation must be 0..=6 (the seven player nations)".to_owned(),
+                            );
+                        }
+                        n8
+                    }
+                };
                 let difficulty = match v["difficulty"].as_str().unwrap_or("normal") {
                     "introductory" => Difficulty::Introductory,
                     "easy" => Difficulty::Easy,
@@ -74,9 +86,15 @@ impl GameSetup {
                         ))
                     }
                 };
+                // R10: checked narrowing (the old `as u32` wrapped
+                // silently for values above u32::MAX).
+                let clock = match v["random_clock"].as_u64() {
+                    Some(c) => u32::try_from(c).map_err(|_| "random_clock must fit u32")?,
+                    None => 0,
+                };
                 Ok(Self::Random {
                     seed_text: v["seed_text"].as_str().unwrap_or("42").to_owned(),
-                    clock: v["random_clock"].as_u64().unwrap_or(0) as u32,
+                    clock,
                     nation,
                     difficulty,
                 })
@@ -86,15 +104,23 @@ impl GameSetup {
                 if id > 15 {
                     return Err("scenario_id must be 0..=15".into());
                 }
-                let nation = v["nation"].as_u64();
-                if let Some(n) = nation {
-                    if n > 6 {
-                        return Err("nation must be 0..=6 (the seven player nations)".into());
+                // R10: checked narrowing (the old `n as u8` wrapped
+                // silently).
+                let nation = match v["nation"].as_u64() {
+                    None => None,
+                    Some(n) => {
+                        let n8 = u8::try_from(n).map_err(|_| "nation must fit u8")?;
+                        if n8 > 6 {
+                            return Err("nation must be 0..=6 (the seven player nations)".into());
+                        }
+                        Some(n8)
                     }
-                }
+                };
+                // `id` is range-checked above to 0..=15.
+                let id8 = u8::try_from(id).map_err(|_| "scenario_id must fit u8")?;
                 Ok(Self::Scenario {
-                    id: id as u8,
-                    nation: nation.map(|n| n as u8),
+                    id: id8,
+                    nation,
                 })
             }
             _ => Err(format!("unknown mode `{mode}` (random, scenario)")),

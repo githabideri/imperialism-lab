@@ -1,0 +1,101 @@
+diff --git a/rust/crates/imperialism-core/src/navy_orders/player.rs b/rust/crates/imperialism-core/src/navy_orders/player.rs
+index 1d39ddf..f1102dc 100644
+--- a/rust/crates/imperialism-core/src/navy_orders/player.rs
++++ b/rust/crates/imperialism-core/src/navy_orders/player.rs
+@@ -607,6 +607,96 @@ impl GameState {
+         }
+     }
+ 
++    // ------------------------------------------------------------------
++    // Lab adapter surface (patch 0009): the headless gateway reproduces
++    // this exact player path (TNavyMgr::DoTileClick order/target
++    // pairing) as its navy-order validation. These are thin public
++    // wrappers over the existing pinned logic; no behavior change.
++    // ------------------------------------------------------------------
++
++    /// `TTaskForce::IsValidTarget(Zone*)` + mouse code (0x00554300) as a
++    /// query: 0x0c = patrol at own port, 0x0d = sail to own port,
++    /// 0x0e = blockade against a hostile port adjacent to the force's
++    /// current zone, 0x0f = sail, 1 = not offered.
++    pub fn navy_zone_map_order(&self, force: TaskForceId, candidate: OceanZoneId) -> i32 {
++        self.navy_mouse_code_for_zone(force, candidate)
++    }
++
++    /// `TTaskForce::IsValidTarget(Province*)` + mouse code
++    /// (0x00554460) as a query: 0x10 = marines landing onto a province
++    /// owned by an established-war nation, 1 = not offered.
++    pub fn navy_province_map_order(
++        &self,
++        force: TaskForceId,
++        province: ProvinceId,
++    ) -> i32 {
++        self.navy_mouse_code_for_province(force, province)
++    }
++
++    /// `TDiplomacyTurnStateManager::AreAtWar` with the turn-stamp nuance
++    /// (diplomacy_phase/mod.rs:227, navy_orders/execution.rs:227) as a
++    /// query: the two nations are at war AND the war relationship was
++    /// NOT stamped on the current economic turn (a declaration made
++    /// this turn is not yet "established" for these purposes).
++    pub fn established_war(&self, source: NationId, target: NationId) -> bool {
++        self.war_stamp_stale(source, target)
++    }
++
++    /// `TZone::LightUp` (IMPERIALISM 0x00560ba0) reach preparation as a
++    /// pure predicate, for validating marines landing targets.
++    ///
++    /// In retail the runtime flag is prepared by the map picture
++    /// context (`TMapUberPicture::FocusOnForce`, 0x00597810):
++    /// `ResetZoneActivity` (0x00560e20) clears every
++    /// `Province::navyOrderReachable`, then the force's own zone lights
++    /// up with the worst (lowest) speed of its selected ships, and only
++    /// that zone's SECONDARY (city) neighbors get marked. The recursion
++    /// through the PRIMARY (sea) neighbor graph is depth-limited and
++    /// carries the mark-cities flag as false, so it tracks the zone
++    /// highlight but never re-marks cities: the reachable province set
++    /// is exactly "secondary neighbors of the force's zone, and at
++    /// least one selected ship has strictly positive speed".
++    ///
++    /// The pinned Rust has no map picture, so the flag is never
++    /// prepared at runtime (it defaults false; only values imported
++    /// from save or scenario files survive), and a fresh random world
++    /// would reject every marines province target. This predicate
++    /// reproduces that preparation read-only, without touching the
++    /// serialized flag (no save-digest impact).
++    pub fn province_navy_order_reachable(
++        &self,
++        force: TaskForceId,
++        province: ProvinceId,
++    ) -> bool {
++        let Some(entry) = self.task_force(force) else {
++            return false;
++        };
++        // `TTaskForce::IsValidTarget(Province*)`: any selected ship.
++        if !entry.ships.values().any(|&selected| selected) {
++            return false;
++        }
++        // Light-up depth is the slowest selected ship's speed; with
++        // zero depth no city is marked at all.
++        let mut worst = 10_000_i32;
++        for (&ship_id, &selected) in &entry.ships {
++            if !selected {
++                continue;
++            }
++            let Some(ship) = self.ship(ship_id) else {
++                continue;
++            };
++            worst = worst.min(descriptor_weight(ship.ship_type));
++        }
++        if worst == 10_000 || worst <= 0 {
++            return false;
++        }
++        // `LightUp(origin, depth, true)` at the force's own zone: the
++        // marked cities are exactly that zone's secondary neighbors.
++        self.zone(entry.location)
++            .secondary_neighbors
++            .contains(&province)
++    }
++
+     fn port_zone_owned_by(&self, zone: OceanZoneId, nation: NationId) -> bool {
+         let Some(ZoneKind::PortZone(port)) = self.ocean.zones.get(usize::from(zone.get())) else {
+             return false;

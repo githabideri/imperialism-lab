@@ -224,8 +224,10 @@ fn major_nation_name(majors: &serde_json::Map<String, Value>, id: u8) -> String 
 /// work and the production plan. Pure: only reads the state (the food
 /// forecast is the core's own pure PretendToEat, ported above).
 pub fn city_economy(session: &GameSession) -> Value {
-    let snap = session.state_snapshot();
-    let human = session.human_nation();
+    // R04: one locked read for both (the snapshot and the human nation
+    // used to come from two separate locks and could straddle a racing
+    // replacement).
+    let (snap, human) = session.state_and_human();
 
     let majors = snap
         .get("nations")

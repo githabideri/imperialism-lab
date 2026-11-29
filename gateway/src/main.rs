@@ -15,6 +15,7 @@
 //! Tailscale Serve fronts this port for tailnet clients; the token stays
 //! required behind Serve.
 
+mod build;
 mod commands;
 mod economy;
 mod gamefactory;
@@ -34,48 +35,8 @@ use axum::{
 use commands::CommandRequest;
 use gamefactory::NATION_NAMES;
 use observation::phase_name;
-use session::GameSession;
+use session::{decode_checkpoint_doc, DecodedCheckpoint, GameSession};
 
-/// Pinned upstream commit the path deps must resolve to (docs/UPSTREAM_FINDINGS.md).
-pub const UPSTREAM_COMMIT: &str = "a46830297f984167c4e0bfb9633030b284476e19";
-
-/// Compile-time build stamp (R09): the verified source identity this binary
-/// was compiled from — the upstream pin, the expected tree hash, the ordered
-/// patch hashes and a generic build-host class. scripts/build-gateway.sh writes
-/// build_stamp.json next to this file before each build; include_str! bakes it
-/// in, so a running binary reports what it was built from, not what the
-/// checkout says now. A committed default keeps the crate buildable even
-/// outside build-gateway.sh.
-const BUILD_STAMP: &str = include_str!("build_stamp.json");
-
-/// The /v1/health `build` object: the source identity embedded in this binary
-/// (the expected tree hash, the build-host class, and the ordered patch
-/// hashes). Parsed once, lazily, from the compile-time stamp — no per-request
-/// file reads.
-fn build_identity() -> serde_json::Value {
-    static ONCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    let stamp = ONCE.get_or_init(|| match serde_json::from_str::<serde_json::Value>(BUILD_STAMP) {
-        Ok(v) => v,
-        Err(e) => panic!("malformed compile-time build stamp: {e}"),
-    });
-    let mut obj = serde_json::json!({
-        "tree": stamp.get("expected_tree").and_then(|v| v.as_str()).unwrap_or(""),
-        "build_host_class": stamp.get("build_host_class").and_then(|v| v.as_str()).unwrap_or(""),
-    });
-    if let Some(arr) = stamp.get("patches").and_then(|v| v.as_array()) {
-        let mut m = serde_json::Map::new();
-        for p in arr {
-            if let (Some(name), Some(sha)) = (
-                p.get("name").and_then(|v| v.as_str()),
-                p.get("sha256").and_then(|v| v.as_str()),
-            ) {
-                m.insert(name.to_owned(), serde_json::Value::String(sha.to_owned()));
-            }
-        }
-        obj["patches"] = serde_json::Value::Object(m);
-    }
-    obj
-}
 
 fn env_str(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
@@ -135,70 +96,32 @@ fn boot() -> GameSession {
         gamefactory::GameSetup::Checkpoint { path } => {
             // Restore from a checkpoint file (a state serialized at the
             // PlayerOrders boundary by POST /v1/games/local/checkpoint).
+            // R11: the SAME validating decoder as in-session restore —
+            // one code path, one set of rules. A boot from a broken
+            // checkpoint is a startup failure (panic), as before.
             let raw = std::fs::read_to_string(path)
                 .unwrap_or_else(|e| panic!("checkpoint {path}: {e}"));
             let doc: serde_json::Value = serde_json::from_str(&raw)
                 .unwrap_or_else(|e| panic!("checkpoint {path}: bad json: {e}"));
-            let version = doc.get("version").and_then(serde_json::Value::as_u64).unwrap_or(1);
-            if !matches!(version, 1 | 2) {
-                panic!("checkpoint {path}: unsupported version {version}");
-            }
-            if doc.get("phase").and_then(serde_json::Value::as_i64) != Some(5) {
-                panic!("checkpoint {path}: not saved at a PlayerOrders boundary");
-            }
-            let mut state: imperialism_core::GameState = serde_json::from_value(
-                doc.get("state").cloned().unwrap_or(serde_json::Value::Null),
-            )
-            .unwrap_or_else(|e| panic!("checkpoint {path}: bad state: {e}"));
-            // F05: v2 is an exact-continuation format — the continuation
-            // metadata is required, not optional; a v2 document missing
-            // it is refused instead of silently downgraded. v1 documents
-            // predate the metadata and take the compatibility path.
-            if version == 2 {
-                match (
-                    doc.get("region_marker_id").and_then(serde_json::Value::as_i64),
-                    doc.get("interior_planning").cloned(),
-                ) {
-                    (Some(id), Some(ip)) if !ip.is_null() => {
-                        state.set_region_marker_id(id as i32);
-                        let items: Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)> =
-                            serde_json::from_value(ip)
-                                .unwrap_or_else(|e| panic!("checkpoint {path}: bad interior_planning: {e}"));
-                        state.restore_interior_planning(&items);
-                    }
-                    _ => panic!(
-                        "checkpoint {path}: v2 document missing continuation metadata (region_marker_id / interior_planning)"
-                    ),
-                }
-            } else {
-                eprintln!("imperialism-lab gateway: {path}: v1 compatibility restore (retail-faithful reset of continuation metadata)");
-            }
-            if observation::phase_of(&state) != 5 {
-                panic!("checkpoint {path}: restored state is not at the PlayerOrders boundary (phase {})",
-                    observation::phase_of(&state));
-            }
-            // The app re-injects the retail story-id catalog on every load
-            // The app re-injects the retail story-id catalog on every load
-            // (ui/load_save.rs); the serialized state does not carry it.
-            state.set_game_data(imperialism_core::GameData::from_news_story_ids(
-                assets.news_table().story_ids().to_vec(),
-            ));
-            let nation_u = doc
-                .get("human_nation")
-                .and_then(serde_json::Value::as_u64)
-                .expect("checkpoint human_nation");
-            let human = imperialism_core::MajorNationId::try_new(nation_u as u8)
-                .unwrap_or_else(|| panic!("checkpoint {path}: bad nation {nation_u}"));
-            let seed = doc.get("seed").and_then(serde_json::Value::as_u64).unwrap_or(42) as u32;
-            let econ = doc
-                .pointer("/turn/economic_turn")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
+            let decoded: DecodedCheckpoint =
+                decode_checkpoint_doc(path, &doc, &assets)
+                    .unwrap_or_else(|(_status, body)| {
+                        panic!(
+                            "checkpoint {path}: {}",
+                            body
+                                .get("detail")
+                                .and_then(|d| d.as_str())
+                                .unwrap_or("invalid checkpoint")
+                        )
+                    });
+            let econ = decoded.econ_turn;
             eprintln!(
-                "imperialism-lab gateway: RESTORED from {path} (human {}, turn {econ}, seed {seed})",
-                human.get()
+                "imperialism-lab gateway: RESTORED from {path} (human {human}, turn {econ}, seed {seed})",
+                human = decoded.human.get(),
+                econ = econ,
+                seed = decoded.seed,
             );
-            (state, human, seed)
+            (decoded.state, decoded.human, decoded.seed)
         }
         other => {
             let created = gamefactory::create_game(&assets, runtime_seed, other)
@@ -316,12 +239,12 @@ async fn health(State(session): State<GameSession>) -> impl IntoResponse {
         StatusCode::OK,
         Json(serde_json::json!({
             "ok": true,
-            "upstream_commit": UPSTREAM_COMMIT,
+            "upstream_commit": build::UPSTREAM_COMMIT,
             "sessions_enabled": session.sessions_enabled(),
             "checkpoint_dir": session.checkpoint_dir(),
             // R09: what this binary was compiled from (tree + ordered patch
             // hashes + build-host class), independent of the live checkout.
-            "build": build_identity(),
+            "build": build::build_identity(),
         })),
     )
 }
@@ -736,18 +659,12 @@ async fn new_game(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, Response> {
     authorize(&headers, &session)?;
-    // F12: a client may prove it is replacing the game it last
-    // observed; a different generation is a conflict, not a silent
-    // replacement of a game the client has not seen.
-    if let Some(expected) = body["expected_session_id"].as_u64() {
-        if expected != session.session_id() {
-            return Ok((StatusCode::CONFLICT,
-                Json(serde_json::json!({"error": "stale_session",
-                                        "expected": expected,
-                                        "actual": session.session_id()}))));
-        }
-    }
-    let (status, resp) = session.new_game(&body).await;
+    // R04: no pre-lock check here — the session captures (session_id,
+    // revision) under the mutation lock and checks expected_session_id
+    // in the same critical section (GameSession::new_game), so the
+    // check and the replace can never race.
+    let expected = body.get("expected_session_id").and_then(|v| v.as_u64());
+    let (status, resp) = session.new_game(&body, expected).await;
     Ok((status, Json(resp)))
 }
 
@@ -780,17 +697,13 @@ async fn checkpoints_load(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, Response> {
     authorize(&headers, &session)?;
-    // F12: same replacement-proof as new-game.
-    if let Some(expected) = body["expected_session_id"].as_u64() {
-        if expected != session.session_id() {
-            return Ok((StatusCode::CONFLICT,
-                Json(serde_json::json!({"error": "stale_session",
-                                        "expected": expected,
-                                        "actual": session.session_id()}))));
-        }
-    }
+    // R04: no pre-lock check here — the session captures (session_id,
+    // revision) under the mutation lock and checks expected_session_id
+    // in the same critical section (GameSession::load_checkpoint), so
+    // the check and the replace can never race.
+    let expected = body.get("expected_session_id").and_then(|v| v.as_u64());
     let name = body["name"].as_str().unwrap_or("");
-    let (status, resp) = session.load_checkpoint(name);
+    let (status, resp) = session.load_checkpoint(name, expected);
     Ok((status, Json(resp)))
 }
 

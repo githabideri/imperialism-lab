@@ -500,3 +500,23 @@ button.
   fort/rail/depot label mapping, newspaper content) - next in the
   roadmap backlog; this round corrected only the two confirmed
   presentation/legality defects.
+
+## Patch 0009 — the navy-order player-path predicates (lab-only, 2026-11-29)
+
+The retail navy phase validates player orders directly in
+`TNavyMgr::ProcessNavyOrder` (IMPERIALISM 0x00550310) and the AI mirror
+(`ProcessAinNavyOrders`, 0x00550d30): a 0x01 "sail" must be a
+hop-distance-reachable zone for the selected force (worst selected ship
+speed, `GetSpeed`), a 0x06 "marines" must be a province with an
+established war at the force's nation, and a 0x14 "blockade" requires a
+hostile port zone. The original has NO standalone boolean for these
+predicates (only the `TZone::navy_order_reachable` flag, set for the
+selected force during the phase); the gateway's order surface therefore
+gets two thin read-only functions added by patch 0009
+(`established_war`, `province_navy_order_reachable` — the last one
+reproduces `TZone::LightUp`, IMPERIALISM 0x00560ba0, on a local copy
+without touching the stored flag) plus an order/target pairing table
+(`navy_order_valid_target`) mirroring the 0x00550310 branches. The
+`navy_zone_is_valid_target` hop-reach check (0x00550310:24-47) is
+pre-existing. All upstream logic verified against the pinned decomp at
+`a46830297f984167c4e0bfb9633030b284476e19`.

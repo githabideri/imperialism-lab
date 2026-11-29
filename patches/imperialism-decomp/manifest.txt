@@ -2,14 +2,14 @@
 # consumed by manifest-check.sh, apply.sh, verify.sh and the build stamp
 pin a46830297f984167c4e0bfb9633030b284476e19
 #
-# expected_tree: the content-addressed git tree object of (pin + all eight
+# expected_tree: the content-addressed git tree object of (pin + all nine
 # patches above, in order). Computed ONCE by materializing the pin in a
 # throwaway worktree, applying the patches, building a temp index with the
 # documented build-output excludes, and `git write-tree`. verify.sh
 # rebuilds that same tree from a live checkout (read-tree HEAD + add -A with
 # the same excludes) and compares the two hashes, so verification is
 # independent of git's abbreviated-hash width and of staged/unstaged state.
-expected_tree=e356dab90999ea98f6750d52c7a10861a1390b5f
+expected_tree=860bedb9740c6074cc708b1b1c4a7710049a2bb5
 0001-depot-port-naming-fidelity.patch a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99
 0002-capital-placement-fidelity.patch 5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7
 0003-scenario-sea-zone-densify.patch 5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d
@@ -18,3 +18,4 @@ expected_tree=e356dab90999ea98f6750d52c7a10861a1390b5f
 0006-eliminated-major-guards.patch da28bb4c63273125c876ccb339c7bd9e4280adc82c086c49fb1980b10bcbd7c3
 0007-shipid-key-deserialize.patch 67fa1c421e9add4015bcab295c408a4f54142ba88d69f244abc8a02367cd2f48
 0008-town-naming-fidelity.patch 385864d50c95febc84ccc1f258ded08cc2b4fcf8cb2c8e01e0975cac4e0029b3
+0009-navy-order-player-path.patch 6f5e07ab36ccc9c5d155c557b58caee0dc3a0c625cfd4432bc0fe6cc445e4dfe

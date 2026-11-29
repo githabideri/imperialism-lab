@@ -19,4 +19,4 @@ while read -r name hash; do
   actual=$(sha256sum "$name" | cut -d" " -f1)
   [ "$actual" = "$hash" ] || { echo "FAIL: hash mismatch $name" >&2; exit 1; }
 done < <(grep -v "^#" manifest.txt | grep -v "^pin " | grep -v "^expected_tree=")
-echo "OK: manifest verified (8 patches, pin $pin, tree $expected)"
+echo "OK: manifest verified (9 patches, pin $pin, tree $expected)"

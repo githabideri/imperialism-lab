@@ -18,6 +18,11 @@ use imperialism_core::{
 };
 use serde_json::{Value, json};
 
+/// The per-major interior-minister planning records a lab checkpoint
+/// carries (one entry per major the state carries).
+type InteriorPlanningItems =
+    Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>;
+
 use crate::commands::{ActionKind, CommandRequest, DiplomacyOrderKind, TradeOrderKind};
 use crate::observation::{self, phase_of};
 
@@ -122,6 +127,21 @@ fn accepted_envelope(revision: u64, request_id: &str, body: Value, replayed: boo
         env["replayed"] = json!(true);
     }
     env
+}
+
+/// F12/R04: the session identity of a FRESH boot — process-unique, not
+/// 0. Derived from the boot-time clock and the process id, so the small
+/// counter values of any previous process can never match this one:
+/// a stale browser tab still holding the pre-restart (session_id,
+/// revision) pair gets `409 stale_session` on its next command after a
+/// restart, and re-observes instead of mutating the new game. The first
+/// game replacement increments it further.
+fn boot_session_id() -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    now ^ ((std::process::id() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
 }
 
 /// A single command application under the session lock.
@@ -675,7 +695,9 @@ pub fn army_destinations(&self, from: u32) -> Value {
     let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
     let human = c.human;
     let snap = serde_json::to_value(&c.state).unwrap_or_else(|_| json!({}));
-    let from_p = match ProvinceId::try_new(from as u16) {
+    // R10: checked narrowing at the boundary (a u32 above 65535
+    // would wrap silently with a bare cast).
+    let from_p = match u16::try_from(from).ok().and_then(ProvinceId::try_new) {
         Some(p) => p,
         None => return json!({
             "human": human.get(), "from": from, "movable": false, "destinations": []
@@ -1236,7 +1258,7 @@ pub fn engineers(&self) -> Value {
                 poisoned: false,
             end: None,
                 revision: 0,
-                session_id: 0,
+                session_id: boot_session_id(),
                 events: VecDeque::new(),
                 seq: 0,
                 replay_order: Vec::new(),
@@ -1287,6 +1309,15 @@ pub fn engineers(&self) -> Value {
     /// game reproduces the uninterrupted continuation exactly.
     pub fn checkpoint_document(&self) -> Result<serde_json::Value, String> {
         let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        Self::checkpoint_document_locked(&core)
+    }
+
+    /// Locked variant of [`checkpoint_document`]: the caller already
+    /// holds the mutation lock. The replacement commit path uses it to
+    /// snapshot the EXACT state it is about to displace under the same
+    /// lock (R04: a pre-lock snapshot could silently overwrite a
+    /// command that committed in between).
+    fn checkpoint_document_locked(core: &Core) -> Result<serde_json::Value, String> {
         if core.poisoned {
             return Err("session poisoned (core panic): no checkpoint possible".into());
         }
@@ -1313,6 +1344,12 @@ pub fn engineers(&self) -> Value {
             "phase": phase,
             "human_nation": core.human.get(),
             "seed": core.seed,
+            // R11: the verified build identity of the WRITER — the same
+            // object /v1/health reports (upstream pin, expected tree
+            // hash, ordered patch hashes). Informational on read: a
+            // cross-build mismatch usually fails serde first, but when
+            // it does not, the mismatch is visible instead of a mystery.
+            "provenance": crate::build::build_identity(),
             // Lab-checkpoint-only metadata (not part of the retail .imp
             // format): the live region-marker counter. The core's
             // next_region_marker_id is skip_serializing (retail saves
@@ -1324,6 +1361,7 @@ pub fn engineers(&self) -> Value {
             // which retail saves do not carry and a load resets. Without
             // them the restored minister re-requests work already in
             // flight (patch 0005; audit in docs/UPSTREAM_FINDINGS.md).
+            // The writer stores one entry per major the state carries.
             "interior_planning": core.state.interior_planning(),
             "turn": turn,
             "state": state_value,
@@ -1332,6 +1370,18 @@ pub fn engineers(&self) -> Value {
 
     pub fn human_nation(&self) -> MajorNationId {
         self.core.lock().unwrap_or_else(|e| e.into_inner()).human
+    }
+
+    /// R04: the state snapshot and the human nation from ONE locked
+    /// read. The presentation modules used to take them under two
+    /// separate locks, which could yield a snapshot and a human nation
+    /// from different generations across a racing replacement.
+    pub fn state_and_human(&self) -> (Value, MajorNationId) {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            serde_json::to_value(&c.state).unwrap_or_else(|_| json!({})),
+            c.human,
+        )
     }
 
     /// The state as a JSON value (the single representation the whole
@@ -1442,59 +1492,214 @@ pub fn engineers(&self) -> Value {
         ))
     }
 
-    pub fn auto_checkpoint_before_replace(&self) -> Result<Option<String>, (StatusCode, Value)> {
-        match self.checkpoint_document() {
+}
+
+/// R04: the identity captured by the shared replacement path (new
+/// game AND checkpoint load): the (session_id, revision) pair of
+/// the game about to be displaced, taken under the mutation lock.
+struct ReplacementCapture {
+    session_id: u64,
+    revision: u64,
+}
+
+/// R04: the prepared new game the shared replacement path will
+/// commit.
+enum PreparedGame {
+    NewGame {
+        state: GameState,
+        human: MajorNationId,
+        seed: u32,
+        setup_desc: String,
+    },
+    Checkpoint {
+        name: String,
+        state: GameState,
+        human: MajorNationId,
+        seed: u32,
+        econ_turn: u64,
+    },
+}
+
+impl GameSession {
+    /// Step 2 of the shared replacement path: capture (session_id,
+    /// revision) under the mutation lock. The optional
+    /// expected_session_id check happens in the SAME critical section,
+    /// so there is no window between the check and the replace.
+    fn capture_replacement(
+        &self,
+        expected: Option<u64>,
+    ) -> Result<ReplacementCapture, (StatusCode, Value)> {
+        let c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = expected {
+            if e != c.session_id {
+                return Err((
+                    StatusCode::CONFLICT,
+                    json!({
+                        "error": "stale_session",
+                        "detail": "expected_session_id does not match the session; re-observe before replacing",
+                        "session_id": c.session_id,
+                    }),
+                ));
+            }
+        }
+        Ok(ReplacementCapture {
+            session_id: c.session_id,
+            revision: c.revision,
+        })
+    }
+
+    /// Step 4 of the shared replacement path: the SINGLE locked commit
+    /// boundary for every game replacement (new game and checkpoint
+    /// load).
+    ///   1. re-check (session_id, revision) against the captured pair:
+    ///      a command or another replacement that landed in between
+    ///      aborts the swap with 409 replacement_conflict and leaves
+    ///      the captured game untouched — a command that committed in
+    ///      between is never rolled back;
+    ///   2. take the auto-checkpoint of the EXACT state being
+    ///      displaced, under the lock: the captured identity proves
+    ///      this is the captured state, and holding the lock means no
+    ///      command can land between the snapshot and the swap (a
+    ///      pre-lock snapshot could silently overwrite an intervening
+    ///      command);
+    ///   3. swap in the new game and rotate the session identity.
+    /// Returns the auto-checkpoint name (or None: opening game,
+    /// finished campaign, or poisoned session — the replacement then
+    /// proceeds as recovery, there is no intact state to preserve).
+    fn commit_replacement(
+        &self,
+        cap: &ReplacementCapture,
+        prepared: PreparedGame,
+    ) -> Result<Option<String>, (StatusCode, Value)> {
+        let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
+        if (c.session_id, c.revision) != (cap.session_id, cap.revision) {
+            return Err((
+                StatusCode::CONFLICT,
+                json!({
+                    "error": "replacement_conflict",
+                    "detail": "the session changed between capture and commit (a command or another replacement landed); the displaced game is untouched, re-observe and retry",
+                    "session_id": c.session_id,
+                    "revision": c.revision,
+                }),
+            ));
+        }
+        let auto = match Self::checkpoint_document_locked(&c) {
             Ok(doc) => {
                 let turn = doc
                     .get("turn")
                     .and_then(|t| t.get("economic_turn"))
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
-                self.write_checkpoint_exclusive(&doc, turn).map(Some)
+                match self.write_checkpoint_exclusive(&doc, turn) {
+                    Ok(name) => Some(name),
+                    Err(r) => return Err(r),
+                }
             }
             Err(e) => {
-                let c = self.core.lock().unwrap_or_else(|p| p.into_inner());
                 let turn = c.state.turn().economic_turn;
                 if turn == 0 {
-                    // Opening game (capital selection in progress): the
-                    // marker game carries nothing worth a snapshot.
-                    Ok(None)
+                    // Opening game (capital selection in progress):
+                    // the marker game carries nothing worth a snapshot.
+                    None
                 } else if c.poisoned
                     || matches!(observation::phase_of(&c.state), 22 | 25)
                 {
                     // F12: a finished campaign (TopTenScores/Elimination)
-                    // or a poisoned session cannot complete a turn, so it
-                    // cannot be saved; refusing the replacement would
-                    // strand the player behind an impossible prerequisite.
-                    // The replacement proceeds without a snapshot (there
-                    // is no intact state to preserve).
+                    // or a poisoned session cannot complete a turn, so
+                    // it cannot be saved; the replacement proceeds
+                    // without a snapshot (there is no intact state to
+                    // preserve).
                     eprintln!(
                         "imperialism-lab gateway: terminal/poisoned session (turn {turn}): no snapshot; replacement proceeds as recovery"
                     );
-                    Ok(None)
+                    None
                 } else {
-                    Err((
+                    return Err((
                         StatusCode::CONFLICT,
                         json!({"error": "auto_checkpoint_unavailable",
                                "detail": format!("{e} (turn {turn})"),
                                "player": "This game cannot be snapshotted right now (mid-turn or a decision is pending). Complete the current turn first, then start a new game or load a checkpoint."}),
-                    ))
+                    ));
                 }
             }
-        }
+        };
+        let (state, human, seed, action, event_body) = match prepared {
+            PreparedGame::NewGame {
+                state,
+                human,
+                seed,
+                setup_desc,
+            } => (state, human, seed, "new_game", json!({"setup": setup_desc})),
+            PreparedGame::Checkpoint {
+                ref name,
+                state,
+                human,
+                seed,
+                econ_turn,
+            } => {
+                eprintln!(
+                    "imperialism-lab gateway: LOADED checkpoint {name} (human {}, turn {econ_turn}, seed {seed})",
+                    human.get()
+                );
+                (state, human, seed, "load_checkpoint", json!({"name": name.clone()}))
+            }
+        };
+        c.state = state;
+        c.capital_selection_open = match action {
+            // A restored mid-game state has already resolved the
+            // capital selection, whatever the difficulty says.
+            "load_checkpoint" => false,
+            _ => state_difficulty(&c.state)
+                .map(|d| imperialism_core::requires_capital_site_selection(d))
+                .unwrap_or(false),
+        };
+        c.human = human;
+        c.seed = seed;
+        c.last_stop = None;
+        c.poisoned = false;
+        c.end = None;
+        c.revision = 0;
+        // F12: a replacement is a new session generation.
+        c.session_id += 1;
+        c.events.clear();
+        c.seq = 0;
+        c.replay.clear();
+        c.replay_order.clear();
+        c.seq += 1;
+        let seq = c.seq;
+        c.events.push_back(json!({
+            "seq": seq,
+            "request_id": "",
+            "action": action,
+            "body": event_body,
+            "stop_after": null,
+            "revision": 0,
+        }));
+        Ok(auto)
     }
 
     /// POST /v1/games/local/new-game — replace the in-memory game with a
-    /// freshly created one (retail random start or a named scenario). The
-    /// game is built BEFORE the session is touched: a failed creation never
-    /// destroys the current game. Before any replacement the current game
-    /// is auto-snapshotted (see auto_checkpoint_before_replace).
-    pub async fn new_game(&self, setup_json: &Value) -> (StatusCode, Value) {
-        // Post-battery fix (F03): the request body is validated
-        // BEFORE the pre-replace autosave. An invalid body (bad
-        // nation, bad difficulty, ...) is a 422 and must never reach
-        // the snapshot gate; a valid body in an unsavable phase is
-        // the only request that gets the 409 auto-checkpoint answer.
+    /// freshly created one (retail random start or a named scenario).
+    /// R04: the shared replacement path (see commit_replacement):
+    ///   1. the request is validated (422) before the session is
+    ///      touched;
+    ///   2. (session_id, revision) is captured under the mutation lock,
+    ///      with the optional expected_session_id check in the same
+    ///      critical section;
+    ///   3. the game is prepared OFF the lock (the long work) — a
+    ///      failed creation never destroys the current game;
+    ///   4. under the lock: re-check the captured pair (409 if
+    ///      anything landed in between), auto-checkpoint the exact
+    ///      displaced state, swap, rotate the session identity.
+    pub async fn new_game(
+        &self,
+        setup_json: &Value,
+        expected_session_id: Option<u64>,
+    ) -> (StatusCode, Value) {
+        // 1. Validation first (post-battery fix, F03): an invalid body
+        //    (bad nation, bad difficulty, ...) is a 422 and never
+        //    reaches the session; a valid body in an unsavable phase is
+        //    the only request that gets the 409 auto-checkpoint answer.
         let setup = match crate::gamefactory::GameSetup::from_json(setup_json) {
             Ok(s) => s,
             Err(e) => {
@@ -1504,24 +1709,33 @@ pub fn engineers(&self) -> Value {
                 )
             }
         };
-        // Post-battery fix: semantic validation (scenario exists, nation
-        // selectable) also precedes the gate, so the 409 the gate returns
-        // is only ever the answer to a VALID request in an unsavable
-        // phase.
         if let Err(e) = crate::gamefactory::validate_new_game(&self.assets, &setup) {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "invalid_setup", "detail": e}),
             );
         }
-        let auto = match self.auto_checkpoint_before_replace() {
-            Ok(a) => a,
+        // 2. Capture under the lock (expected_session_id checked there).
+        let cap = match self.capture_replacement(expected_session_id) {
+            Ok(c) => c,
             Err(r) => return r,
         };
-        let runtime_seed = setup_json["runtime_seed"]
-            .as_u64()
-            .map(|v| v as u32)
-            .unwrap_or(42);
+        // 3. Prepare off the lock.
+        let runtime_seed: u32 = match setup_json["runtime_seed"].as_u64() {
+            None => 42,
+            // R10: checked narrowing (the old `v as u32` wrapped
+            // silently for values above u32::MAX).
+            Some(v) => match u32::try_from(v) {
+                Ok(v) => v,
+                Err(_) => {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "invalid_setup",
+                               "detail": format!("runtime_seed {v} does not fit u32")}),
+                    )
+                }
+            },
+        };
         let setup_desc = format!("{setup:?}");
         let assets = self.assets.clone();
         let created = tokio::task::spawn_blocking(move || {
@@ -1540,35 +1754,21 @@ pub fn engineers(&self) -> Value {
             Ok(v) => v,
             Err(e) => return e,
         };
-        {
-            let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-            c.state = created.state;
-            c.capital_selection_open = state_difficulty(&c.state)
-                .map(|d| imperialism_core::requires_capital_site_selection(d))
-                .unwrap_or(false);
-            c.human = created.human;
-            c.seed = created.seed;
-            c.last_stop = None;
-            c.poisoned = false;
-            c.end = None;
-            c.revision = 0;
-            // F12: a replacement is a new session generation.
-            c.session_id += 1;
-            c.events.clear();
-            c.seq = 0;
-            c.replay.clear();
-            c.replay_order.clear();
-            c.seq += 1;
-            let seq = c.seq;
-            c.events.push_back(json!({
-                "seq": seq,
-                "request_id": "",
-                "action": "new_game",
-                "body": json!({"setup": setup_desc}),
-                "stop_after": null,
-                "revision": 0,
-            }));
-        }
+        let human_u8 = created.human.get();
+        let seed = created.seed;
+        // 4. The locked compare-and-swap.
+        let auto = match self.commit_replacement(
+            &cap,
+            PreparedGame::NewGame {
+                state: created.state,
+                human: created.human,
+                seed,
+                setup_desc,
+            },
+        ) {
+            Ok(a) => a,
+            Err(r) => return r,
+        };
         let phase = self
             .state_value()
             .ok()
@@ -1579,8 +1779,9 @@ pub fn engineers(&self) -> Value {
             json!({
                 "created": true,
                 "revision": 0,
-                "human_nation": created.human.get(),
-                "seed": created.seed,
+                "session_id": self.session_id(),
+                "human_nation": human_u8,
+                "seed": seed,
                 "auto_checkpoint": auto,
                 "phase": observation::phase_name(phase),
             }),
@@ -1628,12 +1829,19 @@ pub fn engineers(&self) -> Value {
         json!({"checkpoints": out, "count": out.len()})
     }
 
-    /// POST /v1/games/local/checkpoints/load — restore a saved checkpoint
-    /// into this instance (the browser's load button). The checkpoint is
-    /// parsed and validated BEFORE the session is touched: a bad file never
-    /// destroys the current game. Before the replacement the current game
-    /// is auto-snapshotted (see auto_checkpoint_before_replace).
-    pub fn load_checkpoint(&self, name: &str) -> (StatusCode, Value) {
+    /// POST /v1/games/local/checkpoints/load — restore a saved
+    /// checkpoint into this instance (the browser's load button).
+    /// R04: the shared replacement path: the document is read and
+    /// FULLY validated before the session is touched (a bad file never
+    /// destroys the current game); then (session_id, revision) is
+    /// captured under the lock with the expected_session_id check;
+    /// then the locked commit re-checks the pair, auto-checkpoints the
+    /// exact displaced state, swaps and rotates the identity.
+    pub fn load_checkpoint(
+        &self,
+        name: &str,
+        expected_session_id: Option<u64>,
+    ) -> (StatusCode, Value) {
         if name.is_empty()
             || name.contains('/')
             || name.contains("..")
@@ -1645,14 +1853,8 @@ pub fn engineers(&self) -> Value {
                 json!({"error": "validation", "detail": "checkpoint name must be a plain .json file name"}),
             );
         }
-        // F03: the restore target is read and validated BEFORE the
-        // pre-replacement autosave. The autosave gets a fresh unique name
-        // (millisecond + process sequence), so it can never be the file
-        // being restored, and it is created exclusively; a fast
-        // save -> change -> load within one second can no longer replace
-        // the target with the changed game before the read.
         let path = std::path::Path::new(&self.checkpoint_dir()).join(name);
-        let pre = match std::fs::read_to_string(&path) {
+        let raw = match std::fs::read_to_string(&path) {
             Ok(r) => r,
             Err(e) => {
                 return (
@@ -1661,35 +1863,6 @@ pub fn engineers(&self) -> Value {
                 )
             }
         };
-        match serde_json::from_str::<Value>(&pre) {
-            Ok(pre_doc) => {
-                let v = pre_doc.get("version").and_then(Value::as_u64).unwrap_or(1);
-                if !matches!(v, 1 | 2) {
-                    return (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        json!({"error": "unsupported_version", "detail": format!("{name}: version {v}")}),
-                    );
-                }
-                if pre_doc.get("phase").and_then(Value::as_i64) != Some(5) {
-                    return (
-                        StatusCode::CONFLICT,
-                        json!({"error": "wrong_boundary", "detail": format!("{name}: not saved at the PlayerOrders boundary")}),
-                    );
-                }
-            }
-            Err(e) => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "bad_checkpoint", "detail": format!("{name}: {e}")}),
-                )
-            }
-        }
-        let auto = match self.auto_checkpoint_before_replace() {
-            Ok(a) => a,
-            Err(r) => return r,
-        };
-        let _ = auto; // the snapshot (if taken) is discoverable in the list
-        let raw = pre; // already read and validated above
         let doc: Value = match serde_json::from_str(&raw) {
             Ok(d) => d,
             Err(e) => {
@@ -1699,136 +1872,32 @@ pub fn engineers(&self) -> Value {
                 )
             }
         };
-        let version = doc.get("version").and_then(Value::as_u64).unwrap_or(1);
-        if !matches!(version, 1 | 2) {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({"error": "unsupported_version", "detail": format!("{name}: version {version} (this build restores v2 exact-continuation checkpoints)")}),
-            );
-        }
-        if doc.get("phase").and_then(Value::as_i64) != Some(5) {
-            return (
-                StatusCode::CONFLICT,
-                json!({"error": "wrong_boundary", "detail": format!("{name}: not saved at the PlayerOrders boundary")}),
-            );
-        }
-        let mut state: GameState = match serde_json::from_value(doc.get("state").cloned().unwrap_or(Value::Null)) {
-            Ok(s) => s,
-            Err(e) => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "bad_state", "detail": format!("{name}: {e} (the checkpoint was likely written by a different build)")}),
-                )
-            }
+        // R11: the single validating decoder (v2 exact vs v1 labelled
+        // lossy; metadata coverage; checked numeric conversions).
+        let decoded = match decode_checkpoint_doc(name, &doc, &self.assets) {
+            Ok(d) => d,
+            Err(r) => return r,
         };
-        // F05: a v2 document is an EXACT-continuation document, so the
-        // continuation metadata is required, not optional: a v2 file
-        // missing it is refused, not silently downgraded to a lossy
-        // restore. v1 documents predate the metadata: they take the
-        // explicitly labelled compatibility path.
-        let exact = version == 2;
-        if exact
-            && (doc.get("region_marker_id").and_then(Value::as_i64).is_none()
-                || doc.get("interior_planning").map_or(true, |v| v.is_null()))
-        {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({"error": "incomplete_v2",
-                    "detail": format!("{name}: v2 checkpoint missing continuation metadata (region_marker_id / interior_planning); it was written by a build that does not carry it, so it cannot be an exact restore")}),
-            );
-        }
-        if !exact {
-            eprintln!("imperialism-lab gateway: {name}: v1 compatibility restore (retail-faithful reset of continuation metadata)");
-        }
-        if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
-            state.set_region_marker_id(id as i32);
-        }
-        // The per-major interior-minister planning fields (not in the
-        // retail format; a reset would make the restored minister
-        // re-request work already in flight).
-        if let Some(v) = doc.get("interior_planning") {
-            match serde_json::from_value::<
-                Vec<(i32, i16, Option<imperialism_core::ProductionTable<i16>>)>
-            >(v.clone()) {
-                Ok(items) => state.restore_interior_planning(&items),
-                Err(e) if exact => {
-                    return (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        json!({"error": "bad_interior_planning",
-                            "detail": format!("{name}: {e}")}),
-                    )
-                }
-                Err(_) => {}
-            }
-        }
-        // F05: verify the DESERIALIZED phase against the document tag —
-        // the tag alone does not prove the state sits at the boundary
-        // the document claims.
-        if observation::phase_of(&state) != 5 {
-            return (
-                StatusCode::CONFLICT,
-                json!({"error": "phase_mismatch",
-                    "detail": format!("{name}: the document claims the PlayerOrders boundary but the restored state is at phase {} ({})",
-                        observation::phase_of(&state),
-                        observation::phase_name(observation::phase_of(&state)))}),
-            );
-        }
-        // The app re-injects the retail story-id catalog on every load
-        // (ui/load_save.rs); the serialized state does not carry it.
-        state.set_game_data(imperialism_core::GameData::from_news_story_ids(
-            self.assets.news_table().story_ids().to_vec(),
-        ));
-        let nation_u = match doc.get("human_nation").and_then(Value::as_u64) {
-            Some(n) => n as u8,
-            None => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "bad_checkpoint", "detail": format!("{name}: missing human_nation")}),
-                )
-            }
+        let human_u8 = decoded.human.get();
+        let seed = decoded.seed;
+        let econ = decoded.econ_turn;
+        let cap = match self.capture_replacement(expected_session_id) {
+            Ok(c) => c,
+            Err(r) => return r,
         };
-        let human = match MajorNationId::try_new(nation_u) {
-            Some(h) => h,
-            None => {
-                return (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "bad_checkpoint", "detail": format!("{name}: nation {nation_u} out of range")}),
-                )
-            }
+        let auto = match self.commit_replacement(
+            &cap,
+            PreparedGame::Checkpoint {
+                name: name.to_owned(),
+                state: decoded.state,
+                human: decoded.human,
+                seed,
+                econ_turn: econ,
+            },
+        ) {
+            Ok(a) => a,
+            Err(r) => return r,
         };
-        let seed = doc.get("seed").and_then(Value::as_u64).unwrap_or(42) as u32;
-        let econ = doc
-            .pointer("/turn/economic_turn")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        {
-            let mut c = self.core.lock().unwrap_or_else(|e| e.into_inner());
-            c.state = state;
-            c.capital_selection_open = false;
-            c.human = human;
-            c.seed = seed;
-            c.last_stop = None;
-            c.poisoned = false;
-            c.end = None;
-            c.revision = 0;
-            // F12: a replacement is a new session generation.
-            c.session_id += 1;
-            c.events.clear();
-            c.seq = 0;
-            c.replay.clear();
-            c.replay_order.clear();
-            c.seq += 1;
-            let seq = c.seq;
-            c.events.push_back(json!({
-                "seq": seq,
-                "request_id": "",
-                "action": "load_checkpoint",
-                "body": json!({"name": name}),
-                "stop_after": null,
-                "revision": 0,
-            }));
-        }
-        eprintln!("imperialism-lab gateway: LOADED checkpoint {name} (human {}, turn {econ}, seed {seed})", human.get());
         let phase = self
             .state_value()
             .ok()
@@ -1839,9 +1908,11 @@ pub fn engineers(&self) -> Value {
             json!({
                 "loaded": name,
                 "revision": 0,
-                "human_nation": human.get(),
+                "session_id": self.session_id(),
+                "human_nation": human_u8,
                 "turn": econ,
                 "seed": seed,
+                "auto_checkpoint": auto,
                 "phase": observation::phase_name(phase),
             }),
         )
@@ -2281,7 +2352,6 @@ pub fn engineers(&self) -> Value {
     /// serialized and no observation can interleave mid-mutation.
     pub async fn apply(&self, req: CommandRequest) -> (StatusCode, Value) {
         let req_id = req.request_id.clone();
-        let human = self.human_nation();
         let core = self.core.clone();
         let assets = self.assets.clone();
         let out = tokio::task::spawn_blocking(move || {
@@ -2297,7 +2367,12 @@ pub fn engineers(&self) -> Value {
                     g
                 }
             };
-            let result = apply_locked(&mut c, human, &req, &assets);
+            // R04: the human nation is read from the SAME locked core
+            // generation as the state and the identity checks. It used
+            // to be captured under a separate lock before this one, so
+            // a racing replacement could swap the state out from under
+            // the captured nation (state and actor from two games).
+            let result = apply_locked(&mut c, &req, &assets);
             (c.revision, result)
         })
         .await;
@@ -3004,12 +3079,242 @@ fn technology_name(idx: u8) -> String {
         .join(" ")
 }
 
+/// R11: the ONE validating decoder for lab checkpoint documents. Both
+/// the in-session restore (`load_checkpoint`) and the boot path
+/// (`main.rs`) call this — no second, looser path.
+///
+/// v2 is an exact-continuation document: the continuation metadata is
+/// required, and its `interior_planning` entries must cover EXACTLY the
+/// majors the restored state carries — one entry each, no duplicates,
+/// no out-of-domain nation ids — which is the writer's own rule (one
+/// entry per major in the state, patch 0005). Any violation is a 422
+/// that names it, and the session state is untouched. v1 documents
+/// predate the metadata: they take the explicitly labelled lossy path
+/// (the retail-faithful reset of the continuation fields), and a
+/// present-but-broken metadata field there is skipped, not fatal.
+///
+/// The optional `provenance` header (R11) is informational only: a
+/// build mismatch usually fails the serde state restore first, and an
+/// older v2 writer simply does not carry the header at all.
+pub(crate) struct DecodedCheckpoint {
+    pub state: GameState,
+    pub human: MajorNationId,
+    pub seed: u32,
+    pub econ_turn: u64,
+}
+
+pub(crate) fn decode_checkpoint_doc(
+    name: &str,
+    doc: &Value,
+    assets: &RetailAssets,
+) -> Result<DecodedCheckpoint, (StatusCode, Value)> {
+    let version = doc.get("version").and_then(Value::as_u64).unwrap_or(1);
+    if !matches!(version, 1 | 2) {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "unsupported_version",
+                   "detail": format!("{name}: version {version} (this build restores v2 exact-continuation checkpoints)")}),
+        ));
+    }
+    if doc.get("phase").and_then(Value::as_i64) != Some(5) {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": "wrong_boundary",
+                   "detail": format!("{name}: not saved at the PlayerOrders boundary")}),
+        ));
+    }
+    let mut state: GameState =
+        match serde_json::from_value(doc.get("state").cloned().unwrap_or(Value::Null)) {
+            Ok(s) => s,
+            Err(e) => {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({"error": "bad_state",
+                           "detail": format!("{name}: {e} (the checkpoint was likely written by a different build)")}),
+                ))
+            }
+        };
+    let exact = version == 2;
+    if exact
+        && (doc.get("region_marker_id").and_then(Value::as_i64).is_none()
+            || doc.get("interior_planning").map_or(true, |v| v.is_null()))
+    {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "incomplete_v2",
+                   "detail": format!("{name}: v2 checkpoint missing continuation metadata (region_marker_id / interior_planning); it was written by a build that does not carry it, so it cannot be an exact restore")}),
+        ));
+    }
+    if !exact {
+        eprintln!("imperialism-lab gateway: {name}: v1 compatibility restore (retail-faithful reset of continuation metadata)");
+    }
+    // R10: checked narrowing (the old `id as i32` wrapped silently).
+    if let Some(id) = doc.get("region_marker_id").and_then(Value::as_i64) {
+        let id32 = i32::try_from(id).map_err(|_| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "bad_region_marker_id",
+                       "detail": format!("{name}: region_marker_id {id} does not fit i32")}),
+            )
+        })?;
+        state.set_region_marker_id(id32);
+    }
+    // The per-major interior-minister planning fields (not in the
+    // retail format; a reset would make the restored minister
+    // re-request work already in flight). The writer stores one entry
+    // per major the state carries, so v2 exactness means the decoded
+    // entries cover exactly that set.
+    if let Some(v) = doc.get("interior_planning") {
+        if !v.is_null() {
+            // The per-major planning record shape matches
+            // `GameState::interior_planning()` (nation id, planning
+            // field, optional production table).
+            let items =
+                serde_json::from_value::<InteriorPlanningItems>(v.clone());
+            let items: Option<InteriorPlanningItems> = match items {
+                Ok(items) => Some(items),
+                Err(e) if exact => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "bad_interior_planning",
+                               "detail": format!("{name}: {e}")}),
+                    ))
+                }
+                Err(e) => {
+                    eprintln!(
+                        "imperialism-lab gateway: {name}: v1 restore skipping unparseable interior_planning ({e})"
+                    );
+                    None
+                }
+            };
+            if let Some(items) = items {
+                if exact {
+                    let expected: Vec<i32> = state
+                        .interior_planning()
+                        .into_iter()
+                        .map(|(id, _, _)| id)
+                        .collect();
+                    let mut seen: std::collections::BTreeSet<i32> =
+                        std::collections::BTreeSet::new();
+                    for (id, _, _) in &items {
+                        if !seen.insert(*id) {
+                            return Err((
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "bad_interior_planning",
+                                       "detail": format!("{name}: duplicate interior_planning entry for major {id}")}),
+                            ));
+                        }
+                        // R10: checked narrowing (the old `id as u8`).
+                        let u8id = u8::try_from(*id).map_err(|_| {
+                            (
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "bad_interior_planning",
+                                       "detail": format!("{name}: interior_planning nation id {id} outside the u8 nation domain")}),
+                            )
+                        })?;
+                        if MajorNationId::try_new(u8id).is_none() {
+                            return Err((
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "bad_interior_planning",
+                                       "detail": format!("{name}: interior_planning nation id {id} is not a major nation")}),
+                            ));
+                        }
+                    }
+                    let missing: Vec<i32> = expected
+                        .iter()
+                        .copied()
+                        .filter(|id| !seen.contains(id))
+                        .collect();
+                    let extra: Vec<i32> = seen
+                        .iter()
+                        .copied()
+                        .filter(|id| !expected.contains(id))
+                        .collect();
+                    if !missing.is_empty() || !extra.is_empty() {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "bad_interior_planning",
+                                   "detail": format!("{name}: interior_planning carries {} majors but the state carries {} (missing: {missing:?}, extra: {extra:?})",
+                                       items.len(), expected.len())}),
+                        ));
+                    }
+                }
+                state.restore_interior_planning(&items);
+            }
+        }
+    }
+    // F05: verify the DESERIALIZED phase against the document tag —
+    // the tag alone does not prove the state sits at the boundary the
+    // document claims.
+    if observation::phase_of(&state) != 5 {
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": "phase_mismatch",
+                   "detail": format!("{name}: the document claims the PlayerOrders boundary but the restored state is at phase {} ({})",
+                       observation::phase_of(&state),
+                       observation::phase_name(observation::phase_of(&state)))}),
+        ));
+    }
+    // The app re-injects the retail story-id catalog on every load
+    // (ui/load_save.rs); the serialized state does not carry it.
+    state.set_game_data(imperialism_core::GameData::from_news_story_ids(
+        assets.news_table().story_ids().to_vec(),
+    ));
+    // R10: checked narrowing (the old `n as u8` wrapped).
+    let nation_u = match doc.get("human_nation").and_then(Value::as_u64) {
+        None => {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "bad_checkpoint", "detail": format!("{name}: missing human_nation")}),
+            ))
+        }
+        Some(n) => u8::try_from(n).map_err(|_| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "bad_checkpoint",
+                       "detail": format!("{name}: human_nation {n} outside the u8 nation domain")}),
+            )
+        })?,
+    };
+    let human = match MajorNationId::try_new(nation_u) {
+        Some(h) => h,
+        None => {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "bad_checkpoint", "detail": format!("{name}: nation {nation_u} out of range")}),
+            ))
+        }
+    };
+    // R10: checked narrowing (the old `as u32` wrapped).
+    let seed = match doc.get("seed").and_then(Value::as_u64) {
+        None => 42,
+        Some(s) => u32::try_from(s).map_err(|_| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"error": "bad_checkpoint",
+                       "detail": format!("{name}: seed {s} does not fit u32")}),
+            )
+        })?,
+    };
+    let econ_turn = doc
+        .pointer("/turn/economic_turn")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Ok(DecodedCheckpoint {
+        state,
+        human,
+        seed,
+        econ_turn,
+    })
+}
+
 fn apply_locked(
     c: &mut Core,
-    human: MajorNationId,
     req: &CommandRequest,
     assets: &RetailAssets,
 ) -> Result<ApplyOutcome, (StatusCode, Value)> {
+    // R04: same locked generation as the state (see GameSession::apply).
+    let human = c.human;
     if c.poisoned {
         return Err((
             StatusCode::CONFLICT,
@@ -3523,12 +3828,32 @@ fn run_action(
             Ok(stop)
         }
         ActionKind::MoveArmy { from, to, hostile } => {
-            let from_p = ProvinceId::try_new(*from as u16).ok_or_else(|| (
+            // R10: checked narrowing at the boundary (the old
+            // `*from as u16` wrapped silently for ids above 65535).
+            let from16 = match u16::try_from(*from) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("from province {from} does not fit the u16 province index space")}),
+                    ))
+                }
+            };
+            let to16 = match u16::try_from(*to) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("to province {to} does not fit the u16 province index space")}),
+                    ))
+                }
+            };
+            let from_p = ProvinceId::try_new(from16).ok_or_else(|| (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("from province {from} out of range (0..383)")}),
             ))?;
             // Range-checked (the classifier then takes a tile of it).
-            let _to_p = ProvinceId::try_new(*to as u16).ok_or_else(|| (
+            let _to_p = ProvinceId::try_new(to16).ok_or_else(|| (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("to province {to} out of range (0..383)")}),
             ))?;
@@ -3710,7 +4035,18 @@ fn run_action(
             }
         }
         ActionKind::SetArmyOrders { province, mode } => {
-            let prov = ProvinceId::try_new(*province as u16).ok_or_else(|| (
+            // R10: checked narrowing at the boundary (the old
+            // `*province as u16` wrapped silently for ids above 65535).
+            let prov16 = match u16::try_from(*province) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation", "detail": format!("province {province} does not fit the u16 province index space")}),
+                    ))
+                }
+            };
+            let prov = ProvinceId::try_new(prov16).ok_or_else(|| (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({"error": "validation", "detail": format!("province {province} out of range (0..383)")}),
             ))?;
@@ -3851,51 +4187,158 @@ fn run_action(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "validation", "detail": "unrecognized navy order"}),
                 ))?;
-            // Build the target and pre-validate it with the core's own
-            // reachability rules so a bad target is a clean 422, not a
-            // silent no-op or a panic.
-            let (target_enum, valid, why) = match target.as_str() {
-                "none" => (TaskForceTarget::None, true, None),
-                "zone" => {
-                    let zone = OceanZoneId::new(*target_id as u16);
-                    let valid = c.state.navy_zone_is_valid_target(force_id, zone);
+            // R06: the original player path — TNavyMgr::DoTileClick +
+            // TTaskForce::IsValidTarget + mouse code (pinned
+            // player.rs:555-620) — validates the ORDER/TARGET PAIR,
+            // not just the low-level setter. The decomp cursor codes:
+            // 0x0c patrol at own port, 0x0d sail to own port, 0x0e
+            // blockade of a hostile port adjacent to the force's
+            // current zone, 0x0f sail (any sea zone), 0x10 marines
+            // landing on a province owned by an established-war
+            // nation, 1 = not offered.
+            //
+            // The marines reach check is the map picture's
+            // `TZone::LightUp` preparation (0x00560ba0): the pinned
+            // Rust has no map picture, so the runtime reach flag is
+            // never prepared — the gateway reproduces the preparation
+            // read-only (patch 0009): the secondary neighbours of the
+            // force's own zone, with at least one selected ship that
+            // can move.
+            //
+            // Repair/evade are toolbar orders in retail (no
+            // map-click target), so they keep the low-level setter's
+            // own semantics and take no target.
+            let location = c.state.task_force(force_id).unwrap().location;
+            let offered_code = match (order_enum, target.as_str()) {
+                (NavyOrder::Patrol, "none") => {
+                    // The original offers patrol at the force's own
+                    // zone, and only when that zone is a port (0x0c).
+                    Some(c.state.navy_zone_map_order(force_id, location))
+                }
+                (NavyOrder::Sail, "zone") | (NavyOrder::Blockade, "zone") => {
+                    // R10: checked narrowing at the boundary (the old
+                    // `*target_id as u16` wrapped silently for ids
+                    // above 65535).
+                    let zone16 = match u16::try_from(*target_id) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            return Err((
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "navy_target_out_of_range",
+                                       "detail": format!("zone {target_id} does not fit the u16 zone index space")}),
+                            ))
+                        }
+                    };
                     let zone_count = c.state.ocean().zones.len();
-                    (
-                        TaskForceTarget::Zone(zone),
-                        valid,
-                        Some(if *target_id as u16 >= zone_count as u16 {
-                            format!("sea zone {target_id} does not exist (the ocean has {zone_count} zones)")
-                        } else {
-                            "that sea zone is not reachable from the force's current zone (the hop-limited reach rule)".to_owned()
-                        }),
-                    )
+                    if zone16 >= zone_count as u16 {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "navy_target_out_of_range",
+                                   "detail": format!("sea zone {target_id} does not exist (the ocean has {zone_count} zones)")}),
+                        ));
+                    }
+                    let zone = OceanZoneId::new(zone16);
+                    if !c.state.navy_zone_is_valid_target(force_id, zone) {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "navy_target_unreachable",
+                                   "detail": "that sea zone is not reachable from the force's current zone (the hop-limited reach rule); nothing was committed"}),
+                        ));
+                    }
+                    Some(c.state.navy_zone_map_order(force_id, zone))
                 }
-                "province" => {
-                    let prov = ProvinceId::try_new(*target_id as u16).ok_or_else(|| (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        json!({"error": "validation", "detail": format!("province {target_id} out of range (0..383)")}),
-                    ))?;
-                    let valid = c.state.navy_province_is_valid_target(force_id, prov);
-                    (
-                        TaskForceTarget::Province(prov),
-                        valid,
-                        Some("that province is not a reachable landing target for the force".to_owned()),
-                    )
+                (NavyOrder::Marines, "province") => {
+                    // R10: checked narrowing (the old `as u16`).
+                    let p16 = match u16::try_from(*target_id) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            return Err((
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "navy_target_out_of_range",
+                                       "detail": format!("province {target_id} does not fit the u16 province index space")}),
+                            ))
+                        }
+                    };
+                    let prov = match ProvinceId::try_new(p16) {
+                        Some(p) => p,
+                        None => {
+                            return Err((
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                json!({"error": "navy_target_out_of_range",
+                                       "detail": format!("province {target_id} out of range (0..383)")}),
+                            ))
+                        }
+                    };
+                    if !c.state.province_navy_order_reachable(force_id, prov) {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            json!({"error": "navy_target_unreachable",
+                                   "detail": "that province is not in the force's landing reach set (the original's LightUp preparation: the secondary neighbours of the force's current zone, with a selected ship that can move); nothing was committed"}),
+                        ));
+                    }
+                    Some(c.state.navy_province_map_order(force_id, prov))
                 }
-                other => {
+                // Repair/evade: toolbar orders, no map target.
+                (NavyOrder::Repair, "none") | (NavyOrder::Evade, "none") => None,
+                (o, t) => {
                     return Err((
                         StatusCode::UNPROCESSABLE_ENTITY,
-                        json!({"error": "validation", "detail": format!("target must be none|zone|province (got `{other}`)")}),
+                        json!({"error": "navy_order_target_mismatch",
+                               "detail": format!("the original pairs {o:?} with a different target than `{t}` (patrol takes no target and is offered at a port; sail and blockade take a sea zone; marines take a province; repair and evade take no target)")}),
                     ))
                 }
             };
-            if !valid {
-                return Err((
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    json!({"error": "target_unreachable", "detail": why.unwrap_or_else(|| "the target is not reachable for this force".to_owned()),
-                            "note": "no ships are selected in the force, or the target is out of the force's reach; nothing was committed"}),
-                ));
+            if let Some(code) = offered_code {
+                let (offered, detail) = match (order_enum, code) {
+                    (NavyOrder::Patrol, 0x0c)
+                    | (NavyOrder::Sail, 0x0d)
+                    | (NavyOrder::Sail, 0x0f)
+                    | (NavyOrder::Blockade, 0x0e)
+                    | (NavyOrder::Marines, 0x10) => (true, String::new()),
+                    (NavyOrder::Patrol, 1) => (
+                        false,
+                        "patrol is offered only at the force's own zone while that zone is a port".to_owned(),
+                    ),
+                    (NavyOrder::Sail, 1) => (
+                        false,
+                        "sail is offered on any sea zone and on your own port zones; this candidate offers no sail order (a foreign port is not a sail target — a blockade is the offered order on a hostile port adjacent to the force's zone)".to_owned(),
+                    ),
+                    (NavyOrder::Blockade, 1) => (
+                        false,
+                        "blockade is offered only on a hostile port whose first primary neighbour is the force's current zone, with an established war (a war declared in the current economic turn is not yet established for the original's war check)".to_owned(),
+                    ),
+                    (NavyOrder::Marines, 1) => (
+                        false,
+                        "marines landing is offered only on a province owned by a nation at an established war with you (a war declared in the current economic turn is not yet established for the original's war check)".to_owned(),
+                    ),
+                    _ => (
+                        false,
+                        format!("the original does not offer that order/target pair (cursor code {code:#x})"),
+                    ),
+                };
+                if !offered {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "navy_order_not_offered",
+                               "detail": detail,
+                               "cursor_code": format!("{code:#x}")}),
+                    ));
+                }
             }
+            let target_enum = match (order_enum, target.as_str()) {
+                (NavyOrder::Patrol, "none")
+                | (NavyOrder::Repair, "none")
+                | (NavyOrder::Evade, "none") => TaskForceTarget::None,
+                (NavyOrder::Sail, "zone") | (NavyOrder::Blockade, "zone") => {
+                    let zone16 = u16::try_from(*target_id).unwrap();
+                    TaskForceTarget::Zone(OceanZoneId::new(zone16))
+                }
+                (NavyOrder::Marines, "province") => {
+                    let p16 = u16::try_from(*target_id).unwrap();
+                    TaskForceTarget::Province(ProvinceId::try_new(p16).unwrap())
+                }
+                _ => unreachable!(),
+            };
             let ok = c.state.submit_navy_order(force_id, order_enum, target_enum);
             if !ok {
                 return Err((
@@ -3965,9 +4408,21 @@ fn run_action(
             Ok(stop_from_name(c.last_stop.as_deref()))
         }
         ActionKind::FormNavyForce { zone } => {
-            let zone_id = OceanZoneId::new(*zone as u16);
+            // R10: checked narrowing at the boundary (the old
+            // `*zone as u16` wrapped silently for ids above 65535).
+            let zone16 = match u16::try_from(*zone) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        json!({"error": "validation",
+                               "detail": format!("zone {zone} does not fit the u16 zone index space")}),
+                    ))
+                }
+            };
+            let zone_id = OceanZoneId::new(zone16);
             let zone_count = c.state.ocean().zones.len();
-            if *zone as u16 >= zone_count as u16 {
+            if zone16 >= zone_count as u16 {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
                     json!({"error": "validation", "detail": format!("ocean zone {zone} does not exist (the ocean has {zone_count} zones)")}),
