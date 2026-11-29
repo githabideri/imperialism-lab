@@ -2410,6 +2410,35 @@ function renderLegend() {
   };
 }
 
+
+// Phone layout: the worker flow is the first thing a player wants to
+// reach (move a worker, order work), but on a phone page it sat four
+// sections down, behind the city orders and the economy loop (owner
+// 2026-11-29: tapped a tile on the phone, saw only tile info, never
+// found the worker list). On phone widths the "Your people" pair moves
+// directly below the selected-place pair; on desktop widths the
+// original order is restored. Pure DOM reordering: no observation,
+// digest or command surface changes.
+const PANEL_PHONE_WIDTH = 1100; // same breakpoint as the legend
+let panelPhoneState = null;
+function layoutPanels() {
+  const panel = $("panel");
+  if (!panel) return;
+  const box = $("peoplebox");
+  if (!box || !box.previousElementSibling) return;
+  const h2 = box.previousElementSibling;
+  const phone = window.innerWidth < PANEL_PHONE_WIDTH;
+  if (phone === panelPhoneState) return;
+  panelPhoneState = phone;
+  const anchor = phone ? $("sitebox") : $("economybox");
+  if (!anchor) return;
+  const after = anchor.nextSibling;
+  if (after !== h2) {
+    panel.insertBefore(h2, after);
+    panel.insertBefore(box, h2.nextSibling);
+  }
+}
+
 // Scroll the response panel into view after a map selection, so a
 // phone user who just tapped a tile sees the result without hunting
 // for it. block:'nearest' only moves the page if the box is out of
@@ -2539,6 +2568,11 @@ async function selectTile(tile) {
   }
   if (state.moveUnit)
     html += `<div class='hint'>Worker ${state.moveUnit} is picked up — tap a destination tile to move (the game checks the move first), tap the worker again to cancel.</div>`;
+  else {
+    const nworkers = (peopleCivilians ? peopleCivilians.length : 0) + (peopleEngineers ? peopleEngineers.length : 0);
+    if (nworkers && !(t.units && t.units.length))
+      html += `<br><div class='hint'>To move a worker here: pick one in “Your people”, then tap this tile. (Work orders for a worker live in the same panel.)</div>`;
+  }
   $("sitebox").innerHTML = html;
   $("sitebox").querySelectorAll("[data-civ]").forEach((b) => {
     b.onclick = () => {
@@ -4651,6 +4685,8 @@ $("diagtoggle").addEventListener("change", (e) => {
   renderTask();
 });
 
+layoutPanels();
+window.addEventListener("resize", () => layoutPanels());
 initArtToggle();
 initOceanView();
 initGameBtn();
