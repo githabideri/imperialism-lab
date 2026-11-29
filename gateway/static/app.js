@@ -3529,7 +3529,9 @@ async function refreshSaveBox() {
       if (!confirm(`Load ${latest.name} (turn ${latest.turn})? The current game will be replaced; a snapshot of it is taken automatically first.`)) { state.needsResume = true; refreshSaveBox(); return; }
       justStarted = true;
       try {
-        const r = await api("/v1/games/local/checkpoints/load", { name: latest.name });
+        const r = await api("/v1/games/local/checkpoints/load",
+            { name: latest.name,
+              ...(lastSessionId != null ? { expected_session_id: lastSessionId } : {}) });
         lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
         fullRefresh();
       } catch (e2) {
@@ -3573,7 +3575,9 @@ async function fillCkplist() {
         if (!confirm("Load this checkpoint? The current game will be replaced; a snapshot of it is taken automatically first.")) return;
         justStarted = true;
         try {
-          const r = await api("/v1/games/local/checkpoints/load", { name: b.dataset.n });
+          const r = await api("/v1/games/local/checkpoints/load",
+            { name: b.dataset.n,
+              ...(lastSessionId != null ? { expected_session_id: lastSessionId } : {}) });
           lastSaveMsg = `loaded ${r.loaded} (turn ${r.turn})`;
           fullRefresh();
         } catch (e2) {
@@ -3708,6 +3712,11 @@ async function refreshSetupBox() {
 // single-flight: a second trigger while one is running is queued, not
 // stacked (the queued pass runs when the current one finishes).
 let lastObsRevision = null;
+// F12 (browser half): the session (generation) the page last observed.
+// The gateway rotates it on every game replacement (new game or
+// checkpoint load). Commands carry it as expected_session_id, and a
+// 409 stale_session answer means the game changed under this page.
+let lastSessionId = null;
 let refreshGen = 0;
 let refreshBusy = false;
 let refreshQueued = false;
@@ -3716,13 +3725,33 @@ async function pollRevision() {
   if (document.visibilityState !== "visible" || !state.token) return;
   try {
     const o = await api("/v1/games/local/observation");
-    if (o.revision !== lastObsRevision) {
+    const sid = (o.session_id != null) ? o.session_id : null;
+    if (o.revision !== lastObsRevision || sid !== lastSessionId) {
       lastObsRevision = o.revision;
+      lastSessionId = sid;
       await fullRefresh();
     }
     // unchanged: nothing runs. The header's status line already carries
     // the current revision from the last refresh.
   } catch (e) { /* connection problems are owned by fullRefresh */ }
+}
+
+// F12 (browser half): the recovery for a 409 stale_session answer.
+// The game was replaced (new game or checkpoint load) after this page
+// last observed it. The command was NOT executed. Recovery: show what
+// happened, adopt the new identity from the answer itself, and re-observe
+// immediately (the normal 3 s poll would be up to three seconds late).
+// The command is never re-issued: re-issuing it against a different
+// game is exactly the kind of mistake this gate exists to prevent.
+async function handleStaleSession(e) {
+  const actual = e.j && e.j.actual;
+  if (actual != null) lastSessionId = actual;
+  $("status").textContent =
+    "the game changed (new game or checkpoint load) - your command was " +
+    "not executed; re-reading the current game";
+  setMapNotice("the game was replaced while this page was open - " +
+               "everything below now shows the current game", true);
+  await pollRevision();
 }
 setInterval(pollRevision, 3000);
 
@@ -3753,11 +3782,16 @@ async function sendCommand(action, args) {
     args: args || {},
     request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
   };
+  if (lastSessionId != null) req.expected_session_id = lastSessionId;
   try {
     const r = await api("/v1/games/local/commands", req);
     $("status").textContent = "ok · rev " + r.revision;
     return r;
   } catch (e) {
+    if (e.j && e.j.error === "stale_session") {
+      await handleStaleSession(e);
+      throw Object.assign(new Error("stale_session"), { status: e.status, j: e.j });
+    }
     const detail = (e.j && (e.j.detail || e.j.player)) || e.message || e.status;
     $("status").textContent = "rejected: " + detail;
     throw Object.assign(new Error(detail), { status: e.status, j: e.j });
@@ -3777,9 +3811,15 @@ async function moveCivilian(unit, tile) {
       args: { unit, tile },
       request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
     };
+    if (lastSessionId != null) req.expected_session_id = lastSessionId;
     const r = await api("/v1/games/local/commands", req);
     hint.textContent = `unit ${unit} moved to tile ${tile} (rev ${r.revision})`;
   } catch (err) {
+    if (err.j && err.j.error === "stale_session") {
+      await handleStaleSession(err);
+      hint.textContent = "move failed: the game changed; re-reading the current game";
+      return;
+    }
     const d = (err.j && err.j.detail) ? err.j.detail
       : (err.j && err.j.phase) ? (err.j.error + " in phase " + err.j.phase)
       : err.message;

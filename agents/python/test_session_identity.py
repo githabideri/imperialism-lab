@@ -19,6 +19,13 @@ This lane proves, on one booted fixture:
   S7  a replacement carrying the CURRENT session id is permitted
   S8  a command carrying no identity fields at all is still accepted
       (backwards compatibility: the checks are optional)
+  S9  the browser half (F12): the page learns the session id from the
+      observation; a replacement made through the page's own route
+      (carrying the id it holds) rotates it and the page's poller
+      adopts the new id on the next pass; a command issued while the
+      page still holds the OLD id is refused 409 stale_session, the
+      page explains that nothing was executed, and it re-adopts the
+      live id from the answer — never re-issuing the command.
 
 Usage: test_session_identity.py <port>
 """
@@ -194,7 +201,64 @@ def main():
         assert b.get("error") != "stale_session", b
     print("S8 identity-less command passes the identity gates (%d)" % st)
 
+    s9_browser()
     print("SESSION IDENTITY PASS")
+
+
+def s9_browser():
+    """S9: the page-side session identity, in a real browser."""
+    import batchdcdp as C
+    proc, cdp = C.launch_chromium(9335, 1440, 900)
+    try:
+        cdp.navigate("http://127.0.0.1:%d/?token=%s" % (PORT, TOKEN))
+        C.wait_for(cdp, "typeof lastSessionId !== 'undefined' && "
+                       "lastSessionId !== null",
+                   timeout=60, name="page learned the session id")
+        ps0 = cdp.evaluate("lastSessionId")
+        s_api = observation()["session_id"]
+        assert ps0 == s_api, ("page %r vs api %r" % (ps0, s_api))
+        print("S9 page holds session %d (matches the gateway)" % ps0)
+
+        # a replacement through the page's own route, carrying the id
+        # the page holds (what the checkpoint/new-game buttons do)
+        body = json.dumps(new_game_body(expected_session_id=ps0))
+        res = cdp.eval_await(
+            "(async()=>{try{"
+            "const j=await api('/v1/games/local/new-game', %s);"
+            "return {ok:true, j:j};"
+            "}catch(e){return {ok:false, status:e.status, j:e.j};}})()"
+            % body)
+        assert res["ok"], ("page new-game refused", res)
+        # the page's 3s poller must adopt the new session (a session
+        # change forces a refresh even if the revision matches)
+        C.wait_for(cdp, "lastSessionId === %d" % (ps0 + 1),
+                   timeout=15, name="page adopted the new session")
+        print("S9 page adopted session %d after the replacement" % (ps0 + 1))
+
+        # now the stale case: the page still holds the old id (it had
+        # not polled yet) and a human issues a command through the
+        # real sendCommand path
+        cdp.evaluate("lastSessionId = %d" % ps0)
+        res = cdp.eval_await(
+            "(async()=>{try{const j=await sendCommand('advance', {});"
+            "return {sent:true, j:j};}catch(e){return {sent:false,"
+            " status:e.status, j:e.j}};})()")
+        assert not res["sent"], "a stale command must not be accepted"
+        assert res["status"] == 409 and res["j"].get("error") == "stale_session", res
+        # recovery: the page adopted the live id from the answer and
+        # told the human nothing was executed
+        assert cdp.evaluate("lastSessionId") == ps0 + 1, "recovery did not re-adopt"
+        status = cdp.evaluate("document.querySelector('#status').textContent")
+        assert "not executed" in status, status
+        print("S9 stale command 409'd, page explained and re-adopted (%r)"
+              % status[:60])
+    finally:
+        cdp.close()
+        try:
+            proc.terminate()
+            proc.wait(timeout=10)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
