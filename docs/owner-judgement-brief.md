@@ -8,11 +8,13 @@ The world: a fresh random-nation game (Prussia), starting year 1816, run to
 turn 11 with a checkpoint saved at each phase. Nothing below is typed by us
 into the game; every number on the screenshots is the game's own.
 
-**Setup:** I will send you the gateway URL and a private token (one message);
-the page is a single URL with the token in the query string. The world in
-this brief is a checkpoint on the lab machine, not a fixed published save —
-the map layout is a random draw, so a new game gives you a new map (nation
-and year are the fixed part).
+**Setup:** the world in this brief is a checkpoint on a lab machine that
+only I can reach as it stands (the gateway listens on loopback there).
+If you want to play this exact save, say so and I will publish its port
+with a one-line Tailscale forward and hand you the URL plus a private
+token; the page itself is one URL with the token in the query string.
+Note the map layout is a random draw: a brand-new game gives a different
+map (the nation and the starting year are the fixed part).
 
 ## The loop, step by step
 
