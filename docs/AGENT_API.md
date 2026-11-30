@@ -296,7 +296,7 @@ stock and merchant capacity). Prices and the effect of your bids are
 in `deal-book`; your standing orders in `board-of-trade`.
 
 **Diplomacy (player_orders phase):** `diplomacy_order {target, kind, grant_amount?, recurring?, policy_score?, confirm?}` —
-`kind` is one of nine:
+`kind` is one of eleven:
 
 | kind | cost (player-visible) | gate |
 |---|---|---|
@@ -309,6 +309,18 @@ in `deal-book`; your standing orders in `board-of-trade`.
 | `alliance` | free (the ask costs nothing; the target's AI answers) | great powers; an incoming alliance offer to *you* is a decision card of its own; `confirm: true` is the entanglement confirmation |
 | `peace` | free | requires an ongoing war; the target answers |
 | `declare_war` | no gate beyond "not already at war" | — |
+| `incorporate` | free | an independent MINOR with an embassy, not at war with you; the minor's own answer comes at this turn's diplomacy resolution (see below) |
+| `colony_boycott` | free (a toggle) | any nation but yourself; from the next market that nation's colonies can no longer trade with you |
+
+`incorporate` in one sentence: the minor accepts only while its
+standing toward you is 250 or more and differs from its standing toward
+every other PRESENT great power by at least 10; an acceptance makes it
+a voluntary COLONY of yours — its economy and provinces stay its own,
+its regiments come under your command, its trade policies follow
+yours, and developing it further costs Developer purchases. A decline
+leaves it independent; either way nothing is charged. The engine's own
+verdict is observable in the state after the resolution turn (the
+minor's status and relationship).
 
 **measured (baseline fixtures):** major powers start a random
 campaign already holding each other's embassies (the mission ladder

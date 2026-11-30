@@ -18,9 +18,15 @@ military band, territory; and the incoming decision cards, which carry
 the core's own accept/refuse consequences):
 
   1. Standing investment: for the two weakest non-war great powers, a
-     recurring $1,000 grant plus the top subsidy ladder step (95) every
-     turn — the retail levers that move the standing (measured: about
-     +0.3 per turn on the baseline fixture, 90 -> 102 in 40 turns).
+     recurring $1,000 grant plus the top subsidy ladder step (95) while
+     the standing stays below the offer threshold — the retail levers
+     that move the standing (measured: about +0.3 per turn on the
+     baseline fixture, 90 -> 102 in 40 turns). T5: the investment state
+     is OBSERVED from the diplomacy view each turn (the row's active
+     grant and trade policy are the core's own tables) — a ledger entry
+     is added only when the post was accepted or is observed active, and
+     stopping the investment actually cancels it (the core's toggle
+     semantics), verified by re-reading the view.
   2. Alliance offers once the standing reaches 110 (every fifth turn,
      to keep the offer rate low); a treaty needing an entanglement
      confirmation is NOT confirmed (it would inherit wars, which this
@@ -51,10 +57,16 @@ class Diplomatic(BasePolicy):
         self.alliances = 0
         self.grants_posted = 0
         self.subsidies_posted = 0
-        # F19: per-target ledger of investments currently active in
-        # the core (diplomacy_order is a toggle; see turn()).
+        self.grants_cancelled = 0
+        self.subsidies_cancelled = 0
+        # T5: the ledger is a shadow of the OBSERVED core state (the
+        # diplomacy row's active grant / trade policy), not of the
+        # commands we issued: a rejected post leaves no ledger entry,
+        # and a stop actually cancels (the core's toggle) instead of
+        # just forgetting.
         self.active_grants = set()
         self.active_subsidies = set()
+        self._reconcile(view)
         self.alliance_offers = 0
         self.wars_declared = 0
         self.any_war = False
@@ -63,6 +75,33 @@ class Diplomatic(BasePolicy):
                                for n in dip.get("nations") or []
                                if n.get("kind") == "great_power"
                                and not n.get("us")}
+
+    def _investments_observed(self, row):
+        """(grant active, subsidy active) from the core's own tables as
+        the diplomacy view exposes them: the active grant object, and a
+        non-neutral trade policy (the subsidy ladder sets the trade
+        policy score; 100 is neutral)."""
+        has_grant = row.get("grant") is not None
+        has_subsidy = (row.get("trade_policy") or 100) != 100
+        return has_grant, has_subsidy
+
+    def _reconcile(self, view):
+        """Rebuild the ledger from the observed view (called at began
+        and after every post/cancel round)."""
+        dip = view.diplomacy() or {}
+        for n in dip.get("nations") or []:
+            if n.get("us") or n.get("kind") != "great_power":
+                continue
+            has_grant, has_subsidy = self._investments_observed(n)
+            t = n["nation"]
+            if has_grant:
+                self.active_grants.add(t)
+            else:
+                self.active_grants.discard(t)
+            if has_subsidy:
+                self.active_subsidies.add(t)
+            else:
+                self.active_subsidies.discard(t)
 
     def _targets(self, view):
         dip = view.diplomacy() or {}
@@ -98,38 +137,85 @@ class Diplomatic(BasePolicy):
             n.get("relationship") == "war"
             for n in dip.get("nations") or [] if not n.get("us"))
         turn_no = self.turn_count + 1
+        changed = False
         for n in self._targets(view)[:2]:
             target = n["nation"]
             standing = standing_of.get(target, 90)
             if n.get("relationship") == "alliance":
                 # the alliance is the terminal state of the
-                # investment; re-arm the ledger for a later breakdown
-                self.active_grants.discard(target)
-                self.active_subsidies.discard(target)
+                # investment: actually cancel what is still active
+                # (the core keeps a grant running until it is toggled
+                # off; an un-cancelled grant keeps draining the
+                # treasury for a target we no longer invest in)
+                has_grant, has_subsidy = self._investments_observed(n)
+                if has_grant:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "grant",
+                                           "grant_amount": 1000,
+                                           "recurring": True})
+                    if r.get("status") == "accepted":
+                        self.grants_cancelled += 1
+                        changed = True
+                if has_subsidy:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "subsidy",
+                                           "policy_score": 95})
+                    if r.get("status") == "accepted":
+                        self.subsidies_cancelled += 1
+                        changed = True
                 continue
+            has_grant, has_subsidy = self._investments_observed(n)
             if standing < STANDING_OFFER_AT:
-                # F19: diplomacy_order is a TOGGLE in the core —
-                # posting the same grant/subsidy again cancels it, so
-                # the old every-turn re-post alternated
-                # invest/cancel. The ledger keeps the investment
-                # continuous: post once, hold while standing stays
-                # low, clear (re-arm) once it recovers.
-                if target not in self.active_grants:
-                    self._cmd_checked(view, "diplomacy_order",
-                                      {"target": target, "kind": "grant",
-                                       "grant_amount": 1000,
-                                       "recurring": True})
-                    self.grants_posted += 1
-                    self.active_grants.add(target)
-                if target not in self.active_subsidies:
-                    self._cmd_checked(view, "diplomacy_order",
-                                      {"target": target, "kind": "subsidy",
-                                       "policy_score": 95})
-                    self.subsidies_posted += 1
-                    self.active_subsidies.add(target)
+                # F19/T5: diplomacy_order is a TOGGLE in the core —
+                # posting the same grant/subsidy again cancels it. The
+                # observation is the source of truth: post only when
+                # the view shows the investment is NOT active, record
+                # a ledger entry only when the post was accepted, and
+                # never re-post something the core already carries.
+                if not has_grant:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "grant",
+                                           "grant_amount": 1000,
+                                           "recurring": True})
+                    if r.get("status") == "accepted":
+                        self.grants_posted += 1
+                        self.active_grants.add(target)
+                        changed = True
+                if not has_subsidy:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "subsidy",
+                                           "policy_score": 95})
+                    if r.get("status") == "accepted":
+                        self.subsidies_posted += 1
+                        self.active_subsidies.add(target)
+                        changed = True
             else:
-                self.active_grants.discard(target)
-                self.active_subsidies.discard(target)
+                # standing recovered: stop investing — which means
+                # actually cancelling (the core's toggle), not just
+                # forgetting, so the treasury stops bleeding.
+                if has_grant:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "grant",
+                                           "grant_amount": 1000,
+                                           "recurring": True})
+                    if r.get("status") == "accepted":
+                        self.grants_cancelled += 1
+                        self.active_grants.discard(target)
+                        changed = True
+                if has_subsidy:
+                    r = self._cmd_checked(view, "diplomacy_order",
+                                          {"target": target,
+                                           "kind": "subsidy",
+                                           "policy_score": 95})
+                    if r.get("status") == "accepted":
+                        self.subsidies_cancelled += 1
+                        self.active_subsidies.discard(target)
+                        changed = True
             if standing >= STANDING_OFFER_AT and turn_no % 5 == 0:
                 r = self._cmd_checked(view, "diplomacy_order",
                                       {"target": target,
@@ -139,6 +225,8 @@ class Diplomatic(BasePolicy):
                     # the target is entangled in other wars: confirming
                     # would inherit them, which this objective forbids
                     pass
+        if changed:
+            self._reconcile(view)
         self.alliances = self._alliance_count(view)
 
     def answer_stop(self, view, task, decision):
@@ -176,6 +264,8 @@ class Diplomatic(BasePolicy):
             "alliance_offers": self.alliance_offers,
             "grants_posted": self.grants_posted,
             "subsidies_posted": self.subsidies_posted,
+            "grants_cancelled": self.grants_cancelled,
+            "subsidies_cancelled": self.subsidies_cancelled,
             "standing_improved_count": improved,
             "standing_final": final,
             "any_war_during_run": self.any_war,

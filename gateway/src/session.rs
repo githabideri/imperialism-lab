@@ -5680,7 +5680,7 @@ fn diplomacy_order_note(kind: &DiplomacyOrderKind, target: NationId) -> String {
             )
         }
         DiplomacyOrderKind::Incorporate => {
-            "Requires an embassy with the minor state. If the minor joins your empire at this turn's diplomacy resolution, its state and provinces pass to you and it ceases to be independent (the original's empire-incorporation order).".to_owned()
+            "Requires an embassy with the minor state. The minor answers at this turn's diplomacy resolution, and accepts only while its standing toward you is 250 or more AND differs from its standing toward every other present great power by at least 10. If it accepts, it becomes your COLONY (the original's empire-incorporation order): its own economy and provinces stay its own, but its regiments come under your command, its trade policies follow yours, and further development of it needs Developer purchases. It is a voluntary colony, not an annexation: the only thing that changes hands is command of its regiments. If it declines, it stays independent and nothing is charged.".to_owned()
         }
         DiplomacyOrderKind::ColonyBoycott => {
             "Toggles the colony-boycott flag from the next market: that nation's colonies can no longer trade with you. Toggling it again restores the trade.".to_owned()

@@ -11,10 +11,18 @@ port (argv[1]):
   diplomacy -> the /diplomacy view carries the new policies per nation
                (incorporate, colony boycott)
   incorporate -> refused without an embassy (the retail code); an
-               embassy is then posted at a minor and, if the minor
-               accepts within the lane window, the incorporation is
-               applied and the minor's status flips to colony_of
-               (the overseas-progression precondition)
+               embassy is then posted at a minor and the incorporation
+               is posted at the established embassy. The outcome is
+               the engine's own at the resolution turn, and the
+               incorp_oracle prediction (evaluated at the submission
+               boundary — the exact resolution state) must match it:
+               accepted -> the minor becomes a VOLUNTARY COLONY of the
+               human (its economy and provinces kept, its regiments
+               under the human's command); rejected -> the minor stays
+               independent for a reason the engine's rule explains.
+               This is the natural-incorporation attempt: if no minor
+               reaches a joinable standing within the lane window the
+               lane records "not reached" honestly.
   boycott   -> the colony boycott is applied and then toggled back
                (the original's toggle semantics)
 
@@ -26,6 +34,7 @@ import sys
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import p4common as P
+import incorp_oracle
 import atexit
 
 
@@ -209,41 +218,60 @@ def main():
                   r.get("status") == "accepted", json.dumps(r)[:200])
             if r.get("status") != "accepted":
                 continue
-            # The posted policy is consumed by the core's diplomacy phase
-            # on the next turn: the minor either joins (status flips) or
-            # rejects at its standing gate (`minor_would_accept_join_empire`:
-            # standing must exceed 249 and stand 10+ above every rival
-            # major). Both outcomes are the original's; the lane asserts
-            # which one happened and with what measured numbers.
+            # R05: the posted policy is consumed by the core's diplomacy
+            # phase on the turn just finished here. The oracle is
+            # evaluated AT THE RESOLUTION TURN: the standings the
+            # engine reads are the ones in the state at this
+            # PlayerOrders boundary (this turn posts nothing else, so
+            # nothing moves the minor's standings between submission
+            # and the diplomacy phase). incorp_oracle mirrors the
+            # engine's exact rule: the minor's own standing toward the
+            # human must be >= 250, and it must differ by >= 10 from
+            # the minor's standing toward every OTHER PRESENT major
+            # (the old oracle compared against the minor's whole row —
+            # the 255 self-diagonal and the minor states — which made
+            # the gate unpredictable, and it read standings after up to
+            # six further turns, i.e. at the wrong time).
+            minor_id = int(m["nation"])
+            pred = incorp_oracle.evaluate(full(), minor_id, human)
+            print("   oracle at the submission boundary: %s" % incorp_oracle.as_json(pred))
             flipped = False
             posted_consumed = False
-            standings_row = None
             for _ in range(6):
                 g.advance_one_turn()
                 st = full()
                 posted = st["nations"]["majors"][str(human)]["economy"].get("diplomacy_policy_by_nation")
                 if posted is not None and not any(posted):
                     posted_consumed = True
-                standings_row = st["diplomacy"]["standings"][m["nation"]]
                 row = next((n for n in (diplomacy().get("nations") or [])
                             if n.get("nation") == m["nation"]), None)
                 if row is not None and row.get("status", {}).get("kind") == "colony_of":
                     flipped = True
                     break
-            ours = standings_row[human] if standings_row else None
-            rivals = [v for i, v in enumerate(standings_row or []) if i != human]
-            gate = (ours is not None and ours > 249
-                    and all(abs(v - ours) >= 10 for v in rivals))
-            print("   standing vs the minor: ours=%s rivals=%s (gate: >249 and 10+ above all rivals)"
-                  % (ours, rivals))
+            engine = "accepted" if flipped else "rejected"
+            check("the oracle's verdict matches the engine's actual "
+                  "resolution (R05)",
+                  ("accepted" if pred["verdict"] == "accepted"
+                   else "rejected") == engine,
+                  "oracle=%s engine=%s" % (pred["verdict"], engine))
             if flipped:
                 check("the minor's status flipped to colony_of (overseas precondition)",
                       True)
+                print("   incorporation outcome: the minor is now a COLONY of "
+                      "the human (its own economy and provinces kept; its "
+                      "regiments under the human's command; a voluntary "
+                      "colony, not an annexation)")
             else:
                 check("the posted policy was consumed by the diplomacy phase",
                       posted_consumed)
-                check("the minor's acceptance gate holds with the measured standings",
-                      not gate, "ours=%s" % ours)
+                # the rejection must be explained by the engine's own
+                # gates with the measured standings (oracle verdict
+                # carries the reason: the standing floor or a named
+                # rival major within 10 points)
+                check("the rejection is explained by the engine's own "
+                      "acceptance rule with the measured standings",
+                      pred["verdict"].startswith("rejected"),
+                      "verdict=%s" % pred["verdict"])
                 check("the minor stayed independent at the standing gate (original behavior)",
                       True)
             incorporated = flipped
