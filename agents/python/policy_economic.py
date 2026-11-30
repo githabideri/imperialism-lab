@@ -32,6 +32,12 @@ browser has):
      is not proof of sustained purchasing and production); offers
      for anything else are still declined (a sale is better done on
      our own terms).
+     R07: the offer card is the gateway's player-language card
+     (gateway/src/observation.rs, the trade_offer arm): the fields
+     `commodity`, `amount`, `unit_price`, `total_cost`, `buyer_cash`
+     live at the card's TOP LEVEL — the `raw` key only exists on the
+     diplomacy decision cards. The purchase is capped so the cost
+     never exceeds the buyer's cash as the card reports it.
 
 No machine learning: a fixed rule, run identically on every fixture.
 """
@@ -81,34 +87,48 @@ class Economic(BasePolicy):
         self.factories_built = 0
         self.trade_accepts = 0
         self.trade_declines = 0
+        self.trade_purchased_units = 0
+        self.trade_cost_spent = 0
 
     def answer_stop(self, view, task, decision):
-        """F19: the policy's intended purchases are the raw inputs.
-        An incoming offer that sells one of them is accepted (with
-        the offer's own quantity, capped so a single decision can
-        never drain the campaign's treasury); every other offer is
-        declined, keeping the policy's documented sell-on-our-own
-        terms principle."""
+        """F19/R07: the policy's intended purchases are the raw inputs.
+
+        The decision card is the gateway's player-language trade card
+        (observation.rs trade_offer arm): `commodity`, `amount`,
+        `unit_price`, `total_cost`, `buyer_cash` at the TOP level —
+        the `raw` key does not exist on trade cards (it is a diplomacy
+        card field), so reading it is how the old version silently
+        declined every offer (550 recorded answers, zero quantity).
+
+        An offer selling a raw input is accepted with a quantity the
+        buyer's cash can pay (qty * unit_price <= buyer_cash, the
+        card's own numbers; the core clamps the reply further) and a
+        per-decision cap of 64 units, so a single decision can never
+        drain the campaign's treasury. Every other offer is declined,
+        keeping the policy's documented sell-on-our-own-terms
+        principle. If the raw input is offered but the buyer cannot
+        afford a unit, the offer is declined (buying nothing is not
+        a purchase)."""
         if task == "trade_offer":
-            offer = (decision or {}).get("raw") or {}
-            if not isinstance(offer, dict):
-                offer = {}
-            commodity = ""
-            for k in ("commodity", "resource", "item", "name"):
-                v = offer.get(k)
-                if isinstance(v, str):
-                    commodity = v
-                    break
-            if commodity in RAW_INPUTS:
-                q = offer.get("quantity", offer.get("amount", 1))
-                try:
-                    qty = max(1, min(int(q), 64))
-                except (TypeError, ValueError):
-                    qty = 1
-                self._cmd_checked(view, "answer_trade_offer",
-                                  {"quantity": qty, "stop_buying": False})
-                self.trade_accepts += 1
-                return True
+            card = decision if isinstance(decision, dict) else {}
+            commodity = card.get("commodity") or ""
+            amount = int(card.get("amount") or 0)
+            unit_price = int(card.get("unit_price") or 0)
+            total_cost = card.get("total_cost")
+            if total_cost is None:
+                total_cost = amount * unit_price
+            buyer_cash = int(card.get("buyer_cash") or 0)
+            if commodity in RAW_INPUTS and amount > 0 and unit_price > 0:
+                affordable = buyer_cash // unit_price
+                qty = min(amount, 64, affordable)
+                if qty > 0:
+                    self._cmd_checked(view, "answer_trade_offer",
+                                      {"quantity": qty,
+                                       "stop_buying": False})
+                    self.trade_accepts += 1
+                    self.trade_purchased_units += qty
+                    self.trade_cost_spent += qty * unit_price
+                    return True
             self._cmd_checked(view, "answer_trade_offer",
                               {"quantity": 0, "stop_buying": False})
             self.trade_declines += 1
@@ -216,5 +236,13 @@ class Economic(BasePolicy):
             "factories_built": self.factories_built,
             "orders_issued": self.orders_issued,
             "sales_posted": self.sales_posted,
+            # R07: what the policy actually bought from incoming offers
+            # (accepted quantity at the offer price; the core clamps the
+            # reply, so the filled quantity can only be lower — the
+            # treasury delta in this row is the measured cross-check).
+            "trade_accepts": self.trade_accepts,
+            "trade_declines": self.trade_declines,
+            "trade_purchased_units": self.trade_purchased_units,
+            "trade_cost_spent": self.trade_cost_spent,
             "rejections": self.rejections,
         }
