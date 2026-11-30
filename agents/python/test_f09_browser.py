@@ -244,7 +244,7 @@ def main():
               % (turn, j.get("human_side")))
         proc, cdp = C.launch_chromium(CDP_PHONE, 390, 844)
         cdp.set_metrics(390, 844, mobile=True)
-        cdp.navigate("http://127.0.0.1:%d/?token=%%s" % (PORT_PHONE, g_phone.token))
+        cdp.navigate("http://127.0.0.1:%d/?token=%s" % (PORT_PHONE, g_phone.token))
         C.wait_for(cdp, "document.querySelector('#status') && "
                    "document.querySelector('#status').textContent.indexOf('ok')===0",
                    timeout=90, name="page ok (phone)")
@@ -277,7 +277,7 @@ def main():
               % (turn, j.get("human_side")))
         proc, cdp = C.launch_chromium(CDP_DESK, 1440, 900)
         cdp.set_metrics(1440, 900, mobile=False)
-        cdp.navigate("http://127.0.0.1:%d/?token=%%s" % (PORT_DESK, g_desk.token))
+        cdp.navigate("http://127.0.0.1:%d/?token=%s" % (PORT_DESK, g_desk.token))
         C.wait_for(cdp, "document.querySelector('#status') && "
                    "document.querySelector('#status').textContent.indexOf('ok')===0",
                    timeout=90, name="page ok (desktop)")

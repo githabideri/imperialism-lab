@@ -9,7 +9,7 @@
   `receipts/build-identity-20261130T010359Z.json`; upstream pin
   `a46830297f984167c4e0bfb9633030b284476e19`; 9 patches; tree hash in
   every record's `identity.build`).
-- Host: CT 118, 4 CPU cores, `CARGO_BUILD_JOBS=2`;
+- Host: a 4 CPU core LXC, `CARGO_BUILD_JOBS=2`;
   runs executed sequentially, one gateway at a time, ports 8653/8654.
 - Each cell: two identical runs (same seed text, same checkpoint
   source), 40-tick horizon, difficulty normal, real-time clock.

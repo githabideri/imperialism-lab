@@ -1,6 +1,6 @@
 # P4 lane results (Batch D browser lanes + F15 + workflow acceptance)
 
-Run 2026-11-30 (UTC) on the CT, branch `main` at commit
+Run 2026-11-30 (UTC) on the private LXC build host, branch `main` at commit
 `e4bb589` (the R05/R07/R08 source fixes; build identity
 `708fba1a...`, receipt `receipts/build-identity-20261130T010359Z.json`).
 

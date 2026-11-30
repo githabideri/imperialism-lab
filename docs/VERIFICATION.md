@@ -249,8 +249,7 @@ level one, the province named "Berac" by the game's own naming); the
 home-city panel's + control set a miner recruit (the row read 1/1)
 and the unit appeared in the roster after the completed turn
 (finish_player_orders → close_turn_deal_book → advance, all via the
-action box). Screenshot evidence: /tmp/imp_playtest_{1..5}.png on
-the agent host. The in-memory game at handoff: turn 2, PlayerOrders,
+action box). Screenshot evidence: /tmp/imp_playtest_{1..5}.png on the agent host. The in-memory game at handoff: turn 2, PlayerOrders,
 capital 1774, 1 miner, 2 traders; a service restart resets it until
 checkpoint/restore exists.
 
