@@ -1,0 +1,5858 @@
+{
+  "format": "imperialism-lab-replay/v1",
+  "created": 1796002120,
+  "fixture": {
+    "mode": "random",
+    "nation": 3,
+    "seed_text": "77",
+    "clock": 0,
+    "difficulty": "normal"
+  },
+  "build": {
+    "lab_commit_at_run": "e4bb589429c97e3f304ea34dd78f509f26bf2f13",
+    "upstream_pin": "a46830297f984167c4e0bfb9633030b284476e19",
+    "tree": "860bedb9740c6074cc708b1b1c4a7710049a2bb5",
+    "patches": {
+      "0001-depot-port-naming-fidelity.patch": "a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99",
+      "0002-capital-placement-fidelity.patch": "5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7",
+      "0003-scenario-sea-zone-densify.patch": "5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d",
+      "0004-region-marker-checkpoint.patch": "791a0c5fed52d4af549b05ad8f014ac17024105562e596ed921e4483dd376e4c",
+      "0005-interior-planning-checkpoint.patch": "2f5eb370930c204712ff3bbbbf9ad816900ad665d0490bf8e4f859e822826450",
+      "0006-eliminated-major-guards.patch": "da28bb4c63273125c876ccb339c7bd9e4280adc82c086c49fb1980b10bcbd7c3",
+      "0007-shipid-key-deserialize.patch": "67fa1c421e9add4015bcab295c408a4f54142ba88d69f244abc8a02367cd2f48",
+      "0008-town-naming-fidelity.patch": "385864d50c95febc84ccc1f258ded08cc2b4fcf8cb2c8e01e0975cac4e0029b3",
+      "0009-navy-order-player-path.patch": "6f5e07ab36ccc9c5d155c557b58caee0dc3a0c625cfd4432bc0fe6cc445e4dfe"
+    },
+    "build_host_class": "private lxc",
+    "binary_sha256": "708fba1aa0da83f0e5077e40c7ca72098416aee155d71af1fdab59dbac2310db",
+    "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+  },
+  "initial": {
+    "state_sha256": "bf47d28e20100d5328405bfb045fd093eb08481e0e118df2cb6f074dcefb942c",
+    "revision": 0,
+    "economic_turn": 0,
+    "phase": "CapitalSelection"
+  },
+  "commands": [
+    {
+      "seq": 1,
+      "ts": 0.863,
+      "action": "confirm_capital_site",
+      "args": {
+        "tile": 5104
+      },
+      "request_id": "confirm_capital_site-895fede4170b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 2,
+      "ts": 1.565,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8bab87d62e88",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 3,
+      "ts": 1.802,
+      "action": "set_city_order",
+      "args": {
+        "order": "ship:merchant_early_primary",
+        "quantity": 5
+      },
+      "request_id": "set_city_order-59415dafb84c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 4,
+      "ts": 1.879,
+      "action": "set_city_order",
+      "args": {
+        "order": "ship:merchant_early_secondary",
+        "quantity": 3
+      },
+      "request_id": "set_city_order-6e28e6283d5f",
+      "http_status": 422,
+      "accepted": false,
+      "error": "rejected",
+      "stop_after": null
+    },
+    {
+      "seq": 5,
+      "ts": 1.956,
+      "action": "set_city_order",
+      "args": {
+        "order": "expansion:textile_mill",
+        "quantity": 1
+      },
+      "request_id": "set_city_order-4cdc1a4cfd58",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 6,
+      "ts": 2.108,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "food",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-11911d3da837",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 7,
+      "ts": 2.183,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "lumber",
+        "order": "sell",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-40c571c43ac7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 8,
+      "ts": 2.259,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-819cc73c87ad",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 9,
+      "ts": 2.338,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-7c969518af28",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 10,
+      "ts": 2.416,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "clothing",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-d554e186a3cb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 11,
+      "ts": 2.492,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "furniture",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-a88ac06d856f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 12,
+      "ts": 2.534,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-30518c6b28e5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 13,
+      "ts": 2.815,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-d5a493aaa07a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 14,
+      "ts": 3.014,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-2670987ccf80",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 15,
+      "ts": 3.246,
+      "action": "set_city_order",
+      "args": {
+        "order": "expansion:textile_mill",
+        "quantity": 1
+      },
+      "request_id": "set_city_order-4e5c83fdf660",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 16,
+      "ts": 3.363,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-422ce92e43bb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 17,
+      "ts": 3.441,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "food",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-1c97622f55a0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 18,
+      "ts": 3.525,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-0be397acb5a1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 19,
+      "ts": 3.601,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-14fe753f66a3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 20,
+      "ts": 3.678,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "clothing",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-dbbd6db46c5d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 21,
+      "ts": 3.756,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-38e619f0810c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 22,
+      "ts": 3.834,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-58fad2df5f58",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 23,
+      "ts": 3.912,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-806a713eb6d1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 24,
+      "ts": 3.953,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-952248fbe37d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 25,
+      "ts": 4.34,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-728958a60b32",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 26,
+      "ts": 4.533,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-29a4b97b9920",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 27,
+      "ts": 4.729,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-ceaf5f610b26",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 28,
+      "ts": 4.93,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-4151fbc9dacd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 29,
+      "ts": 5.128,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-56600219f0c5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 30,
+      "ts": 5.324,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-e3bec9e8e1c4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 31,
+      "ts": 5.511,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-66a25cb8deaa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 32,
+      "ts": 5.752,
+      "action": "set_city_order",
+      "args": {
+        "order": "item:fabric",
+        "quantity": 2
+      },
+      "request_id": "set_city_order-eaa20a8829fe",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 33,
+      "ts": 5.871,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-1dbf211abc3b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 34,
+      "ts": 5.947,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-e3ca8cef78dd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 35,
+      "ts": 6.027,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "food",
+        "order": "sell",
+        "quantity": 10
+      },
+      "request_id": "set_trade_order-4f6efa20ebf3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 36,
+      "ts": 6.104,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-13e80530ce42",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 37,
+      "ts": 6.179,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-5dc07043d0f9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 38,
+      "ts": 6.223,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d89c2a29711a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 39,
+      "ts": 6.595,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-6d226cc81b9e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 40,
+      "ts": 6.785,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-a965a743dc54",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 41,
+      "ts": 7.063,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "sell",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-57aa6bd11e42",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 42,
+      "ts": 7.143,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-848d79d9c615",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 43,
+      "ts": 7.222,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "food",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-01223eb3b85b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 44,
+      "ts": 7.299,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-c6affce9e42b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 45,
+      "ts": 7.374,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-9e9860421f53",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 46,
+      "ts": 7.45,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-93f9b7c2d813",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 47,
+      "ts": 7.528,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-480de0c72895",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 48,
+      "ts": 7.61,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-b0b5905822c9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 49,
+      "ts": 7.654,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-af1a2bffe422",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 50,
+      "ts": 8.088,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-22da3bd956f7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 51,
+      "ts": 8.302,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-478a258e4b6b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 52,
+      "ts": 8.508,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-cf77f82a264c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 53,
+      "ts": 8.726,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-afd773ea06dd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 54,
+      "ts": 8.938,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f57b06193f3f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 55,
+      "ts": 9.228,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "sell",
+        "quantity": 5
+      },
+      "request_id": "set_trade_order-663e5f8ba028",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 56,
+      "ts": 9.305,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-f2d6db8ea563",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 57,
+      "ts": 9.38,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "food",
+        "order": "sell",
+        "quantity": 2
+      },
+      "request_id": "set_trade_order-50a65383889b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 58,
+      "ts": 9.456,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 2
+      },
+      "request_id": "set_trade_order-fbfea068db57",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 59,
+      "ts": 9.533,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-f0064c1782fa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 60,
+      "ts": 9.61,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-3d2595285538",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 61,
+      "ts": 9.652,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-eedd8c65548a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 62,
+      "ts": 10.05,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-d9e26039adc3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 63,
+      "ts": 10.252,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-adbfaab8602e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 64,
+      "ts": 10.525,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-4a58b4a7e62d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 65,
+      "ts": 10.606,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-1654c5a6f32f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 66,
+      "ts": 10.682,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-1198442e70a5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 67,
+      "ts": 10.76,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-2f94d0436bcf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 68,
+      "ts": 10.839,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-37ee1a78d314",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 69,
+      "ts": 10.916,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-602cada6af59",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 70,
+      "ts": 11.0,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-58ef7ec25917",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 71,
+      "ts": 11.043,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-f8f794eb15f7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 72,
+      "ts": 11.421,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-4d0af0ba8699",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 73,
+      "ts": 11.616,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 7,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-083eb0742dfd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 74,
+      "ts": 11.81,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-6f1f5e8a5fb5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 75,
+      "ts": 12.003,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-9fa0f7b11a45",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 76,
+      "ts": 12.275,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-eee330924f7b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 77,
+      "ts": 12.35,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 5
+      },
+      "request_id": "set_trade_order-b7d6e2094f6e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 78,
+      "ts": 12.426,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-54438391616c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 79,
+      "ts": 12.501,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-149598cf3123",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 80,
+      "ts": 12.543,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-29c01fedcdda",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 81,
+      "ts": 12.939,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-17a6da8d49ee",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 82,
+      "ts": 13.132,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-a382478e51d5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 83,
+      "ts": 13.372,
+      "action": "set_city_order",
+      "args": {
+        "order": "expansion:textile_mill",
+        "quantity": 1
+      },
+      "request_id": "set_city_order-3113f53ab8b2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 84,
+      "ts": 13.489,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-fbae49e782e8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 85,
+      "ts": 13.565,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-c48fa65546aa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 86,
+      "ts": 13.642,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-1505b02d32a9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 87,
+      "ts": 13.727,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-dc9b9a2b99db",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 88,
+      "ts": 13.807,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-f85364920501",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 89,
+      "ts": 13.885,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-60fec8f36e28",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 90,
+      "ts": 13.963,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-611e05c3dd35",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 91,
+      "ts": 14.004,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b10a49fdb3d8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 92,
+      "ts": 14.393,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-d0105f09c878",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 93,
+      "ts": 14.596,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-ff3ce2d01689",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 94,
+      "ts": 14.801,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 7,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-2c605722e5e1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 95,
+      "ts": 15.013,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-5a9a05e749ce",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 96,
+      "ts": 15.208,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-18e12c3ab614",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 97,
+      "ts": 15.405,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8af93af62da0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 98,
+      "ts": 15.676,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-51a1ea0f7ac5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 99,
+      "ts": 15.754,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-b2aa340b98e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 100,
+      "ts": 15.832,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-dd7f0d48a512",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 101,
+      "ts": 15.909,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-47ef08a17db5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 102,
+      "ts": 15.951,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-2f99c755ee29",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 103,
+      "ts": 16.353,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-fa99926c55e0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 104,
+      "ts": 16.546,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-cb24a2d1ff90",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 105,
+      "ts": 16.789,
+      "action": "set_city_order",
+      "args": {
+        "order": "expansion:textile_mill",
+        "quantity": 1
+      },
+      "request_id": "set_city_order-e84b0ef00964",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 106,
+      "ts": 16.911,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 5
+      },
+      "request_id": "set_trade_order-083e5ad9f191",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 107,
+      "ts": 16.988,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-cc9ab30c1185",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 108,
+      "ts": 17.065,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-197a3b02c9f9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 109,
+      "ts": 17.143,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-0d76d3646cf9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 110,
+      "ts": 17.224,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-d89364b7942d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 111,
+      "ts": 17.307,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-8b256ce7447c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 112,
+      "ts": 17.384,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-884d00326e79",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 113,
+      "ts": 17.422,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b4b361b90d75",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 114,
+      "ts": 17.81,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-2eb0d422d529",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 115,
+      "ts": 18.008,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-ae6701e886e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 116,
+      "ts": 18.2,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-d824b6cb593d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 117,
+      "ts": 18.395,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-d5bf4a5b79cb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 118,
+      "ts": 18.676,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-b6dbdd59351c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 119,
+      "ts": 18.753,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-b10395bb9f97",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 120,
+      "ts": 18.832,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-cf696aa90323",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 121,
+      "ts": 18.909,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-540b586820bc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 122,
+      "ts": 18.951,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-99a47d5b6f8b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 123,
+      "ts": 19.352,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-08e9d4b46033",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 124,
+      "ts": 19.564,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-7877095b4ec2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 125,
+      "ts": 19.869,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 4
+      },
+      "request_id": "set_trade_order-877127131212",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 126,
+      "ts": 19.951,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-ad9a531afc1a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 127,
+      "ts": 20.038,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-c0093382df22",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 128,
+      "ts": 20.124,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-7ca2c3adb170",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 129,
+      "ts": 20.212,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-9501919d45d4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 130,
+      "ts": 20.298,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-2994ef99c596",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 131,
+      "ts": 20.383,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-1d210764dfcf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 132,
+      "ts": 20.428,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-93ff11c16df0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 133,
+      "ts": 20.831,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-7cdba0ee03ca",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 134,
+      "ts": 21.029,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-e836dfee4a14",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 135,
+      "ts": 21.234,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-cc1983cb2643",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 136,
+      "ts": 21.436,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-afee7d5454e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 137,
+      "ts": 21.627,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-1b87ac03ec8f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 138,
+      "ts": 21.819,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-eab18d86b0b0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 139,
+      "ts": 22.054,
+      "action": "set_city_order",
+      "args": {
+        "order": "item:fabric",
+        "quantity": 4
+      },
+      "request_id": "set_city_order-c8bcfe7974f9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 140,
+      "ts": 22.169,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-247c31109860",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 141,
+      "ts": 22.247,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 7
+      },
+      "request_id": "set_trade_order-3b49d6889e76",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 142,
+      "ts": 22.323,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-cfaf895a5b66",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 143,
+      "ts": 22.401,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-9966a440edf0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 144,
+      "ts": 22.444,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-355683585388",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 145,
+      "ts": 22.837,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-409684f82ec0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 146,
+      "ts": 23.048,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-22e5931ddd7d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 147,
+      "ts": 23.321,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-5aba3e90263f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 148,
+      "ts": 23.401,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 11
+      },
+      "request_id": "set_trade_order-be5505993349",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 149,
+      "ts": 23.477,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-091066a987bc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 150,
+      "ts": 23.553,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-cb0aa9c48dcd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 151,
+      "ts": 23.63,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-f9b423062089",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 152,
+      "ts": 23.708,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-a09fb78e5cbc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 153,
+      "ts": 23.786,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-e132bff08bd5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 154,
+      "ts": 23.825,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-5410927319ae",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 155,
+      "ts": 24.204,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-3d56bf31129b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 156,
+      "ts": 24.399,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-2f9850a6aada",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 157,
+      "ts": 24.602,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-50a37d6104ba",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 158,
+      "ts": 24.822,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f81a236ff9cd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 159,
+      "ts": 25.02,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8af45f8a183e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 160,
+      "ts": 25.297,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-f4d8e119eb2a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 161,
+      "ts": 25.374,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 11
+      },
+      "request_id": "set_trade_order-aef2c34a4a5b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 162,
+      "ts": 25.455,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-39ee34fa34c9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 163,
+      "ts": 25.532,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-0b4c8fdf1a35",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 164,
+      "ts": 25.575,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-44b6b85e522c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 165,
+      "ts": 25.959,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-395a3ead4755",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 166,
+      "ts": 26.158,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-cabcad9069c2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 167,
+      "ts": 26.442,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-79b9fa83f8ec",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 168,
+      "ts": 26.522,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-a282c53745a3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 169,
+      "ts": 26.611,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-7971d3a66011",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 170,
+      "ts": 26.691,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-dd0b5502f1db",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 171,
+      "ts": 26.77,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-51acafd82c5d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 172,
+      "ts": 26.85,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-2bb88b5ac4e9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 173,
+      "ts": 26.929,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-65b18ae1e2be",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 174,
+      "ts": 26.97,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-6581693045fa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 175,
+      "ts": 27.351,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-de4001704924",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 176,
+      "ts": 27.545,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-30b10cf38ae0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 177,
+      "ts": 27.744,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-224612cfd51a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 178,
+      "ts": 27.939,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-eb6ca0afa07a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 179,
+      "ts": 28.212,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-69ed167305e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 180,
+      "ts": 28.287,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-6b32492d5e1e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 181,
+      "ts": 28.365,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-d36c264b985c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 182,
+      "ts": 28.441,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-09fcde47fb84",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 183,
+      "ts": 28.485,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9f5ac5d2fc80",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 184,
+      "ts": 28.888,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f42b9069ace9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 185,
+      "ts": 29.082,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b81b62237381",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 186,
+      "ts": 29.356,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-859b6562ebcb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 187,
+      "ts": 29.432,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-940673d84aaf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 188,
+      "ts": 29.508,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-57bda1545236",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 189,
+      "ts": 29.583,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-18722683c2e2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 190,
+      "ts": 29.659,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-5f2caa9e672a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 191,
+      "ts": 29.737,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-027ebe8cdec2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 192,
+      "ts": 29.816,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-d822a0f2cb58",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 193,
+      "ts": 29.855,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-2eeb590e6123",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 194,
+      "ts": 30.248,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-4e25e3d26d3f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 195,
+      "ts": 30.458,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-357a0c00a684",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 196,
+      "ts": 30.674,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-07a406f467a9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 197,
+      "ts": 30.888,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b6dd155ce934",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 198,
+      "ts": 31.192,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-c3380074bd87",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 199,
+      "ts": 31.277,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-f44161e21ec8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 200,
+      "ts": 31.358,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-4dc9e5b7428d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 201,
+      "ts": 31.438,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-24032fbd71d6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 202,
+      "ts": 31.49,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d77ca7a3c5fe",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 203,
+      "ts": 31.911,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-417e597d21cb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 204,
+      "ts": 32.122,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-beacfcffea24",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 205,
+      "ts": 32.399,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-b1bcd9e080db",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 206,
+      "ts": 32.474,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-e21a467ba5a3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 207,
+      "ts": 32.551,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-e1bb8e128c55",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 208,
+      "ts": 32.633,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-1b51555cf605",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 209,
+      "ts": 32.711,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-3f67a377e7d9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 210,
+      "ts": 32.788,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-aff6d325ccf8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 211,
+      "ts": 32.828,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b42fe6741c2d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 212,
+      "ts": 33.214,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-e5615d16d636",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 213,
+      "ts": 33.405,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-e57b7798628e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 214,
+      "ts": 33.597,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-7fe8f5f9312f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 215,
+      "ts": 33.882,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-f6a342636c05",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 216,
+      "ts": 33.964,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-7ea96e355968",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 217,
+      "ts": 34.046,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-e70a7659f213",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 218,
+      "ts": 34.124,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-bdeff87452b8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 219,
+      "ts": 34.203,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-d1da0755834a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 220,
+      "ts": 34.246,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-92483d864a80",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 221,
+      "ts": 34.629,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a9a5ff0060b3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 222,
+      "ts": 34.829,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-3e2751c1f7e4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 223,
+      "ts": 35.109,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-6a87a8874ef7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 224,
+      "ts": 35.186,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-62afb2a9e447",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 225,
+      "ts": 35.262,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-292eb8c29f52",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 226,
+      "ts": 35.342,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-5fbf00c43066",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 227,
+      "ts": 35.418,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-0af671ec4a4e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 228,
+      "ts": 35.495,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-db4c854f67ab",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 229,
+      "ts": 35.536,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9e0da4500cf9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 230,
+      "ts": 35.934,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-d30666ecefd9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 231,
+      "ts": 36.129,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-0da0831bb874",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 232,
+      "ts": 36.323,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-88ed74e57557",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 233,
+      "ts": 36.595,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-816e4dbf5108",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 234,
+      "ts": 36.674,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-814db5da1ba5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 235,
+      "ts": 36.751,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-0e5ceb557db2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 236,
+      "ts": 36.829,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-a6d9543ff3ec",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 237,
+      "ts": 36.911,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-391c59189fc7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 238,
+      "ts": 36.95,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d6ca45d00bc3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 239,
+      "ts": 37.346,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-b96e6fe4e6cd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 240,
+      "ts": 37.541,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-b898caf6c8cb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 241,
+      "ts": 37.743,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-afa722f9dff3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 242,
+      "ts": 38.022,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-16e6b412ff55",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 243,
+      "ts": 38.099,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-95f456b9c4b0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 244,
+      "ts": 38.176,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-119ab58a984f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 245,
+      "ts": 38.254,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-0fecc866abc2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 246,
+      "ts": 38.333,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-8aad0fd619bd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 247,
+      "ts": 38.41,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-269a21f86d56",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 248,
+      "ts": 38.453,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-aeab0bf59b52",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 249,
+      "ts": 38.842,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-45cd65469adb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 250,
+      "ts": 39.05,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-03c7f2936f28",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 251,
+      "ts": 39.327,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-3303af37feb3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 252,
+      "ts": 39.403,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-23735771428b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 253,
+      "ts": 39.48,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-9842b9dc3ce3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 254,
+      "ts": 39.556,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-4f6326b4f827",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 255,
+      "ts": 39.631,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-5045f8d54bb8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 256,
+      "ts": 39.67,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-bd369f0b3938",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 257,
+      "ts": 40.061,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-9876f1437c08",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 258,
+      "ts": 40.253,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-9a28542c2f7b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 259,
+      "ts": 40.459,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-31944566f057",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 260,
+      "ts": 40.74,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-5dd0a0dd4330",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 261,
+      "ts": 40.819,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-437446c8c93d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 262,
+      "ts": 40.9,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-4811081956b7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 263,
+      "ts": 40.979,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-3e90d75ce79d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 264,
+      "ts": 41.059,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-1c36caf563d7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 265,
+      "ts": 41.137,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-baa746297b68",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 266,
+      "ts": 41.182,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e61424c23782",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 267,
+      "ts": 41.563,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-336496f81c73",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 268,
+      "ts": 41.764,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1e918fd2c518",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 269,
+      "ts": 42.047,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-76b22867983a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 270,
+      "ts": 42.133,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-8db755ca97c3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 271,
+      "ts": 42.218,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-75564e6306d4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 272,
+      "ts": 42.303,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-d355350362f0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 273,
+      "ts": 42.388,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-a10b245cb878",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 274,
+      "ts": 42.432,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-ced7fed60067",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 275,
+      "ts": 42.86,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-5759e8e92efe",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 276,
+      "ts": 43.075,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-103fc52ced6d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 277,
+      "ts": 43.291,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-10b894fc8f6e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 278,
+      "ts": 43.601,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-e2e36999fb5d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 279,
+      "ts": 43.68,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-d1f980209d3c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 280,
+      "ts": 43.757,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-1feb62e866cf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 281,
+      "ts": 43.836,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-7b8168b09e38",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 282,
+      "ts": 43.917,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-69c3df85f037",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 283,
+      "ts": 43.994,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-b26664d7bd49",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 284,
+      "ts": 44.034,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-389fd7d15a9e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 285,
+      "ts": 44.416,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-1ff0bdba9a4d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 286,
+      "ts": 44.614,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-a5c6b3eed9f0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 287,
+      "ts": 44.812,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-991386d7f1d8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 288,
+      "ts": 45.01,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-19b2370fdab9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 289,
+      "ts": 45.284,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 12
+      },
+      "request_id": "set_trade_order-0ae2edf73536",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 290,
+      "ts": 45.363,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-037683160c82",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 291,
+      "ts": 45.438,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-b26887d0343f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 292,
+      "ts": 45.514,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-11a1b3d0bbe4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 293,
+      "ts": 45.595,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-373e04488f78",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 294,
+      "ts": 45.633,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-336816b9b3af",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 295,
+      "ts": 46.017,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-1b671ed28d82",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 296,
+      "ts": 46.223,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-6aa309bcff46",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 297,
+      "ts": 46.427,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-d28efea058fe",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 298,
+      "ts": 46.712,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-01576642e945",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 299,
+      "ts": 46.79,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-733c3d5c956e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 300,
+      "ts": 46.87,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-cb93bba8e22b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 301,
+      "ts": 46.95,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-555f5b4af1b4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 302,
+      "ts": 47.027,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-ce5b9d5c63d8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 303,
+      "ts": 47.113,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-bc98064f0eb5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 304,
+      "ts": 47.157,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-ac42512d01fc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 305,
+      "ts": 47.564,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-bbc8333bf404",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 306,
+      "ts": 47.764,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c054dce6d529",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 307,
+      "ts": 47.959,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-814e5f457d49",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 308,
+      "ts": 48.238,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-b59419ae6066",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 309,
+      "ts": 48.317,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-0b33d54e031e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 310,
+      "ts": 48.393,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-f23fa61c4044",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 311,
+      "ts": 48.469,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-66b2a94aaa75",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 312,
+      "ts": 48.547,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-cebe20bfab6b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 313,
+      "ts": 48.592,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9054cbf76c83",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 314,
+      "ts": 48.982,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-84d8e437d327",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 315,
+      "ts": 49.179,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-58a33a3328e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 316,
+      "ts": 49.455,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-f8080a3bdc79",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 317,
+      "ts": 49.532,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-aadeb074d6e9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 318,
+      "ts": 49.608,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-cd990ae05435",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 319,
+      "ts": 49.685,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-f4c18ed097e7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 320,
+      "ts": 49.763,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-95bc2b1a9ddf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 321,
+      "ts": 49.841,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-0519a4ff07a5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 322,
+      "ts": 49.881,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-64ad60d7b6df",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 323,
+      "ts": 50.265,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-1503b04faccd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 324,
+      "ts": 50.467,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-b8c292222329",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 325,
+      "ts": 50.674,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-e0b77401db38",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 326,
+      "ts": 50.868,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-aeab406ff43b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 327,
+      "ts": 51.164,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 8
+      },
+      "request_id": "set_trade_order-17e802d7f980",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 328,
+      "ts": 51.242,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-d7e44a62dada",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 329,
+      "ts": 51.321,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-86aec4701505",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 330,
+      "ts": 51.397,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-94558fabc6a5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 331,
+      "ts": 51.473,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-c211f0db8c8d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 332,
+      "ts": 51.519,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-897df2440a8c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 333,
+      "ts": 51.9,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-4b0e91961275",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 334,
+      "ts": 52.101,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1b1e7d60f68b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 335,
+      "ts": 52.378,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-fcc3867e7d75",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 336,
+      "ts": 52.456,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-5dacbc257b49",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 337,
+      "ts": 52.534,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-849fb2f1ba4b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 338,
+      "ts": 52.614,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-818cb249fd0c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 339,
+      "ts": 52.699,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-3a3ffb22e852",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 340,
+      "ts": 52.776,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-cd84b200b457",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 341,
+      "ts": 52.817,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c6881d1fc24e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 342,
+      "ts": 53.222,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-e475f9d40050",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 343,
+      "ts": 53.415,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-b53a8da5a4b6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 344,
+      "ts": 53.619,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-fb3ed0d5abd3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 345,
+      "ts": 53.927,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 10
+      },
+      "request_id": "set_trade_order-75110ed388d4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 346,
+      "ts": 54.023,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-74468407c5d6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 347,
+      "ts": 54.115,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-d2bbe6404bea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 348,
+      "ts": 54.2,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 13
+      },
+      "request_id": "set_trade_order-ecd38b763233",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 349,
+      "ts": 54.284,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-bb144529ca02",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 350,
+      "ts": 54.327,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-bfab57a34711",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 351,
+      "ts": 54.757,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-763a1b266fc8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 352,
+      "ts": 54.986,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-2daf544ed755",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 353,
+      "ts": 55.192,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-4272a7d04bd0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 354,
+      "ts": 55.386,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f1203a197eb4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 355,
+      "ts": 55.665,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-111c1a8ee708",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 356,
+      "ts": 55.747,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-c0d1d4061707",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 357,
+      "ts": 55.826,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-385b46a6d62c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 358,
+      "ts": 55.901,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 9
+      },
+      "request_id": "set_trade_order-a92dbb06756b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 359,
+      "ts": 55.977,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-4ccc82273b94",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 360,
+      "ts": 56.054,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-444702b67a08",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 361,
+      "ts": 56.097,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b5aa2a5d2d0e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 362,
+      "ts": 56.479,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-53527eb456b6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 363,
+      "ts": 56.687,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 1,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-e9677ec822d4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 364,
+      "ts": 56.89,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-8eaf20ea1abd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 365,
+      "ts": 57.109,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-c133075c50be",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 366,
+      "ts": 57.303,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-bc8c706402dd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 367,
+      "ts": 57.584,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 9
+      },
+      "request_id": "set_trade_order-a899a3325ccc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 368,
+      "ts": 57.664,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-d6ecad2f2389",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 369,
+      "ts": 57.746,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-241c85ecc128",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 370,
+      "ts": 57.826,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 9
+      },
+      "request_id": "set_trade_order-e7ba856b6cfc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 371,
+      "ts": 57.87,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b2b935f87ccd",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 372,
+      "ts": 58.252,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-5f9fe70c1370",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 373,
+      "ts": 58.447,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-9935952139b3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 374,
+      "ts": 58.727,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-db5a93ff2084",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 375,
+      "ts": 58.805,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-96573886c8c5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 376,
+      "ts": 58.885,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-688f6480b27b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 377,
+      "ts": 58.963,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 9
+      },
+      "request_id": "set_trade_order-ca56ac743e46",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 378,
+      "ts": 59.042,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-d2fb048999f8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 379,
+      "ts": 59.121,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-8a8dd61de85d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 380,
+      "ts": 59.199,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-e693b7e5af3a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 381,
+      "ts": 59.243,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-45e37efb1833",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 382,
+      "ts": 59.631,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-58b6b374ae52",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 383,
+      "ts": 59.837,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-dd1969bcf38e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 384,
+      "ts": 60.037,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-4255b0391a47",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 385,
+      "ts": 60.232,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-a69504212be8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 386,
+      "ts": 60.525,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-5b1031c909e5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 387,
+      "ts": 60.61,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-726fb978dfa4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 388,
+      "ts": 60.699,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-730864814dc2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 389,
+      "ts": 60.782,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-025127a4cc34",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 390,
+      "ts": 60.828,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-45aa27524135",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 391,
+      "ts": 61.216,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-7bc40216ffe4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 392,
+      "ts": 61.408,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-3b10a7df9a50",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 393,
+      "ts": 61.685,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 3
+      },
+      "request_id": "set_trade_order-608e422dc153",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 394,
+      "ts": 61.764,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-dd52137b9c5a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 395,
+      "ts": 61.843,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-8cfd4d0fc11f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 396,
+      "ts": 61.919,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-b388b2a5f944",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 397,
+      "ts": 61.997,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "cotton",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-7b7bbff29e06",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 398,
+      "ts": 62.075,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-4466a6bf10b7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 399,
+      "ts": 62.116,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d6177e6c90be",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 400,
+      "ts": 62.51,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 4,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-2491d063a2ae",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 401,
+      "ts": 62.71,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-9bae042e240a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "decade_cinematic"
+    },
+    {
+      "seq": 402,
+      "ts": 62.906,
+      "action": "close_opening_cinematic",
+      "args": {},
+      "request_id": "close_opening_cinematic-2858f8a005ea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "council_of_governors"
+    },
+    {
+      "seq": 403,
+      "ts": 63.098,
+      "action": "close_council_of_governors",
+      "args": {},
+      "request_id": "close_council_of_governors-d4dea0b13918",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 404,
+      "ts": 63.291,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-ae4eb0b02a03",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 405,
+      "ts": 63.568,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "timber",
+        "order": "sell",
+        "quantity": 10
+      },
+      "request_id": "set_trade_order-e14d45a1ecc6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 406,
+      "ts": 63.645,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "fabric",
+        "order": "sell",
+        "quantity": 14
+      },
+      "request_id": "set_trade_order-6859dcfa001b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 407,
+      "ts": 63.724,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "paper",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-395c0ace9e56",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 408,
+      "ts": 63.801,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "steel",
+        "order": "sell",
+        "quantity": 6
+      },
+      "request_id": "set_trade_order-7da34761614b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 409,
+      "ts": 63.879,
+      "action": "set_trade_order",
+      "args": {
+        "commodity": "wool",
+        "order": "buy",
+        "quantity": 1
+      },
+      "request_id": "set_trade_order-122f67a31068",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 410,
+      "ts": 63.921,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e78ffd470c27",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 411,
+      "ts": 64.312,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 3,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-7c84f5a83685",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "trade_offer"
+    },
+    {
+      "seq": 412,
+      "ts": 64.519,
+      "action": "answer_trade_offer",
+      "args": {
+        "quantity": 2,
+        "stop_buying": false
+      },
+      "request_id": "answer_trade_offer-35f1509b82e9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 413,
+      "ts": 64.717,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-6bca7b3f5b50",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 414,
+      "ts": 64.917,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-cb1c3e6baac6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    }
+  ],
+  "final": {
+    "state_sha256": "bf61d8bea19deb77a0879e34d0298dd95b6f8f1acf021b8a97c26446b692e9b8",
+    "revision": 413,
+    "economic_turn": 42,
+    "phase": "PlayerOrders",
+    "last_stop": "player_orders"
+  }
+}

@@ -1,0 +1,3104 @@
+{
+  "format": "imperialism-lab-replay/v1",
+  "created": 1796002331,
+  "fixture": {
+    "mode": "random",
+    "nation": 3,
+    "seed_text": "77",
+    "clock": 0,
+    "difficulty": "normal"
+  },
+  "build": {
+    "lab_commit_at_run": "e4bb589429c97e3f304ea34dd78f509f26bf2f13",
+    "upstream_pin": "a46830297f984167c4e0bfb9633030b284476e19",
+    "tree": "860bedb9740c6074cc708b1b1c4a7710049a2bb5",
+    "patches": {
+      "0001-depot-port-naming-fidelity.patch": "a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99",
+      "0002-capital-placement-fidelity.patch": "5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7",
+      "0003-scenario-sea-zone-densify.patch": "5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d",
+      "0004-region-marker-checkpoint.patch": "791a0c5fed52d4af549b05ad8f014ac17024105562e596ed921e4483dd376e4c",
+      "0005-interior-planning-checkpoint.patch": "2f5eb370930c204712ff3bbbbf9ad816900ad665d0490bf8e4f859e822826450",
+      "0006-eliminated-major-guards.patch": "da28bb4c63273125c876ccb339c7bd9e4280adc82c086c49fb1980b10bcbd7c3",
+      "0007-shipid-key-deserialize.patch": "67fa1c421e9add4015bcab295c408a4f54142ba88d69f244abc8a02367cd2f48",
+      "0008-town-naming-fidelity.patch": "385864d50c95febc84ccc1f258ded08cc2b4fcf8cb2c8e01e0975cac4e0029b3",
+      "0009-navy-order-player-path.patch": "6f5e07ab36ccc9c5d155c557b58caee0dc3a0c625cfd4432bc0fe6cc445e4dfe"
+    },
+    "build_host_class": "private lxc",
+    "binary_sha256": "708fba1aa0da83f0e5077e40c7ca72098416aee155d71af1fdab59dbac2310db",
+    "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+  },
+  "initial": {
+    "state_sha256": "bf47d28e20100d5328405bfb045fd093eb08481e0e118df2cb6f074dcefb942c",
+    "revision": 0,
+    "economic_turn": 0,
+    "phase": "CapitalSelection"
+  },
+  "commands": [
+    {
+      "seq": 1,
+      "ts": 1.047,
+      "action": "confirm_capital_site",
+      "args": {
+        "tile": 5104
+      },
+      "request_id": "confirm_capital_site-81a0380eca58",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 2,
+      "ts": 1.763,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-31e01c5d9191",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 3,
+      "ts": 2.362,
+      "action": "diplomacy_order",
+      "args": {
+        "target": 16,
+        "kind": "declare_war"
+      },
+      "request_id": "diplomacy_order-2f2c55a40961",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 4,
+      "ts": 2.405,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9877115b73b6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 5,
+      "ts": 2.674,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-3aedb8bb39eb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 6,
+      "ts": 2.88,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-69152e687266",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 7,
+      "ts": 3.468,
+      "action": "move_army",
+      "args": {
+        "from": 103,
+        "to": 97,
+        "hostile": true
+      },
+      "request_id": "move_army-7e99e06c4c16",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 8,
+      "ts": 3.513,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-1718f8dd174a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 9,
+      "ts": 3.901,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-234699e063a4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 10,
+      "ts": 4.09,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-958455dd142f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 11,
+      "ts": 4.285,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-59b08562a6b4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 12,
+      "ts": 4.478,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-6e41099a95f4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 13,
+      "ts": 5.056,
+      "action": "move_army",
+      "args": {
+        "from": 97,
+        "to": 90,
+        "hostile": true
+      },
+      "request_id": "move_army-1aa20a0f8e7c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 14,
+      "ts": 5.097,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-3c43e3e614f2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 15,
+      "ts": 5.468,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-d4a177bde939",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 16,
+      "ts": 5.671,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-d0dacfdfc5b0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 17,
+      "ts": 5.866,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-7636bb43c985",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 18,
+      "ts": 6.058,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-ee1c8917fa62",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 19,
+      "ts": 6.637,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-61d616b37ac5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 20,
+      "ts": 6.681,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-6fbf5e60cae0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 21,
+      "ts": 7.067,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-b259a79a252d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 22,
+      "ts": 7.273,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-9a3b78a991c2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 23,
+      "ts": 7.486,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-4130bb511624",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 24,
+      "ts": 7.698,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-05934461a705",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 25,
+      "ts": 8.325,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-88ae821dcec4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 26,
+      "ts": 8.371,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-a13ca81cc66d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 27,
+      "ts": 8.79,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-909ec51f6f76",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 28,
+      "ts": 8.993,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-e3523dbe0811",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 29,
+      "ts": 9.188,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-9535b5727cdb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 30,
+      "ts": 9.378,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-5bca40cb3a5f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 31,
+      "ts": 9.959,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-37ada8f32dff",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 32,
+      "ts": 10.0,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-054310d30c34",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 33,
+      "ts": 10.379,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-4c98383c2b5c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 34,
+      "ts": 10.578,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-88dfe33c4c6f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 35,
+      "ts": 10.773,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-d29a9156c6da",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 36,
+      "ts": 10.966,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-77489a8460ea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 37,
+      "ts": 11.554,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-227bc737ed09",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 38,
+      "ts": 11.596,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-eab7a42d1634",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 39,
+      "ts": 11.979,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-f4505963df95",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 40,
+      "ts": 12.168,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-3e9cdddc5851",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 41,
+      "ts": 12.358,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-aef9f6a15730",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 42,
+      "ts": 12.55,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-79322b95ecec",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 43,
+      "ts": 13.14,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-59ecd9108343",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 44,
+      "ts": 13.183,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-436ae1756659",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 45,
+      "ts": 13.573,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-8126a31a55bf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 46,
+      "ts": 13.77,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-a3aa014022b1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 47,
+      "ts": 13.966,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-3a42fd22de85",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 48,
+      "ts": 14.16,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-313fb728360b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 49,
+      "ts": 14.735,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-6c0b4f7d421a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 50,
+      "ts": 14.779,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-bcaefb80fbf6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 51,
+      "ts": 15.161,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-c68dce9064dc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 52,
+      "ts": 15.354,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-e49077483358",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 53,
+      "ts": 15.554,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-cd9cfcdc05aa",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 54,
+      "ts": 15.745,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-db2d3d21b3f5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 55,
+      "ts": 16.329,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-513b02693a32",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 56,
+      "ts": 16.371,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-35c0c6a2b02d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 57,
+      "ts": 16.751,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-0a48f48a2ee2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 58,
+      "ts": 16.944,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-0f28a740a15f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 59,
+      "ts": 17.135,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-99e5a149465d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 60,
+      "ts": 17.325,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-ff2123e5d509",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 61,
+      "ts": 17.908,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-d450b754492e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 62,
+      "ts": 17.95,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9630312fca88",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 63,
+      "ts": 18.334,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-06af154e543f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 64,
+      "ts": 18.527,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-20301c0c7235",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 65,
+      "ts": 18.73,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-76b99809f660",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 66,
+      "ts": 18.944,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-cabea4d22a77",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 67,
+      "ts": 19.601,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-d3edbf0f01f4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 68,
+      "ts": 19.646,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c1d111003d54",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 69,
+      "ts": 20.076,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-a9b45796400a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 70,
+      "ts": 20.285,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-239a0715af42",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 71,
+      "ts": 20.479,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-5469a9bfa120",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 72,
+      "ts": 20.674,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b2601fcd2ae9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 73,
+      "ts": 21.261,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-da76e618480a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 74,
+      "ts": 21.303,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-499061eb0a83",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 75,
+      "ts": 21.687,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-183d05d701ac",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 76,
+      "ts": 21.881,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-d6f4c9fb4e26",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 77,
+      "ts": 22.071,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8af7b09ded91",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 78,
+      "ts": 22.266,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-4a9c0a54614f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 79,
+      "ts": 22.84,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-40690cd34ca1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 80,
+      "ts": 22.881,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e399b91fb30e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 81,
+      "ts": 23.277,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-1b0f8fda7cad",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 82,
+      "ts": 23.475,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-8dee642f726b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 83,
+      "ts": 23.705,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-772fc19b593f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 84,
+      "ts": 23.91,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1dc7e2e80d01",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 85,
+      "ts": 24.555,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-1e80c0c5e481",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 86,
+      "ts": 24.596,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-74fc4cf04868",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 87,
+      "ts": 24.994,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-8e5197eb7621",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 88,
+      "ts": 25.19,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-e783a8cf368a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 89,
+      "ts": 25.386,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-86976faab604",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 90,
+      "ts": 25.591,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-c0adfafdeefc",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 91,
+      "ts": 26.183,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-f02365d1ca98",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 92,
+      "ts": 26.227,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-887e2911de63",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 93,
+      "ts": 26.608,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-2daf42d87d70",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 94,
+      "ts": 26.805,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-c5358af3c0ab",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 95,
+      "ts": 27.007,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-b1a2cc0c0cfb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 96,
+      "ts": 27.199,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-fb0ba5067501",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 97,
+      "ts": 27.784,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-b9ef98f98cf3",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 98,
+      "ts": 27.826,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-2409e2dbcc8e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 99,
+      "ts": 28.205,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-8072e1222b55",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 100,
+      "ts": 28.396,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-93b92fe47043",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 101,
+      "ts": 28.589,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-de1f849a267b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 102,
+      "ts": 28.78,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-a879d16aa614",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 103,
+      "ts": 29.375,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-c4920c48ebb6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 104,
+      "ts": 29.418,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-24a6d3fadff8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 105,
+      "ts": 29.805,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-770a399c3f2e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 106,
+      "ts": 29.996,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-218b10c54ceb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 107,
+      "ts": 30.19,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-cc3ee7ea68c1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 108,
+      "ts": 30.403,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f58cf8acc590",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 109,
+      "ts": 31.029,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-4d34f0e0640a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 110,
+      "ts": 31.078,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-e6ca2099a988",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 111,
+      "ts": 31.511,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-f2c9296c8b16",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 112,
+      "ts": 31.723,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-82f9e24cd494",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 113,
+      "ts": 31.922,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-8bd4d1f08797",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 114,
+      "ts": 32.116,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-6d0f81598a0e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 115,
+      "ts": 32.691,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-aa3cfa588a01",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 116,
+      "ts": 32.737,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c690601d0f36",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 117,
+      "ts": 33.125,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-2ba84e9a1b09",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 118,
+      "ts": 33.333,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-fa6fa5cfc7df",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 119,
+      "ts": 33.535,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-b11122855eb2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 120,
+      "ts": 33.734,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-10af71c7f501",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 121,
+      "ts": 34.318,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-882d8537ab61",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 122,
+      "ts": 34.36,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-1318230e9ae5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 123,
+      "ts": 34.742,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-2a40e8e3f356",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 124,
+      "ts": 34.934,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-5a397cbf9778",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 125,
+      "ts": 35.128,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f8264bb9793c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 126,
+      "ts": 35.32,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-019780981fa1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 127,
+      "ts": 35.908,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-2c5ad3298b01",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 128,
+      "ts": 35.951,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-eb2c17988fe0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 129,
+      "ts": 36.338,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-3beeec5d45a2",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 130,
+      "ts": 36.531,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-fa9c72b057cf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 131,
+      "ts": 36.726,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-3076ab05ceea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 132,
+      "ts": 36.924,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1311cb455182",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 133,
+      "ts": 37.5,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-3af38fad312e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 134,
+      "ts": 37.547,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-8d9b603a3a5e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 135,
+      "ts": 37.938,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-03fdae27baf9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 136,
+      "ts": 38.131,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-b956af736497",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 137,
+      "ts": 38.323,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-d69755663310",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 138,
+      "ts": 38.518,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-23057e67333b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 139,
+      "ts": 39.116,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-c476f9a32699",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 140,
+      "ts": 39.158,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-c61ea7cdecb4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 141,
+      "ts": 39.555,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-e7472b2ab634",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 142,
+      "ts": 39.748,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-dc2e20e83d3f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 143,
+      "ts": 39.955,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-a3d4ba2ee79d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 144,
+      "ts": 40.147,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-f1a770ad8f2d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 145,
+      "ts": 40.729,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-aa81d8ff5974",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 146,
+      "ts": 40.773,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b5553d2a5206",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 147,
+      "ts": 41.161,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-b3e4c076ae35",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 148,
+      "ts": 41.355,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-15ab6baa1336",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 149,
+      "ts": 41.561,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-519f86941dd8",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 150,
+      "ts": 41.777,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-bf48d0535c87",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 151,
+      "ts": 42.419,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-7e2dec7f8fbe",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 152,
+      "ts": 42.465,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-75a0102d7140",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 153,
+      "ts": 42.889,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-19ef75df4a25",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 154,
+      "ts": 43.103,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-c17ff8cb19ea",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 155,
+      "ts": 43.315,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-2746cf9c8a04",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 156,
+      "ts": 43.51,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-1abc198fb0ed",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 157,
+      "ts": 44.101,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-b44da47a773b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 158,
+      "ts": 44.143,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9363b97e2f50",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 159,
+      "ts": 44.529,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-619f80205c28",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 160,
+      "ts": 44.721,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-66314915d1c0",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 161,
+      "ts": 44.914,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-dda81f378508",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 162,
+      "ts": 45.107,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b8c5bfa46f86",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 163,
+      "ts": 45.692,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-42705ac6cc51",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 164,
+      "ts": 45.734,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d12d50621f0b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 165,
+      "ts": 46.122,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-2ceeffec5882",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 166,
+      "ts": 46.317,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-2c9d37ed068c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 167,
+      "ts": 46.518,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-37ba2d8b56f5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 168,
+      "ts": 46.714,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-7f3857c14619",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 169,
+      "ts": 47.308,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-6067c46e80b9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 170,
+      "ts": 47.351,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-f201fe967d1c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 171,
+      "ts": 47.745,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-d95a90b92023",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 172,
+      "ts": 47.942,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-9f04db385dc5",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 173,
+      "ts": 48.134,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-021e95fc2b99",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 174,
+      "ts": 48.329,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-100e498c662f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 175,
+      "ts": 48.923,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-875fc259807a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 176,
+      "ts": 48.969,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-2eac047fa7be",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 177,
+      "ts": 49.365,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-da4feaa2d92b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 178,
+      "ts": 49.561,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-5244c8fb92b4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 179,
+      "ts": 49.781,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-6f36f28e5973",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 180,
+      "ts": 49.983,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8d212f3672ae",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 181,
+      "ts": 50.573,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-f963fa795749",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 182,
+      "ts": 50.616,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-dc61c4f0864f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 183,
+      "ts": 51.004,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-366fae628119",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 184,
+      "ts": 51.201,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-9b03d82adcb7",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 185,
+      "ts": 51.398,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-3681cc487618",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 186,
+      "ts": 51.593,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-df6d932efa34",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 187,
+      "ts": 52.174,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-29669761f4a1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 188,
+      "ts": 52.218,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-3e0381376002",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 189,
+      "ts": 52.61,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-d999c7278e08",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 190,
+      "ts": 52.805,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-32f6fb5a2b59",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 191,
+      "ts": 52.998,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-94e3e1c57c5e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 192,
+      "ts": 53.194,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-ef2a5f83af91",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 193,
+      "ts": 53.843,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-c9900129dd48",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 194,
+      "ts": 53.889,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-70129ac3405a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 195,
+      "ts": 54.316,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-97255afc1146",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 196,
+      "ts": 54.531,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-bc82e7445f43",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 197,
+      "ts": 54.738,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-bcce6d3e8531",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 198,
+      "ts": 54.933,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-d23352362862",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 199,
+      "ts": 55.508,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-4c3299a2b461",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 200,
+      "ts": 55.554,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-b6c6c1cad282",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 201,
+      "ts": 55.958,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-dcf702e61270",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 202,
+      "ts": 56.158,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-4d08bf5969b1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 203,
+      "ts": 56.354,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-7b569e1d782c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 204,
+      "ts": 56.545,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-0f46c1448318",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 205,
+      "ts": 57.124,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-91ed7c586838",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 206,
+      "ts": 57.167,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-17273b1741ba",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 207,
+      "ts": 57.577,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-7ca0374bdc2d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 208,
+      "ts": 57.774,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-fdc2433803ec",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 209,
+      "ts": 57.99,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f2b3b64cde20",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 210,
+      "ts": 58.206,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-8d0068aca5ee",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 211,
+      "ts": 58.818,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-f45ff1f9c2bf",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 212,
+      "ts": 58.864,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-62f057243dae",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 213,
+      "ts": 59.273,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-0d53e6887612",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 214,
+      "ts": 59.481,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-959160dd8384",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 215,
+      "ts": 59.678,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f03a122f410a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 216,
+      "ts": 59.877,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-e306f6fcb757",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 217,
+      "ts": 60.464,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-64fe963a9d81",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 218,
+      "ts": 60.507,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-d50700c7f338",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 219,
+      "ts": 60.9,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-4ab94f8a6c84",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 220,
+      "ts": 61.092,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-5b4afd58b1b9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 221,
+      "ts": 61.287,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-2c07a0c6f03c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 222,
+      "ts": 61.486,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-334fa30636e1",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 223,
+      "ts": 62.08,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-a15416f86257",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 224,
+      "ts": 62.123,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-fac3a90c82c4",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 225,
+      "ts": 62.515,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-fc3296e1bb32",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 226,
+      "ts": 62.708,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-4ea781487e8f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 227,
+      "ts": 62.913,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-3fbb7641eb1e",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 228,
+      "ts": 63.108,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-841ed3933642",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 229,
+      "ts": 63.717,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-4fea71dd52ac",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 230,
+      "ts": 63.762,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-9fa58ba69e2a",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 231,
+      "ts": 64.152,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-993263e07757",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 232,
+      "ts": 64.352,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-bb00d9afd530",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 233,
+      "ts": 64.547,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-26b19ef33868",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 234,
+      "ts": 64.75,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-c410c29e8c1b",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 235,
+      "ts": 65.394,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-e52bc614a1fb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 236,
+      "ts": 65.439,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-6360cddfc504",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 237,
+      "ts": 65.867,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-19cb4e026995",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 238,
+      "ts": 66.084,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-cb99e528acf9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 239,
+      "ts": 66.289,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-1d1e3c1cd185",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "decade_cinematic"
+    },
+    {
+      "seq": 240,
+      "ts": 66.484,
+      "action": "close_opening_cinematic",
+      "args": {},
+      "request_id": "close_opening_cinematic-0ea18c89b092",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "council_of_governors"
+    },
+    {
+      "seq": 241,
+      "ts": 66.676,
+      "action": "close_council_of_governors",
+      "args": {},
+      "request_id": "close_council_of_governors-d3493407e58f",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 242,
+      "ts": 66.876,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-cdaa9da3ab6c",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 243,
+      "ts": 67.456,
+      "action": "move_army",
+      "args": {
+        "from": 90,
+        "to": 91,
+        "hostile": true
+      },
+      "request_id": "move_army-898dfdb6752d",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    },
+    {
+      "seq": 244,
+      "ts": 67.5,
+      "action": "finish_player_orders",
+      "args": {
+        "turn_alerts": false
+      },
+      "request_id": "finish_player_orders-509bc3024c68",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "land_battle"
+    },
+    {
+      "seq": 245,
+      "ts": 67.895,
+      "action": "resolve_land_battle",
+      "args": {},
+      "request_id": "resolve_land_battle-3b6b96c1bbd9",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "post_combat_reports"
+    },
+    {
+      "seq": 246,
+      "ts": 68.088,
+      "action": "close_post_combat_reports",
+      "args": {},
+      "request_id": "close_post_combat_reports-e49287ea9abb",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "deal_book"
+    },
+    {
+      "seq": 247,
+      "ts": 68.282,
+      "action": "close_turn_deal_book",
+      "args": {},
+      "request_id": "close_turn_deal_book-f4fe75253d21",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "newspaper"
+    },
+    {
+      "seq": 248,
+      "ts": 68.475,
+      "action": "close_newspaper",
+      "args": {
+        "music": false
+      },
+      "request_id": "close_newspaper-b8d5a13876c6",
+      "http_status": 200,
+      "accepted": true,
+      "error": null,
+      "stop_after": "player_orders"
+    }
+  ],
+  "final": {
+    "state_sha256": "e0d0bec12ff21a2bb0f03d2e74bf134fe609f9d60408f681923b49bf9b161308",
+    "revision": 248,
+    "economic_turn": 42,
+    "phase": "PlayerOrders",
+    "last_stop": "player_orders"
+  }
+}

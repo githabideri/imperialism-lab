@@ -1,0 +1,199 @@
+{
+  "fixture": {
+    "id": "F6",
+    "label": "scenario s0 (1820 Recovery of France), nation 2",
+    "env": {
+      "mode": "scenario",
+      "scenario_id": 0,
+      "nation": 2
+    }
+  },
+  "policy": "diplomatic",
+  "horizon": 40,
+  "identity": {
+    "build": {
+      "lab_commit_at_run": "e4bb589429c97e3f304ea34dd78f509f26bf2f13",
+      "upstream_pin": "a46830297f984167c4e0bfb9633030b284476e19",
+      "tree": "860bedb9740c6074cc708b1b1c4a7710049a2bb5",
+      "patches": {
+        "0001-depot-port-naming-fidelity.patch": "a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99",
+        "0002-capital-placement-fidelity.patch": "5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7",
+        "0003-scenario-sea-zone-densify.patch": "5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d",
+        "0004-region-marker-checkpoint.patch": "791a0c5fed52d4af549b05ad8f014ac17024105562e596ed921e4483dd376e4c",
+        "0005-interior-planning-checkpoint.patch": "2f5eb370930c204712ff3bbbbf9ad816900ad665d0490bf8e4f859e822826450",
+        "0006-eliminated-major-guards.patch": "da28bb4c63273125c876ccb339c7bd9e4280adc82c086c49fb1980b10bcbd7c3",
+        "0007-shipid-key-deserialize.patch": "67fa1c421e9add4015bcab295c408a4f54142ba88d69f244abc8a02367cd2f48",
+        "0008-town-naming-fidelity.patch": "385864d50c95febc84ccc1f258ded08cc2b4fcf8cb2c8e01e0975cac4e0029b3",
+        "0009-navy-order-player-path.patch": "6f5e07ab36ccc9c5d155c557b58caee0dc3a0c625cfd4432bc0fe6cc445e4dfe"
+      },
+      "build_host_class": "private lxc",
+      "binary_sha256": "708fba1aa0da83f0e5077e40c7ca72098416aee155d71af1fdab59dbac2310db",
+      "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+    },
+    "policy_module": "22841e6a58e033662c73072e44daf928742ed81d10f56bf0e62d2bfc37ae83d2",
+    "policy": "diplomatic",
+    "fixture_env": {
+      "mode": "scenario",
+      "scenario_id": 0,
+      "nation": 2
+    },
+    "horizon": 40
+  },
+  "runs": [
+    {
+      "label": "run1",
+      "initial": {
+        "state_sha256": "7238109eb27ffd49b33910dfbd09a7ff85d327312605a318056f6308a54e44b3",
+        "revision": 0,
+        "turn": 20,
+        "phase": "CapitalSelection"
+      },
+      "final": {
+        "state_sha256": "b80fdced2d5a05d1c7e73d3f0b6788fdb385e51197661a172d4bedd58ee03224",
+        "revision": 86,
+        "economic_turn": 40,
+        "phase": "DealBook",
+        "last_stop": "great_power_loss"
+      },
+      "duration_s": 22.7,
+      "summary": {
+        "policy": "diplomatic",
+        "objective": "keep the campaign at peace for the horizon and end with the standing improved by at least 10 points to 100 or better with at least two great powers (alliances scored as bonus)",
+        "horizon": 40,
+        "turns": 19,
+        "terminal": [
+          19,
+          "great_power_loss"
+        ],
+        "outcome": "terminal:great_power_loss",
+        "turn_attempts_refused": 1,
+        "rejections": {}
+      },
+      "score": {
+        "objective": "peace for the horizon + >=2 great powers at standing >=100 improved by >=10",
+        "achieved": false,
+        "alliances": 0,
+        "alliance_offers": 1,
+        "grants_posted": 2,
+        "subsidies_posted": 6,
+        "grants_cancelled": 0,
+        "subsidies_cancelled": 4,
+        "standing_improved_count": 0,
+        "standing_final": {
+          "0": 81,
+          "1": 96,
+          "3": 50,
+          "4": 52,
+          "5": 77,
+          "6": 92
+        },
+        "any_war_during_run": true,
+        "at_war_at_end": false,
+        "rejections": {}
+      },
+      "metrics": {
+        "start": {
+          "treasury": 1500,
+          "military_units": 1151,
+          "ships": 35,
+          "civilian_units": 18,
+          "wars": []
+        },
+        "end": {
+          "treasury": -514,
+          "military_units": 1175,
+          "ships": 36,
+          "civilian_units": 27,
+          "wars": []
+        },
+        "unit_history_turns": 21,
+        "units_ever_observed": 118,
+        "units_lost": 0,
+        "units_recruited": 3,
+        "units_start": 115,
+        "units_end": 118
+      },
+      "terminal": true,
+      "record_path": "/var/tmp/imp-p4-matrix/F6-diplomatic-run1-record.json"
+    },
+    {
+      "label": "run2",
+      "initial": {
+        "state_sha256": "7238109eb27ffd49b33910dfbd09a7ff85d327312605a318056f6308a54e44b3",
+        "revision": 0,
+        "turn": 20,
+        "phase": "CapitalSelection"
+      },
+      "final": {
+        "state_sha256": "b80fdced2d5a05d1c7e73d3f0b6788fdb385e51197661a172d4bedd58ee03224",
+        "revision": 86,
+        "economic_turn": 40,
+        "phase": "DealBook",
+        "last_stop": "great_power_loss"
+      },
+      "duration_s": 22.6,
+      "summary": {
+        "policy": "diplomatic",
+        "objective": "keep the campaign at peace for the horizon and end with the standing improved by at least 10 points to 100 or better with at least two great powers (alliances scored as bonus)",
+        "horizon": 40,
+        "turns": 19,
+        "terminal": [
+          19,
+          "great_power_loss"
+        ],
+        "outcome": "terminal:great_power_loss",
+        "turn_attempts_refused": 1,
+        "rejections": {}
+      },
+      "score": {
+        "objective": "peace for the horizon + >=2 great powers at standing >=100 improved by >=10",
+        "achieved": false,
+        "alliances": 0,
+        "alliance_offers": 1,
+        "grants_posted": 2,
+        "subsidies_posted": 6,
+        "grants_cancelled": 0,
+        "subsidies_cancelled": 4,
+        "standing_improved_count": 0,
+        "standing_final": {
+          "0": 81,
+          "1": 96,
+          "3": 50,
+          "4": 52,
+          "5": 77,
+          "6": 92
+        },
+        "any_war_during_run": true,
+        "at_war_at_end": false,
+        "rejections": {}
+      },
+      "metrics": {
+        "start": {
+          "treasury": 1500,
+          "military_units": 1151,
+          "ships": 35,
+          "civilian_units": 18,
+          "wars": []
+        },
+        "end": {
+          "treasury": -514,
+          "military_units": 1175,
+          "ships": 36,
+          "civilian_units": 27,
+          "wars": []
+        },
+        "unit_history_turns": 21,
+        "units_ever_observed": 118,
+        "units_lost": 0,
+        "units_recruited": 3,
+        "units_start": 115,
+        "units_end": 118
+      },
+      "terminal": true,
+      "record_path": "/var/tmp/imp-p4-matrix/F6-diplomatic-run2-record.json"
+    }
+  ],
+  "deterministic": true,
+  "outcomes_agree": true,
+  "achieved": false
+}

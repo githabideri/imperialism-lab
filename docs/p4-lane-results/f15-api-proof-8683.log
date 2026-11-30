@@ -1,0 +1,45 @@
+fixture at player_orders, human = 2
+  ok   the technology board lists all slots count=29
+   statuses: {'researched': 3, 'not_started': 26}
+   purchasable now: none (early era)
+   cmd purchase_technology -> {"error": "rejected", "rejection": "Locked", "detail": "Spinning Jenny is not yet available to any nation (its global unlock lands in a coming technology phase)", "http_s
+  ok   purchase of a prerequisite-locked slot is refused with the list {"error": "rejected", "rejection": "Locked", "detail": "Spinning Jenny is not yet available to any nation (its global unlock lands in a coming technology phase)", "http_status": 42
+   a purchasable slot opened at turn 11: Cotton Gin (cost 1000)
+  ok   a slot became purchasable within the technology phases
+   cmd purchase_technology -> {"status": "accepted", "revision": 39, "previous_revision": 38, "request_id": "purchase_technology-d504684c08da", "body": {"stop_after": "player_orders"}}
+  ok   purchase accepted {"status": "accepted", "revision": 39, "previous_revision": 38, "request_id": "purchase_technology-d504684c08da", "body": {"stop_after": "player_orders"}}
+  ok   purchase charged the listed cost before=8800 after=7800 cost=1000
+  ok   status is pending after the purchase {"scientists_have_discovered": "researched", "high_pressure_steam_engine": "researched", "seed_drill": "researched", "cotton_gin": "pending"}
+   cmd purchase_technology -> {"error": "not_purchasable", "status": "pending", "detail": "Cotton Gin is already purchased and pending; its capability applies in the technology phase (cancel_technolog
+  ok   re-purchase while pending is refused without charging {"error": "not_purchasable", "status": "pending", "detail": "Cotton Gin is already purchased and pending; its capability applies in the technology phase (cancel
+   cmd cancel_technology  -> {"status": "accepted", "revision": 40, "previous_revision": 39, "request_id": "cancel_technology-7fa8072291b3", "body": {"stop_after": "player_orders"}}
+  ok   cancel accepted while pending {"status": "accepted", "revision": 40, "previous_revision": 39, "request_id": "cancel_technology-7fa8072291b3", "body": {"stop_after": "player_orders"}}
+  ok   cancel refunded the exact price before=8800 refunded=8800
+  ok   status is back to not_started
+   cmd cancel_technology  -> {"error": "not_purchased", "status": "not_started", "detail": "Cotton Gin has no purchase to cancel (its status is not_started; the refund branch exists only while a purc
+  ok   cancel with nothing pending is refused {"error": "not_purchased", "status": "not_started", "detail": "Cotton Gin has no purchase to cancel (its status is not_started; the refund branch exists only wh
+  ok   the diplomacy view lists nations count=23
+  ok   rows carry the mission/status fields the policies gate on {"nation": 0, "name": "Crez", "us": false, "kind": "great_power", "status": {"kind": "independent"}, "mission": "embassy", "relationship": "peace", "standing": 
+   cmd diplomacy_order    -> {"error": "invalid_command", "detail": "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war, incorpor
+  ok   an unknown order kind is refused (the vocabulary is closed) {"error": "invalid_command", "detail": "args.kind must be one of: consulate, embassy, grant, subsidy, boycott, non_aggression_pact, alliance, peace, declare_war
+   cmd diplomacy_order    -> {"result": "rejected", "rejection": "embassy_required", "detail": "an embassy must exist before this order", "http_status": 422}
+  ok   incorporate without an embassy is refused with the retail code {"result": "rejected", "rejection": "embassy_required", "detail": "an embassy must exist before this order", "http_status": 422}
+   cmd diplomacy_order    -> {"status": "accepted", "revision": 41, "previous_revision": 40, "request_id": "diplomacy_order-d97fa003f770", "body": {"stop_after": "player_orders"}}
+   consulate at Tenyi: {"status": "accepted", "revision": 41, "previous_revision": 40, "request_id": "diplomacy_order-d97fa003f770", "body": {"stop_after": "player_orders"}}
+   cmd diplomacy_order    -> {"status": "accepted", "revision": 48, "previous_revision": 47, "request_id": "diplomacy_order-70e0db89d866", "body": {"stop_after": "player_orders"}}
+   embassy after consulate: {"status": "accepted", "revision": 48, "previous_revision": 47, "request_id": "diplomacy_order-70e0db89d866", "body": {"stop_after": "player_orders"}}
+   cmd diplomacy_order    -> {"status": "accepted", "revision": 52, "previous_revision": 51, "request_id": "diplomacy_order-dc77ac90a79e", "body": {"stop_after": "player_orders"}}
+  ok   incorporate applied at an established embassy {"status": "accepted", "revision": 52, "previous_revision": 51, "request_id": "diplomacy_order-dc77ac90a79e", "body": {"stop_after": "player_orders"}}
+   oracle at the submission boundary: {"human": 2, "independent": true, "minor": 7, "own_standing": 90, "rival_standings": {"0": 90, "1": 93, "3": 90, "4": 99, "5": 90, "6": 90}, "verdict": "rejected:standing"}
+  ok   the oracle's verdict matches the engine's actual resolution (R05) oracle=rejected:standing engine=rejected
+  ok   the posted policy was consumed by the diplomacy phase
+  ok   the rejection is explained by the engine's own acceptance rule with the measured standings verdict=rejected:standing
+  ok   the minor stayed independent at the standing gate (original behavior)
+   incorporation attempt resolved: standing-gate rejection (faithful)
+   cmd diplomacy_order    -> {"status": "accepted", "revision": 71, "previous_revision": 70, "request_id": "diplomacy_order-c1ea8180e684", "body": {"stop_after": "player_orders"}}
+  ok   colony boycott applied {"status": "accepted", "revision": 71, "previous_revision": 70, "request_id": "diplomacy_order-c1ea8180e684", "body": {"stop_after": "player_orders"}}
+  ok   the boycott flag flipped before=0 after=1
+   cmd diplomacy_order    -> {"status": "accepted", "revision": 72, "previous_revision": 71, "request_id": "diplomacy_order-a51c906ce10b", "body": {"stop_after": "player_orders"}}
+  ok   colony boycott toggled back (original toggle semantics) {"status": "accepted", "revision": 72, "previous_revision": 71, "request_id": "diplomacy_order-a51c906ce10b", "body": {"stop_after": "player_orders"}}
+
+F15 API PROOF PASS

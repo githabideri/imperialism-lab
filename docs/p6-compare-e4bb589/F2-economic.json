@@ -1,0 +1,195 @@
+{
+  "fixture": {
+    "id": "F2",
+    "label": "Britain/seed42/normal",
+    "env": {
+      "mode": "random",
+      "nation": 1,
+      "seed_text": "42",
+      "clock": 0,
+      "difficulty": "normal"
+    }
+  },
+  "policy": "economic",
+  "horizon": 40,
+  "identity": {
+    "build": {
+      "lab_commit_at_run": "e4bb589429c97e3f304ea34dd78f509f26bf2f13",
+      "upstream_pin": "a46830297f984167c4e0bfb9633030b284476e19",
+      "tree": "860bedb9740c6074cc708b1b1c4a7710049a2bb5",
+      "patches": {
+        "0001-depot-port-naming-fidelity.patch": "a05b0bcbd5a55cd9b1575e8f0becbac5e612a4c6c7d7e42d0e6c1ce5424fca99",
+        "0002-capital-placement-fidelity.patch": "5c6e35926a937031432ccda2a2057aa94c49df2314419ddef81ae7a63d02ace7",
+        "0003-scenario-sea-zone-densify.patch": "5c60de3913a1ef76d4af8f383c60ee7f42b8b3ec900ebd98bb541472bb95664d",
+        "0004-region-marker-checkpoint.patch": "791a0c5fed52d4af549b05ad8f014ac17024105562e596ed921e4483dd376e4c",
+        "0005-interior-planning-checkpoint.patch": "2f5eb370930c204712ff3bbbbf9ad816900ad665d0490bf8e4f859e822826450",
+        "0006-eliminated-major-guards.patch": "da28bb4c63273125c876ccb339c7bd9e4280adc82c086c49fb1980b10bcbd7c3",
+        "0007-shipid-key-deserialize.patch": "67fa1c421e9add4015bcab295c408a4f54142ba88d69f244abc8a02367cd2f48",
+        "0008-town-naming-fidelity.patch": "385864d50c95febc84ccc1f258ded08cc2b4fcf8cb2c8e01e0975cac4e0029b3",
+        "0009-navy-order-player-path.patch": "6f5e07ab36ccc9c5d155c557b58caee0dc3a0c625cfd4432bc0fe6cc445e4dfe"
+      },
+      "build_host_class": "private lxc",
+      "binary_sha256": "708fba1aa0da83f0e5077e40c7ca72098416aee155d71af1fdab59dbac2310db",
+      "asset_sha256": "8c3f997bb43bb6b85062b4bc137733a0d960e108b19bc602de78de400ccba436"
+    },
+    "policy_module": "0bcb43c8874b6e1ee3cfff1075ba3cc6731e4ece29010f2e584c88cf9cc22373",
+    "policy": "economic",
+    "fixture_env": {
+      "mode": "random",
+      "nation": 1,
+      "seed_text": "42",
+      "clock": 0,
+      "difficulty": "normal"
+    },
+    "horizon": 40
+  },
+  "runs": [
+    {
+      "label": "run1",
+      "initial": {
+        "state_sha256": "4938c15d1f344100495e8283d28e2ef32e9e55b0d77cb20963192c79c23cceef",
+        "revision": 0,
+        "turn": 0,
+        "phase": "CapitalSelection"
+      },
+      "final": {
+        "state_sha256": "c4407a38176966cb003fb6c8793b85d0c0c63013d9ecd0e04acb4c6308ae8b14",
+        "revision": 383,
+        "economic_turn": 42,
+        "phase": "PlayerOrders",
+        "last_stop": "player_orders"
+      },
+      "duration_s": 59.7,
+      "summary": {
+        "policy": "economic",
+        "objective": "grow the treasury to at least 130% of its starting value within the horizon (merchant marine + selling finished goods + buying raw inputs; no wars)",
+        "horizon": 40,
+        "turns": 40,
+        "terminal": null,
+        "outcome": "horizon",
+        "turn_attempts_refused": 1,
+        "rejections": {
+          "rejected": 1
+        }
+      },
+      "score": {
+        "objective": "treasury >= 130% of start",
+        "achieved": true,
+        "turns_to_objective": 40,
+        "treasury_start": 10000,
+        "treasury_end": 17509,
+        "treasury_change": 7509,
+        "ships_ordered": 1,
+        "factories_built": 4,
+        "orders_issued": 63,
+        "sales_posted": 158,
+        "trade_accepts": 34,
+        "trade_declines": 0,
+        "trade_purchased_units": 116,
+        "trade_cost_spent": 12978,
+        "rejections": {
+          "rejected": 1
+        }
+      },
+      "metrics": {
+        "start": {
+          "treasury": 10000,
+          "military_units": 461,
+          "ships": 0,
+          "civilian_units": 14,
+          "wars": []
+        },
+        "end": {
+          "treasury": 17509,
+          "military_units": 517,
+          "ships": 0,
+          "civilian_units": 30,
+          "wars": []
+        },
+        "unit_history_turns": 42,
+        "units_ever_observed": 35,
+        "units_lost": 0,
+        "units_recruited": 8,
+        "units_start": 27,
+        "units_end": 35
+      },
+      "terminal": false,
+      "record_path": "/var/tmp/imp-p4-matrix/F2-economic-run1-record.json"
+    },
+    {
+      "label": "run2",
+      "initial": {
+        "state_sha256": "4938c15d1f344100495e8283d28e2ef32e9e55b0d77cb20963192c79c23cceef",
+        "revision": 0,
+        "turn": 0,
+        "phase": "CapitalSelection"
+      },
+      "final": {
+        "state_sha256": "c4407a38176966cb003fb6c8793b85d0c0c63013d9ecd0e04acb4c6308ae8b14",
+        "revision": 383,
+        "economic_turn": 42,
+        "phase": "PlayerOrders",
+        "last_stop": "player_orders"
+      },
+      "duration_s": 60.0,
+      "summary": {
+        "policy": "economic",
+        "objective": "grow the treasury to at least 130% of its starting value within the horizon (merchant marine + selling finished goods + buying raw inputs; no wars)",
+        "horizon": 40,
+        "turns": 40,
+        "terminal": null,
+        "outcome": "horizon",
+        "turn_attempts_refused": 1,
+        "rejections": {
+          "rejected": 1
+        }
+      },
+      "score": {
+        "objective": "treasury >= 130% of start",
+        "achieved": true,
+        "turns_to_objective": 40,
+        "treasury_start": 10000,
+        "treasury_end": 17509,
+        "treasury_change": 7509,
+        "ships_ordered": 1,
+        "factories_built": 4,
+        "orders_issued": 63,
+        "sales_posted": 158,
+        "trade_accepts": 34,
+        "trade_declines": 0,
+        "trade_purchased_units": 116,
+        "trade_cost_spent": 12978,
+        "rejections": {
+          "rejected": 1
+        }
+      },
+      "metrics": {
+        "start": {
+          "treasury": 10000,
+          "military_units": 461,
+          "ships": 0,
+          "civilian_units": 14,
+          "wars": []
+        },
+        "end": {
+          "treasury": 17509,
+          "military_units": 517,
+          "ships": 0,
+          "civilian_units": 30,
+          "wars": []
+        },
+        "unit_history_turns": 42,
+        "units_ever_observed": 35,
+        "units_lost": 0,
+        "units_recruited": 8,
+        "units_start": 27,
+        "units_end": 35
+      },
+      "terminal": false,
+      "record_path": "/var/tmp/imp-p4-matrix/F2-economic-run2-record.json"
+    }
+  ],
+  "deterministic": true,
+  "outcomes_agree": true,
+  "achieved": true
+}
