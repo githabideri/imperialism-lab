@@ -118,7 +118,7 @@ def boot_and_load(port, no_art, dbg):
 
 def main():
     # (a) with art
-    g_a, p_a, c_a = boot_and_load(PORT_A, no_art=False, dbg=9341)
+    g_a, p_a, c_a = boot_and_load(PORT_A, no_art=False, dbg=int(os.environ.get("F10_A_CDP", "9341")))
     try:
         exercise_overlay(c_a, "ART", "f10-art", expect_art=True)
     finally:
@@ -134,7 +134,7 @@ def main():
         g_a.kill()
 
     # (b) without art: the degrade path
-    g_b, p_b, c_b = boot_and_load(PORT_B, no_art=True, dbg=9342)
+    g_b, p_b, c_b = boot_and_load(PORT_B, no_art=True, dbg=int(os.environ.get("F10_B_CDP", "9342")))
     try:
         # the page should have reported the art failure, not hung
         c_b.cmd("Network.enable")

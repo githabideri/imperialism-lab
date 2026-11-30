@@ -38,6 +38,15 @@ import p5common as P5
 SHOTS = sys.argv[1]
 os.makedirs(SHOTS, exist_ok=True)
 
+# Lane-portable (P4 re-run on the campaign's declared ports; the
+# defaults keep the originally declared ports): F09_PHONE_PORT /
+# F09_DESKTOP_PORT (gateways), F09_PHONE_CDP / F09_DESKTOP_CDP
+# (chromium debug ports).
+PORT_PHONE = int(os.environ.get("F09_PHONE_PORT", "8665"))
+PORT_DESK = int(os.environ.get("F09_DESKTOP_PORT", "8666"))
+CDP_PHONE = int(os.environ.get("F09_PHONE_CDP", "9352"))
+CDP_DESK = int(os.environ.get("F09_DESKTOP_CDP", "9351"))
+
 # The battlefield grid geometry in app.js (must match):
 TACT_COLS = 29
 TACT_X0, TACT_Y0 = 11, 11
@@ -222,7 +231,7 @@ def main():
     # battle. (A single battle ends when it ends; a second viewport
     # handed the same battle may find only the aftermath, as measured
     # in the first run of this lane.)
-    g_phone = P5.LabGame(8665)
+    g_phone = P5.LabGame(PORT_PHONE)
     proc, cdp = None, None
     try:
         turn = P5.play_to_battle(g_phone, max_turns=150)
@@ -233,9 +242,9 @@ def main():
         assert j.get("live"), "FAIL: battle not live: %r" % j
         print("  phone battle parked at turn %d, opened live (human: %s)"
               % (turn, j.get("human_side")))
-        proc, cdp = C.launch_chromium(9352, 390, 844)
+        proc, cdp = C.launch_chromium(CDP_PHONE, 390, 844)
         cdp.set_metrics(390, 844, mobile=True)
-        cdp.navigate("http://127.0.0.1:8665/?token=%s" % g_phone.token)
+        cdp.navigate("http://127.0.0.1:%d/?token=%%s" % (PORT_PHONE, g_phone.token))
         C.wait_for(cdp, "document.querySelector('#status') && "
                    "document.querySelector('#status').textContent.indexOf('ok')===0",
                    timeout=90, name="page ok (phone)")
@@ -255,7 +264,7 @@ def main():
                 proc.kill()
         g_phone.kill()
 
-    g_desk = P5.LabGame(8666)
+    g_desk = P5.LabGame(PORT_DESK)
     proc, cdp = None, None
     try:
         turn = P5.play_to_battle(g_desk, max_turns=150)
@@ -266,9 +275,9 @@ def main():
         assert j.get("live"), "FAIL: battle not live: %r" % j
         print("  desktop battle parked at turn %d, opened live (human: %s)"
               % (turn, j.get("human_side")))
-        proc, cdp = C.launch_chromium(9351, 1440, 900)
+        proc, cdp = C.launch_chromium(CDP_DESK, 1440, 900)
         cdp.set_metrics(1440, 900, mobile=False)
-        cdp.navigate("http://127.0.0.1:8666/?token=%s" % g_desk.token)
+        cdp.navigate("http://127.0.0.1:%d/?token=%%s" % (PORT_DESK, g_desk.token))
         C.wait_for(cdp, "document.querySelector('#status') && "
                    "document.querySelector('#status').textContent.indexOf('ok')===0",
                    timeout=90, name="page ok (desktop)")

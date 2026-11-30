@@ -16,9 +16,13 @@ Three layers, kept separate by the brief's omniscience rule:
   gateway from the record's fixture and reissues the commands; the
   round-trip proof is that the final-state digest is identical.
 
-Build identity: lab commit, the pinned upstream commit (from
-/v1/health), the applied patch set (patches/imperialism-decomp/), the
-gateway binary's sha256, and the retail asset dir's content hash.
+Build identity (R08): the phase-1 build-identity receipt as served by
+/v1/health — the pinned upstream commit, the expected source-tree hash,
+the ordered patch hashes, the build host class — plus the exact gateway
+binary's sha256 and the retail asset dir's content hash. The lab git
+HEAD is recorded informationally only: it names a PRIVATE commit that is
+absent from the public history, so it cannot be the tested binary's
+identity.
 """
 import hashlib
 import json
@@ -94,26 +98,39 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
-def build_identity(gwbin=None, retail=None, upstream_commit=None):
-    """The exact build an agent is being run against.
+def build_identity(health=None, gwbin=None, retail=None):
+    """The exact build an agent is being run against (R08).
 
-    lab_commit:      the lab repo HEAD the gateway source was built from.
-    upstream_commit: the pinned core commit (reported by /v1/health).
-    patches:         the applied patch set (filenames, sorted).
-    binary_sha256:   the exact gateway binary executed.
-    asset_sha256:    hash over (relpath, file sha256) of the whole retail
-                     asset dir, sorted by relpath.
+    The identity is the phase-1 build-identity receipt as the booted
+    gateway serves it at /v1/health (its `build` object):
+
+      upstream_pin:    the pinned core commit the source was fetched
+                       from (the tree the patches apply to)
+      tree:            the expected hash of the fetched tree before
+                       patching (the receipt's integrity anchor)
+      patches:         the ordered patch set with per-file hashes (what
+                       was actually applied to that tree)
+      build_host_class: which machine class built it
+    plus, measured here against what is running:
+
+      binary_sha256:   the exact gateway binary executed
+      asset_sha256:    hash over (relpath, file sha256) of the whole
+                       retail asset dir, sorted by relpath
+
+    `lab_commit_at_run` is the lab repo HEAD at measurement time:
+    informational provenance of the surrounding work, NOT part of the
+    tested-binary identity (it names a private commit absent from the
+    public history). A replay record that carries this object can be
+    checked against the build receipt in receipts/ without ever
+    trusting a commit name.
     """
     gwbin = gwbin or os.environ.get(
         "IMPERIALISM_GW_BIN",
         "/srv/imperialism-lab/gateway/target/release/imperialism-lab-gateway")
     retail = retail or os.environ.get("IMPERIALISM_RETAIL_DIR",
                                       "/srv/imperialism/retail")
-    patches = []
-    pdir = os.path.join(REPO, "patches", "imperialism-decomp")
-    if os.path.isdir(pdir):
-        patches = sorted(f for f in os.listdir(pdir)
-                         if f.endswith(".patch"))
+    health = health or {}
+    build = health.get("build") or {}
     file_hashes = []
     for dirpath, _dirs, files in os.walk(retail):
         for f in sorted(files):
@@ -124,9 +141,11 @@ def build_identity(gwbin=None, retail=None, upstream_commit=None):
     asset = hashlib.sha256(
         json.dumps(file_hashes, sort_keys=True).encode()).hexdigest()
     return {
-        "lab_commit": _git_head(),
-        "upstream_commit": upstream_commit,
-        "patches": patches,
+        "lab_commit_at_run": _git_head(),
+        "upstream_pin": build.get("upstream_pin"),
+        "tree": build.get("tree"),
+        "patches": build.get("patches"),
+        "build_host_class": build.get("build_host_class"),
         "binary_sha256": _sha256_file(gwbin),
         "asset_sha256": asset,
     }
@@ -551,57 +570,103 @@ class BasePolicy:
         raise NotImplementedError
 
 
-def drive_campaign(view, policy, horizon=None):
+def drive_campaign(view, policy, horizon=None, on_turn=None):
     """Run one policy's campaign: `horizon` player turns (or the policy's
     own) or a terminal stop, whichever comes first. The policy's stop
     answers are used for every pending decision; the walker itself adds
-    nothing invisible. Returns a summary dict."""
+    nothing invisible. Returns a summary dict.
+
+    Turn accounting (R08): a completed turn is an OBSERVED economic-turn
+    transition, counted from the run's first observation (`last_seen` is
+    initialized from it, so the first finish must actually move the
+    observed turn before it counts). `summary["turns"]` is the number of
+    observed transitions on EVERY exit path. `summary["outcome"]`
+    distinguishes the exits: `horizon` (the horizon's turn was fully
+    resolved, see below), `terminal:<task>` (the campaign ended in the
+    core's own end state), `stalled` (an unexplained stall: finishes
+    that never move the observed turn, or the step budget exhausted —
+    a verification failure, never a result).
+
+    Final boundary (R08): the horizon is reached at the Nth observed
+    transition, which happens MID-turn (at the first stop after the
+    economic tick). The old code stopped there, so the final state
+    digest of 16 of 18 records caught the turn with its deal book /
+    trade offer / battle still pending — the last action's resolution
+    was not in the recorded final state. The final boundary is now the
+    FIRST STABLE boundary after the Nth transition: the walker keeps
+    answering the horizon turn's remaining stops (no further
+    finish_player_orders is issued) until PlayerOrders or a terminal
+    stop. At that point every action of the Nth turn is resolved, and
+    "N ticks" means N fully resolved player turns. The observed final
+    economic turn is recorded in the run's final fingerprint.
+
+    `on_turn(n)` (harness hook, lab layer only) is invoked right after
+    each observed transition so the harness can take its per-turn
+    measurements (the unit roster history for the loss metric)."""
     horizon = horizon or policy.horizon
     if view.task() == "capital_selection":
         view.place_capital()
     summary = {"policy": policy.name, "objective": policy.objective,
-               "horizon": horizon, "turns": 0, "terminal": None}
+               "horizon": horizon, "turns": 0, "terminal": None,
+               "outcome": None}
     max_steps = 600
-    # F19: a completed turn is an OBSERVED economic-turn transition,
-    # not a finish that was attempted. A run of finishes that do not
-    # move the observed turn is a stalled harness (a verification
-    # failure), reported as such instead of a normal summary.
     completed = 0
     finish_rejects = 0
     player_orders_streak = 0
-    last_seen = None
+    # R08: initialize from the run's first observation — the first
+    # finish only counts if it moves the observed turn.
+    last_seen = (view.observation().get("turn") or {}).get("economic_turn")
+    in_drain = False  # after the horizon transition: stops only, no finish
     for _ in range(max_steps):
         t = view.task()
         if t in TERMINAL_TASKS:
             summary["terminal"] = (completed, t)
+            summary["outcome"] = "terminal:%s" % t
             break
         if t == "player_orders":
-            policy.turn(view)
-            policy._cmd_checked(view, "finish_player_orders",
-                                {"turn_alerts": False})
-            seen = view.observation().get("turn", {}).get("economic_turn")
-            if seen is not None and (last_seen is None or seen > last_seen):
-                completed += 1
-                policy.turn_count += 1
-                last_seen = seen
-                player_orders_streak = 0
-                if completed >= horizon:
-                    summary["turns"] = completed
-                    break
-            else:
-                finish_rejects += 1
-                player_orders_streak += 1
-                if player_orders_streak >= 4:
-                    summary["stalled"] = True
-                    summary["stall_reason"] = (
-                        "finish_player_orders issued %d times at the "
-                        "PlayerOrders boundary with no observed "
-                        "economic-turn transition (last seen %r)"
-                        % (finish_rejects, last_seen))
-                    break
+            if completed >= horizon:
+                # The final boundary: the horizon turn's stops are all
+                # resolved (we only arrive here after walking them)
+                # and no further turn is started.
+                summary["outcome"] = "horizon"
+                break
+            if not in_drain:
+                policy.turn(view)
+                policy._cmd_checked(view, "finish_player_orders",
+                                    {"turn_alerts": False})
+                seen = (view.observation().get("turn") or {}).get(
+                    "economic_turn")
+                if seen is not None and (last_seen is None
+                                         or seen > last_seen):
+                    completed += 1
+                    policy.turn_count += 1
+                    last_seen = seen
+                    player_orders_streak = 0
+                    if on_turn is not None:
+                        on_turn(completed)
+                    if completed >= horizon:
+                        # R08: do NOT stop here — this turn's stops
+                        # (deal book, offers, battles) are still
+                        # pending. Keep walking until the boundary.
+                        in_drain = True
+                else:
+                    finish_rejects += 1
+                    player_orders_streak += 1
+                    if player_orders_streak >= 4:
+                        summary["stalled"] = True
+                        summary["stall_reason"] = (
+                            "finish_player_orders issued %d times at the "
+                            "PlayerOrders boundary with no observed "
+                            "economic-turn transition (last seen %r)"
+                            % (finish_rejects, last_seen))
+                        summary["outcome"] = "stalled"
+                        break
             continue
         if t is None:
-            # the driver parked with no decision (campaign_in_progress)
+            # the driver parked with no decision (campaign_in_progress);
+            # the only way through it is the advance nudge, which the
+            # drain needs just as much (the horizon turn's phases may
+            # park between stops)
             policy._cmd_checked(view, "advance", {})
             player_orders_streak = 0
             continue
@@ -611,13 +676,18 @@ def drive_campaign(view, policy, horizon=None):
             player_orders_streak = 0
             continue
         player_orders_streak = 0
-    if not summary.get("stalled") and "terminal" not in summary \
-            and summary.get("turns") != completed:
+    if summary["outcome"] is None:
+        # R08: the step budget is gone with neither horizon nor a
+        # terminal: that is an unexplained stall, a verification
+        # failure, not a result. (The old guard here checked
+        # `"terminal" not in summary`, but the key is initialized on
+        # every run, so it never fired.)
         summary["stalled"] = True
         summary["stall_reason"] = (
             "step budget exhausted with no terminal stop and horizon "
             "not reached (%d observed turns)" % completed)
-    summary["turns"] = summary.get("turns", completed)
+        summary["outcome"] = "stalled"
+    summary["turns"] = completed
     summary["turn_attempts_refused"] = finish_rejects
     summary["rejections"] = policy.rejections
     return summary

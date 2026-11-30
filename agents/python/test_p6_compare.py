@@ -72,10 +72,16 @@ def current_identity(pol, env, horizon):
 
 
 def verdict(cells):
-    """F02-strict: determinism gates the exit code. A cell is a
-    verification failure when its two runs do not reproduce identical
-    execution; strategy success (achieved) is reported separately and
-    never substitutes for it. Returns (failures, deterministic_count)."""
+    """F02-strict + R08: the gate covers two independent failure
+    classes. (1) determinism: a cell whose two runs do not reproduce
+    identical execution is a verification failure; strategy success
+    (achieved) is reported separately and never substitutes for it.
+    (2) stalls: a run whose summary carries an unexplained stall
+    (finishes that never move the observed turn, or the step budget
+    exhausted) is a verification failure of the harness, on every
+    policy — including the scenario fixture, where the old harness
+    reported zero completed turns for runs that demonstrably
+    progressed. Returns (failures, deterministic_count)."""
     failures, det_count = [], 0
     for cell in cells:
         if cell.get("deterministic"):
@@ -88,28 +94,49 @@ def verdict(cells):
                    r1["state_sha256"][:12], r1["economic_turn"],
                    r1["phase"], r2["state_sha256"][:12],
                    r2["economic_turn"], r2["phase"]))
+        for run in cell["runs"]:
+            s = run.get("summary") or {}
+            if s.get("stalled") or s.get("outcome") == "stalled":
+                failures.append(
+                    "  %s %s %s: unexplained stall (%s)"
+                    % (cell["fixture"]["id"], cell["policy"],
+                       run.get("label", "?"),
+                       s.get("stall_reason", "no reason recorded")))
     return failures, det_count
 
 
 def _selftest():
-    """The gate must fail on divergent execution and pass on identical."""
+    """The gate must fail on divergent execution, pass on identical,
+    and fail on an unexplained stall (R08)."""
     a = {"fixture": {"id": "f"}, "policy": "p",
          "runs": [{"final": {"state_sha256": "x" * 32, "economic_turn": 5,
                              "phase": "P", "last_stop": "S",
-                             "revision": 1}},
+                             "revision": 1},
+                   "summary": {"turns": 5, "outcome": "horizon"}},
                   {"final": {"state_sha256": "x" * 32, "economic_turn": 5,
                              "phase": "P", "last_stop": "S",
-                             "revision": 1}}],
+                             "revision": 1},
+                   "summary": {"turns": 5, "outcome": "horizon"}}],
          "deterministic": True}
     b = dict(a)
     b["runs"] = [a["runs"][0], dict(a["runs"][1],
                                     state_sha256="y" * 32)]
     b["deterministic"] = False
+    s = dict(a)
+    s["runs"] = [a["runs"][0],
+                dict(a["runs"][1],
+                     summary={"turns": 5, "outcome": "stalled",
+                              "stalled": True,
+                              "stall_reason": "budget gone"})]
+    s["deterministic"] = True
     fails, det = verdict([a])
     assert fails == [] and det == 1
     fails, det = verdict([a, b])
     assert len(fails) == 1 and det == 1, "must fail on digest divergence"
-    print("SELFTEST: compare verdict gates divergent execution")
+    fails, det = verdict([s])
+    assert len(fails) == 1 and det == 1 and "stall" in fails[0], \
+        "must fail on an unexplained stall"
+    print("SELFTEST: compare verdict gates divergent execution and stalls")
 
 
 if "--selftest" in sys.argv:
@@ -159,24 +186,65 @@ def _fingerprint(g):
             turn.get("phase"), diag.get("last_stop"))
 
 
+def _own_unit_ids(g, human):
+    """The ids of the human nation's own military units in the current
+    full state (lab layer; unit ids are unique and never reused, so a
+    set difference across snapshots is a real cohort comparison)."""
+    st = g.full_state()
+    return {u for u, d in (st.get("military_units") or {}).items()
+            if isinstance(d, dict) and d.get("nation") == human}
+
+
 def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
     global build
     g = boot_fixture(env, port)
     health = call(g.port, "/v1/health", token=g.token)
-    build = build_identity(upstream_commit=health.get("upstream_commit"))
+    # R08: the tested binary's identity is the build receipt the booted
+    # gateway serves (upstream pin, tree hash, ordered patch hashes,
+    # binary sha256), not a git commit name.
+    build = build_identity(health=health)
     d0, rev0, turn0, phase0, stop0 = _fingerprint(g)
-    st0 = _state(g)
-    human = int(g.human_nation())
-    m0 = _snapshot(st0, human)
-
     rec = ReplayRecorder(env, build, d0, rev0, turn0, phase0)
     view = PlayerView(g)
     view.recorder = rec
     pol = policy_cls(view)
     pol.horizon = horizon
+    # C1 (R08): the metrics start AFTER setup. A random fixture boots in
+    # CapitalSelection and the human's unit cohort only exists once the
+    # capital is placed — the old code snapshotted the roster before
+    # that, so m0 was empty and every run's "units_lost" was 0 no
+    # matter how many units the campaign actually lost. (The record's
+    # initial digest above stays the boot-time one: that is the fresh
+    # game's identity for the replay proof.)
+    if view.task() == "capital_selection":
+        view.place_capital()
+    human = int(g.human_nation())
+    st0 = _state(g)
+    m0 = _snapshot(st0, human)
+    # C2 (R08): the loss metric is a real unit history, not a
+    # start-vs-end diff: the roster is snapshotted at every observed
+    # turn transition (on_turn) and at the final boundary, so units
+    # recruited AND later destroyed mid-run are counted. A unit id
+    # that is present at any observed turn and absent from the final
+    # boundary roster is a loss (destruction or permanent transfer);
+    # ids are never reused, so the set difference is exact.
+    unit_history = [sorted(_own_unit_ids(g, human))]
+
+    def _on_turn(completed):
+        unit_history.append(sorted(_own_unit_ids(g, human)))
+
     t0 = time.time()
-    summary = drive_campaign(view, pol)
+    summary = drive_campaign(view, pol, on_turn=_on_turn)
     duration = round(time.time() - t0, 1)
+
+    # the final boundary roster (after the horizon turn is fully
+    # resolved, or at the terminal)
+    unit_history.append(sorted(_own_unit_ids(g, human)))
+    all_ids = set()
+    for ids in unit_history:
+        all_ids.update(ids)
+    start_ids = set(unit_history[0])
+    final_ids = set(unit_history[-1])
 
     st1 = _state(g)
     m1 = _snapshot(st1, human)
@@ -187,12 +255,16 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
     score = pol.score(view, {
         "treasury_start": m0["treasury"],
         "treasury_end": m1["treasury"],
-        # F19: player-causal losses (own units present at start,
-        # absent at end); the global-map delta stays as context but
-        # is no longer the "losses" figure.
-        "units_lost": len(m0["own_unit_ids"] - m1["own_unit_ids"]),
-        "own_military_start": m0["own_military_units"],
-        "own_military_end": m1["own_military_units"],
+        # C2: the loss metric with its exact definition in the record.
+        "units_lost": len(all_ids - final_ids),
+        "units_lost_definition": (
+            "own unit ids present at any observed turn (after setup) "
+            "and absent from the final boundary roster; unit ids are "
+            "never reused, so this is destruction or permanent "
+            "transfer, not a net count"),
+        "units_recruited": len(all_ids - start_ids),
+        "own_military_start": len(start_ids),
+        "own_military_end": len(final_ids),
         "military_map_start": m0["military_units"],
         "military_map_end": m1["military_units"],
     })
@@ -203,9 +275,6 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
     with open(record_path, "w") as f:
         json.dump(rec.to_document(), f, indent=2)
 
-    # own_unit_ids stays a set in memory (the causal-loss diff at the
-    # score step needs set semantics); it is serialized as a sorted
-    # list only at the return, so the record is JSON-safe and stable.
     g.kill()
     return {
         "label": label,
@@ -217,8 +286,13 @@ def run_once(fid, env, policy_cls, port, horizon, results_dir, label):
         "duration_s": duration,
         "summary": summary,
         "score": score,
-        "metrics": {"start": dict(m0, own_unit_ids=sorted(m0["own_unit_ids"])),
-                    "end": dict(m1, own_unit_ids=sorted(m1["own_unit_ids"]))},
+        "metrics": {"start": dict(m0), "end": dict(m1),
+                    "unit_history_turns": len(unit_history),
+                    "units_ever_observed": len(all_ids),
+                    "units_lost": len(all_ids - final_ids),
+                    "units_recruited": len(all_ids - start_ids),
+                    "units_start": len(start_ids),
+                    "units_end": len(final_ids)},
         "terminal": end.get("ended"),
         "record_path": record_path,
     }
@@ -231,18 +305,9 @@ def _snapshot(st, human):
     if isinstance(rel, list) and human < len(rel) and isinstance(rel[human], list):
         wars = [n for n, r in enumerate(rel[human])
                 if r == "war" and n != human]
-    # F19: losses are the player's OWN causal losses — units owned by
-    # the human nation that existed at this snapshot and are gone at
-    # the next — not the length of the global unit map (AI recruiting
-    # and militia growth mask a net count, and a net count is not a
-    # casualty count).
-    own_ids = {u for u, d in (st.get("military_units") or {}).items()
-               if isinstance(d, dict) and d.get("nation") == human}
     return {
         "treasury": major.get("common", {}).get("treasury", 0),
         "military_units": len(st.get("military_units") or {}),
-        "own_unit_ids": own_ids,
-        "own_military_units": len(own_ids),
         "ships": len(st.get("ships") or {}),
         "civilian_units": len(st.get("civilian_units") or {}),
         "wars": wars,
