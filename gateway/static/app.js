@@ -4218,18 +4218,20 @@ async function sendCommand(action, args) {
 async function moveCivilian(unit, tile) {
   const hint = $("movehint") || $("sitebox");
   try {
-    const a = await api(`/v1/games/local/civilians/${unit}/action/${tile}`);
-    if (!a.is_move) {
-      hint.textContent = `tile ${tile}: not a move — ${a.detail || a.action} (no unit moved)`;
-      return;
-    }
+    // The pickup is an explicit move: the command itself is the check
+    // (the panel says "the game checks the move first and tells you if
+    // it refuses"). A probe-first gate (2026-11-28) made engineers
+    // unmovable in the UI: their tile-action vocabulary is
+    // rail/same-tile only, so the probe never answered "move" even when
+    // the core's own assign rules allow the move.
     const req = {
       action: "move_civilian",
-      args: { unit, tile },
+      args: { unit: parseInt(String(unit), 10), tile },
       request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
     };
     if (lastSessionId != null) req.expected_session_id = lastSessionId;
     const r = await api("/v1/games/local/commands", req);
+    state.moveUnit = null;
     hint.textContent = `unit ${unit} moved to tile ${tile} (rev ${r.revision})`;
   } catch (err) {
     if (err.j && err.j.error === "stale_session") {
@@ -4713,6 +4715,35 @@ function workTargetsFor(c, hostRow, box, _retries) {
     });
 }
 
+  if (peopleEngineers.length) {
+    box.insertAdjacentHTML("beforeend", `<div class='econ-sec'>engineers (build with these)</div>`);
+    for (const en of peopleEngineers) {
+      const d = document.createElement("div");
+      d.className = "econ-list";
+      const loc = en.location && (en.location.OnMap !== undefined ? en.location.OnMap : en.location.onMap);
+      d.innerHTML = `<b>engineer #${en.unit}</b> — tile ${loc !== undefined ? loc : "?"}`;
+      if (en.options && en.options.length) {
+        for (const o of en.options) {
+          const nm = BUILD_NAMES[o.choice] || o.choice;
+          const b = document.createElement("button");
+          b.className = "actionbtn small";
+          b.textContent = `build ${nm} (${o.cost} cash)`;
+          b.onclick = () => {
+            sendCommand("engineer_construct", { unit: parseInt(String(en.unit), 10), choice: o.choice });
+            b.textContent = `build ${nm} — ordered, completes over turns`;
+            b.disabled = true;
+          };
+          d.appendChild(document.createElement("br"));
+          d.appendChild(b);
+        }
+      } else {
+        d.insertAdjacentHTML("beforeend", " <span class='muted'>no build option here right now</span>");
+      }
+      box.appendChild(d);
+    }
+  }
+}
+
 // P3 (R12): map-based selection for a worker. The full legal set (all
 // kinds) is highlighted on the map; a tap on a highlighted site previews
 // the exact cost/turns/action in the site box before any order is sent.
@@ -4846,35 +4877,6 @@ function workExitMapMode(unit) {
   if (state.selection != null) selectTile(state.selection);
   else $("sitebox").innerHTML = "<span class='muted'>map view closed.</span>";
 }
-  if (peopleEngineers.length) {
-    box.insertAdjacentHTML("beforeend", `<div class='econ-sec'>engineers (build with these)</div>`);
-    for (const en of peopleEngineers) {
-      const d = document.createElement("div");
-      d.className = "econ-list";
-      const loc = en.location && (en.location.OnMap !== undefined ? en.location.OnMap : en.location.onMap);
-      d.innerHTML = `<b>engineer #${en.unit}</b> — tile ${loc !== undefined ? loc : "?"}`;
-      if (en.options && en.options.length) {
-        for (const o of en.options) {
-          const nm = BUILD_NAMES[o.choice] || o.choice;
-          const b = document.createElement("button");
-          b.className = "actionbtn small";
-          b.textContent = `build ${nm} (${o.cost} cash)`;
-          b.onclick = () => {
-            sendCommand("engineer_construct", { unit: parseInt(String(en.unit), 10), choice: o.choice });
-            b.textContent = `build ${nm} — ordered, completes over turns`;
-            b.disabled = true;
-          };
-          d.appendChild(document.createElement("br"));
-          d.appendChild(b);
-        }
-      } else {
-        d.insertAdjacentHTML("beforeend", " <span class='muted'>no build option here right now</span>");
-      }
-      box.appendChild(d);
-    }
-  }
-}
-
 // ---- events ----------------------------------------------------------------------
 
 const EVENT_LABELS = {
