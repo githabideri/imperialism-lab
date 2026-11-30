@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 import p4common  # noqa: E402
 import p6common  # noqa: E402
 import policy_diplomatic  # noqa: E402
+import policy_workflow  # noqa: E402
 
 PORT = int(sys.argv[1])
 HORIZON = int(sys.argv[2]) if len(sys.argv) > 2 else 20
@@ -44,8 +45,13 @@ CKDIR = sys.argv[3] if len(sys.argv) > 3 else None
 OUT = sys.argv[4] if len(sys.argv) > 4 else os.path.join(
     "/var/tmp/imp-p4-wf", "workflow-acceptance.json")
 
-FIXTURE = p6common.fixture_env_dict("random", nation=2, seed_text="42",
-                                    clock=0, difficulty="normal")
+FIXTURE_NAME = sys.argv[5] if len(sys.argv) > 5 else "F1"
+if FIXTURE_NAME == "F6":
+    FIXTURE = p6common.fixture_env_dict("scenario", scenario_id=0, nation=2,
+                                         clock=0, difficulty="normal")
+else:
+    FIXTURE = p6common.fixture_env_dict("random", nation=2, seed_text="42",
+                                        clock=0, difficulty="normal")
 MONEY_KINDS = {"consulate", "embassy", "grant", "subsidy", "boycott"}
 DECISION_ACTIONS = ("answer_trade_offer", "answer_diplomacy_offer",
                     "answer_diplomacy_war_join")
@@ -75,8 +81,10 @@ class Journal:
 
 
 def dip_rows(view):
+    doc = view.diplomacy()
+    rows = doc.get("nations") if isinstance(doc, dict) else doc
     out = {}
-    for row in view.diplomacy():
+    for row in rows:
         out[row.get("nation")] = {
             "standing": row.get("standing"),
             "mission": row.get("mission"),
@@ -97,7 +105,7 @@ def main():
     view = p6common.PlayerView(g)
     journal = Journal()
     view.recorder = journal
-    policy = policy_diplomatic.Diplomatic(view)
+    policy = policy_workflow.Workflow(view)
 
     if view.task() == "capital_selection":
         view.place_capital()
@@ -123,8 +131,16 @@ def main():
     entry = st["nations"]["majors"][str(hv)]
     econ = entry.get("economy") or {}
     grants = econ.get("diplomacy_grants_by_nation") or {}
-    trade_pol = (entry.get("common") or {}).get("trade_policy_by_nation") or {}
+    trade_pol = (entry.get("common") or {}).get("trade_policy_by_nation") or []
     majors = [int(m) for m in st["nations"]["majors"].keys()]
+
+    def _tp(m):
+        if isinstance(trade_pol, dict):
+            return trade_pol.get(str(m), trade_pol.get(m))
+        try:
+            return trade_pol[m]
+        except (IndexError, TypeError):
+            return None
 
     final_rows = {}
     for m in majors:
@@ -135,7 +151,7 @@ def main():
             "mission": missions[m][hv],
             "relationship": rels[m][hv],
             "grant_active": str(m) in grants or m in grants,
-            "trade_policy": trade_pol.get(str(m), trade_pol.get(m)),
+            "trade_policy": _tp(m),
         }
 
     # per-major standings: initial (boot, after capital placement) vs
@@ -175,7 +191,7 @@ def main():
 
     verdict = {
         "criterion": "workflow acceptance v1 (milestone: one improving major)",
-        "fixture": FIXTURE,
+        "fixture": FIXTURE_NAME,
         "horizon": HORIZON,
         "turns_completed": summary.get("turns"),
         "outcome": summary.get("outcome"),
